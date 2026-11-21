@@ -15,7 +15,7 @@ import java.lang.reflect.Array as JvmArray
 
 object InlineSequenceObjectBuilderStrategy : ObjectBuilderStrategy {
     override fun <T : Any> factory(kClass: KClass<T>): ObjectBuilderFactory<T> {
-        requireNotNull(SequenceKind.forClass(kClass)) { "Unsupported inline sequence ${kClass.qualifiedName}" }
+        //requireNotNull(SequenceKind.forClass(kClass)) { "Unsupported inline sequence ${kClass.qualifiedName}" }
         return object : ObjectBuilderFactory<T> {
             override fun objectBuilder(classLayout: ClassLayout<T>, serializerContext: SerializerContext, id: UUID): ObjectBuilder<T> =
                 InlineSequenceObjectBuilder(kClass)

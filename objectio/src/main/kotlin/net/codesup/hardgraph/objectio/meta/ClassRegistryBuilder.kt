@@ -2,6 +2,9 @@ package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.IdentityStrategy
 import net.codesup.hardgraph.objectio.serializers.ObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.serializers.SerializerStrategy
+import net.codesup.hardgraph.objectio.serializers.def.DefaultClassValueSerializerFactory
+import net.codesup.hardgraph.objectio.serializers.def.DefaultClassValueSerializerStrategy
 import net.codesup.hardgraph.objectio.serializers.def.InlineSequenceObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.serializers.def.InlineSequenceSerializerFactory
 import net.codesup.hardgraph.objectio.serializers.def.ReferenceTableIdentityStrategy
@@ -16,6 +19,7 @@ class ClassRegistryBuilder() {
 
     private var identityStrategy: IdentityStrategy = ReferenceTableIdentityStrategy()
     internal var objectBuilderStrategy: ObjectBuilderStrategy = ValueConstructorObjectBuilderStrategy()
+    internal var serializerStrategy: SerializerStrategy = DefaultClassValueSerializerStrategy()
 
     internal fun <T : Any> getClassBuilder(kClass: KClass<T>): ClassLayoutBuilder<T> {
         val builder = classes.getOrPut(kClass) { createClassBuilder(kClass) }
@@ -55,11 +59,37 @@ class ClassRegistryBuilder() {
         return this
     }
 
+    fun serializerStrategy(serializerStrategy: SerializerStrategy): ClassRegistryBuilder {
+        this.serializerStrategy = serializerStrategy
+        return this
+    }
+
     fun <T:Any> referenceClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
-        getClassBuilder(kClass).setValueClass(false).apply(block)
+        getClassBuilder(kClass).kind(TypeKind.ReferenceType).apply(block)
+
+    inline fun <reified T:Any> referenceClass(noinline block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+        referenceClass(T::class, block)
+
+    fun referenceClasses(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit): Unit{
+        kClasses.forEach { kClass -> referenceClass(kClass, block) }
+    }
 
     fun <T:Any> valueClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
-        getClassBuilder(kClass).setValueClass(true).apply(block)
+        getClassBuilder(kClass).kind(TypeKind.ValueType).apply(block)
+
+    inline fun <reified T:Any> valueClass(noinline block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+        valueClass(T::class, block)
+
+    fun valueClasses(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit) {
+        kClasses.forEach { kClass -> valueClass(kClass, block) }
+    }
+
+    fun <T: Any> type(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> = getClassBuilder(kClass).apply(block)
+    inline fun <reified T: Any> type(noinline block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> = type(T::class, block)
+
+    fun types(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit) {
+        kClasses.forEach { kClass -> type(kClass, block) }
+    }
 
     fun build(): ClassRegistry {
         val layouts = mutableListOf<ClassLayout<*>>()

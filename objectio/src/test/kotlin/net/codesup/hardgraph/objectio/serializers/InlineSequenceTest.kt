@@ -3,9 +3,12 @@ package net.codesup.hardgraph.objectio.serializers
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import net.codesup.hardgraph.objectio.meta.SequencePropertyLayout
+import net.codesup.hardgraph.objectio.serializers.def.InlineSequenceObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.serializers.def.InlineSequenceSerializerFactory
 import net.codesup.hardgraph.objectio.store.ObjectStore
 import net.codesup.hardgraph.objectio.store.StoredObject
+import java.math.BigDecimal
+import java.math.BigInteger
 import java.nio.ByteBuffer
 import java.util.UUID
 import kotlin.reflect.KClass
@@ -21,10 +24,29 @@ class InlineSequenceTest {
     @Test
     fun arraysAndListsUseTheElementTypesOfTheirOwningProperties() {
         val boundElementClasses = mutableSetOf<KClass<out Any>>()
-        val registry = ClassRegistry.builder {
+
+        val registry = ClassRegistry.build {
             referenceClass(Sequences::class) {}
             valueClass(ArrayList::class) {
                 setSerializerFactory(recordingFactory(boundElementClasses))
+            }
+            valueClasses(CharArray::class, ByteArray::class, ShortArray::class, IntArray::class, LongArray::class, FloatArray::class, DoubleArray::class, BooleanArray::class, Array<Any>::class) {
+                setSerializerFactory(InlineSequenceSerializerFactory())
+                setObjectBuilderFactory(InlineSequenceObjectBuilderStrategy.factory(kClass))
+            }
+
+            valueClass<BigDecimal> {
+                encoder { context, value ->
+                    putInt(value.precision())
+                    putInt(value.scale())
+                    putBytes(value.unscaledValue().toByteArray())
+                }
+            }
+
+            valueClass<BigInteger> {
+                encoder { context,value ->
+                    putBytes(value.toByteArray())
+                }
             }
         }
         val store = MemoryStore()
@@ -55,7 +77,7 @@ class InlineSequenceTest {
 
     @Test
     fun sequenceElementsUseStoredReferencesOrInlineRuntimeTypes() {
-        val registry = ClassRegistry.builder {
+        val registry = ClassRegistry.build {
             referenceClass(Objects::class) {}
             referenceClass(Entity::class) {}
             valueClass(Value::class) {}

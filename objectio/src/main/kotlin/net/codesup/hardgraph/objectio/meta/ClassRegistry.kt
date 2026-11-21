@@ -11,7 +11,7 @@ class ClassRegistry internal constructor(
     classes: List<ClassLayout<*>>,
 ) {
     companion object {
-        fun builder(block: ClassRegistryBuilder.() -> Unit): ClassRegistry {
+        fun build(block: ClassRegistryBuilder.() -> Unit): ClassRegistry {
             return ClassRegistryBuilder().apply(block).build()
         }
     }
