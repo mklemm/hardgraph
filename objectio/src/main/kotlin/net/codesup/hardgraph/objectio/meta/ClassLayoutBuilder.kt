@@ -1,7 +1,9 @@
 package net.codesup.hardgraph.objectio.meta
 
+import net.codesup.hardgraph.objectio.serializers.ObjectBuilderFactory
 import net.codesup.hardgraph.objectio.serializers.def.DefaultClassValueSerializerFactory
 import net.codesup.hardgraph.objectio.serializers.SerializerFactory
+import net.codesup.hardgraph.objectio.serializers.def.ValueConstructorObjectBuilderFactory
 import java.util.*
 import kotlin.reflect.KClass
 import kotlin.reflect.full.declaredMemberProperties
@@ -11,10 +13,16 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
         PropertyLayoutBuilder(registryBuilder, it)
     }
 
-    private var serializerFactory: SerializerFactory<T> = DefaultClassValueSerializerFactory<T>()
+    private var serializerFactory: SerializerFactory<T>? = null
+    private var objectBuilderFactory: ObjectBuilderFactory<T>? = null
 
     fun setSerializerFactory(factory: SerializerFactory<T>):ClassLayoutBuilder<T> {
         this.serializerFactory = factory
+        return this
+    }
+
+    fun setObjectBuilderFactory(factory: ObjectBuilderFactory<T>):ClassLayoutBuilder<T> {
+        this.objectBuilderFactory = factory
         return this
     }
 
@@ -25,8 +33,9 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
             }
             registryBuilder.getClassBuilder(superClass).build()
         }
+
         return ClassLayout(
-            id, kClass, supertypes, properties.map { it.build() }, serializerFactory
+            id, kClass, supertypes, properties.map { it.build() }, serializerFactory ?: DefaultClassValueSerializerFactory<T>(), objectBuilderFactory ?: registryBuilder.objectBuilderStrategy.factory(kClass),
         )
     }
 }
