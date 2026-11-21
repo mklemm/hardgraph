@@ -4,10 +4,10 @@ import net.codesup.hardgraph.objectio.IdentityStrategy
 import net.codesup.hardgraph.objectio.serializers.ObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.serializers.def.ReferenceTableIdentityStrategy
 import net.codesup.hardgraph.objectio.serializers.def.ValueConstructorObjectBuilderStrategy
-import net.codesup.hardgraph.objectio.serializers.def.primitiveTypeIds
-import java.util.Objects
 import java.util.UUID
 import kotlin.reflect.KClass
+import kotlin.reflect.KType
+import kotlin.reflect.full.isSubclassOf
 
 class ClassRegistryBuilder() {
     private val classes = mutableMapOf<KClass<*>, ClassLayoutBuilder<*>>()
@@ -15,12 +15,24 @@ class ClassRegistryBuilder() {
     private var identityStrategy: IdentityStrategy = ReferenceTableIdentityStrategy()
     internal var objectBuilderStrategy: ObjectBuilderStrategy = ValueConstructorObjectBuilderStrategy()
 
-    internal fun getClassBuilder(kClass: KClass<*>): ClassLayoutBuilder<*> =
-        classes.getOrPut(kClass) { ClassLayoutBuilder(this, UUID.randomUUID(), kClass) }
+    internal fun <T : Any> getClassBuilder(kClass: KClass<T>): ClassLayoutBuilder<T> {
+        val builder = classes.getOrPut(kClass) { ClassLayoutBuilder(this, UUID.randomUUID(), kClass) }
+        check(builder.kClass == kClass)
+        @Suppress("UNCHECKED_CAST")
+        return builder as ClassLayoutBuilder<T>
+    }
 
-    internal fun <T : Any> createTypeRef(kClass: KClass<*>, isNullable: Boolean): TypeRef<T> {
-        val primitiveId = primitiveTypeIds[kClass]
-        return TypeRef(primitiveId ?: getClassBuilder(kClass).id, isNullable, primitiveId != null)
+    internal fun <T : Any> supertypeLayout(child: KClass<T>, supertype: KType): ClassLayout<in T> {
+        val parent = requireNotNull(supertype.classifier as? KClass<*>) {
+            "Unsupported supertype $supertype for ${child.qualifiedName}"
+        }
+        val builder = classes.getOrPut(parent) { ClassLayoutBuilder(this, UUID.randomUUID(), parent) }
+        check(builder.kClass == parent && child.isSubclassOf(builder.kClass)) {
+            "${builder.kClass.qualifiedName} is not a supertype of ${child.qualifiedName}"
+        }
+        @Suppress("UNCHECKED_CAST")
+        val parentBuilder = builder as ClassLayoutBuilder<in T>
+        return parentBuilder.build()
     }
 
     fun identityStrategy(identityStrategy: IdentityStrategy): ClassRegistryBuilder {
@@ -33,10 +45,11 @@ class ClassRegistryBuilder() {
         return this
     }
 
-    fun addClass(kClass: KClass<*>): ClassRegistryBuilder {
-        getClassBuilder(kClass)
-        return this
-    }
+    fun <T:Any> referenceClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+        getClassBuilder(kClass).isValueClass(false).apply(block)
+
+    fun <T:Any> valueClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+        getClassBuilder(kClass).isValueClass(true)
 
     fun build(): ClassRegistry {
         val layouts = mutableListOf<ClassLayout<*>>()

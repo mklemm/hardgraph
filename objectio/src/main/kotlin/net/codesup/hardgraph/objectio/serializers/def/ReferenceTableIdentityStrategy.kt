@@ -10,6 +10,10 @@ import java.util.*
 class ReferenceTableIdentityStrategy: IdentityStrategy {
     private val references = IdentityHashMap<Any, UUID>()
 
+    override fun setId(any: Any, id: UUID) {
+        references[any] = id
+    }
+
     @OptIn(ExperimentalStdlibApi::class)
     override fun getId(any: Any): UUID {
         return references.getOrPutIfMissing(any) {

@@ -7,6 +7,7 @@ import net.codesup.hardgraph.objectio.meta.PropertyLayout
  *
  */
 interface ObjectBuilder<P:Any> {
-    fun <T:Any> propertyValue(propertyLayout: PropertyLayout<P,T>, value: T)
+    /** Supplies a decoded property declared on the class or one of its supertypes. */
+    fun <T:Any> propertyValue(propertyLayout: PropertyLayout<in P, T>, value: T?)
     fun build():P
 }

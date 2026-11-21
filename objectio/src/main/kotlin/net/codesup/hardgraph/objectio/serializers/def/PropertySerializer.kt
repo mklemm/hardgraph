@@ -5,8 +5,8 @@ import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.serializers.ObjectBuilder
 import net.codesup.hardgraph.objectio.serializers.SerializerContext
 
-interface PropertySerializer<P : Any, T : Any> {
+interface PropertySerializer<P : Any> {
     fun serialize(context: SerializerContext, parentValue: P, sink: DataSink)
-    fun deserialize(context: SerializerContext, source: DataSource, objectBuilder: ObjectBuilder<T>): T
+    fun <Child : P> deserialize(context: SerializerContext, source: DataSource, objectBuilder: ObjectBuilder<Child>)
 }
 

@@ -8,4 +8,5 @@ import java.util.UUID
  */
 interface IdentityStrategy {
     fun getId(any: Any): UUID
+    fun setId(any: Any, id: UUID)
 }

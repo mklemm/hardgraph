@@ -1,34 +1,40 @@
 package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.serializers.SerializerContextBuilder
-import net.codesup.hardgraph.objectio.serializers.def.*
+import net.codesup.hardgraph.objectio.serializers.def.DefaultFinalReferencePropertySerializer
+import net.codesup.hardgraph.objectio.serializers.def.DefaultFinalValuePropertySerializer
+import net.codesup.hardgraph.objectio.serializers.def.DefaultOpenReferencePropertySerializer
+import net.codesup.hardgraph.objectio.serializers.def.DefaultOpenValuePropertySerializer
+import net.codesup.hardgraph.objectio.serializers.def.PrimitiveCodecs
+import net.codesup.hardgraph.objectio.serializers.def.PrimitivePropertySerializer
+import net.codesup.hardgraph.objectio.serializers.def.PropertySerializer
 import kotlin.reflect.KProperty1
 
 /**
  * @author Mirko Klemm 2026-11-20
  *
  */
+interface ClassProperty<P : Any> {
+    fun createSerializer(serializerContextBuilder: SerializerContextBuilder): PropertySerializer<P>
+}
+
 class PropertyLayout<P : Any, T : Any>(
     val prop: KProperty1<P, T?>,
     val typeRef: TypeRef<T>,
-    val isReference: Boolean = true
-) {
-    fun createSerializer(serializerContextBuilder: SerializerContextBuilder): PropertySerializer<P,T> {
-        return when {
-            typeRef.isPrimitive -> PrimitivePropertySerializer(this)
-            isReference -> serializerContextBuilder.getOrCreateSerializer(typeRef.typeId).let { sl ->
-                if (sl.supportedClassLayout.isOpen)
-                    DefaultOpenReferencePropertySerializer(this, sl)
-                else
-                    DefaultFinalReferencePropertySerializer(this, sl)
-            }
+) : ClassProperty<P> {
+    override fun createSerializer(serializerContextBuilder: SerializerContextBuilder): PropertySerializer<P> {
+        if (typeRef.typeKind == TypeKind.Primitive) {
+            return PrimitivePropertySerializer(this, PrimitiveCodecs.codecFor(typeRef))
+        }
 
-            else -> serializerContextBuilder.getOrCreateSerializer(typeRef.typeId).let { sl ->
-                if (sl.supportedClassLayout.isOpen)
-                    DefaultOpenValuePropertySerializer(this, sl)
-                else
-                    DefaultFinalValuePropertySerializer(this, sl)
-            }
+        val serializer = serializerContextBuilder.getOrCreateSerializer(typeRef)
+        val isPolymorphic = serializer.supportedClassLayout.isNotFinal
+        return if (typeRef.typeKind == TypeKind.ReferenceType) {
+            if (isPolymorphic) DefaultOpenReferencePropertySerializer(this, serializer)
+            else DefaultFinalReferencePropertySerializer(this, serializer)
+        } else {
+            if (isPolymorphic) DefaultOpenValuePropertySerializer(this, serializer)
+            else DefaultFinalValuePropertySerializer(this, serializer)
         }
     }
 }

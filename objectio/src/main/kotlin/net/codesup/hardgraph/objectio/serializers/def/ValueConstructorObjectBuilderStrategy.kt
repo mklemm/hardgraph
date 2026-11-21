@@ -22,13 +22,13 @@ class ValueConstructorObjectBuilderStrategy : ObjectBuilderStrategy {
 
 }
 
-class ValueConstructorObjectBuilderFactory<T : Any>(kClass: KClass<T>) : ObjectBuilderFactory<T> {
-    private val constructor = requireNotNull(kClass.primaryConstructor) {
-        "Class ${kClass.qualifiedName} must have primary constructor."
+class ValueConstructorObjectBuilderFactory<T : Any>(private val kClass: KClass<T>) : ObjectBuilderFactory<T> {
+    override fun objectBuilder(classLayout: ClassLayout<T>, serializerContext: SerializerContext, id: UUID): ObjectBuilder<T> {
+        val constructor = requireNotNull(kClass.primaryConstructor) {
+            "Class ${kClass.qualifiedName} must have a primary constructor."
+        }
+        return ValueConstructorObjectBuilder(classLayout, serializerContext, id, constructor)
     }
-
-    override fun objectBuilder(classLayout: ClassLayout<T>, serializerContext: SerializerContext, id: UUID): ObjectBuilder<T> =
-        ValueConstructorObjectBuilder<T>(classLayout, serializerContext, id, constructor)
 
 }
 
@@ -40,15 +40,17 @@ class ValueConstructorObjectBuilder<P : Any>(
 ) : ObjectBuilder<P> {
     private val propertyValues = mutableMapOf<KParameter, Any?>()
 
-    override fun <T : Any> propertyValue(
-        propertyLayout: PropertyLayout<P, T>,
-        value: T
-    ) {
-        propertyValues[constructor.parameters.first { it.name == propertyLayout.prop.name }] = value
+    override fun <T:Any> propertyValue(propertyLayout: PropertyLayout<in P, T>, value: T?) {
+        val parameter = requireNotNull(constructor.parameters.find { it.name == propertyLayout.prop.name }) {
+            "No constructor parameter for property ${propertyLayout.prop.name} on ${classLayout.kClass.qualifiedName}"
+        }
+        propertyValues[parameter] = value
     }
 
     override fun build(): P {
-        return constructor.callBy(propertyValues)
+        val result = constructor.callBy(propertyValues)
+        serializerContext.classRegistry.identityStrategy.setId(result, id)
+        return result
     }
 
 }

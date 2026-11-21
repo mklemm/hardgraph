@@ -7,6 +7,6 @@ import java.util.UUID
  *
  */
 interface ObjectStore {
-    fun store(id: UUID, value: ByteArray)
+    fun store(id: UUID, typeId: UUID, value: ByteArray)
     fun get(id: UUID): ByteArray
 }
