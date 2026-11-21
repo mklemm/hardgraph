@@ -38,15 +38,6 @@ class ByteBufferDataSink(private val buffer: ByteBuffer) : DataSink {
         putBytes(bytes, 0, bytes.size)
     }
 
-    override fun putOpenReference(reference: OpenReference) = apply {
-        putUuid(reference.typeId)
-        putUuid(reference.uuid)
-    }
-
-    override fun putFinalReference(reference: FinalReference) = apply {
-        putUuid(reference.uuid)
-    }
-
     override fun putNullableBoolean(value: Boolean?) = putNullable(value) { putBoolean(it) }
     override fun putNullableChar(value: Char?) = putNullable(value) { putChar(it) }
     override fun putNullableLong(value: Long?) = putNullable(value) { putLong(it) }
@@ -61,8 +52,6 @@ class ByteBufferDataSink(private val buffer: ByteBuffer) : DataSink {
     override fun putNullableDouble(value: Double?) = putNullable(value) { putDouble(it) }
     override fun putNullableString(value: String?) = putNullable(value) { putString(it) }
     override fun putNullableBytes(b: ByteArray?) = putNullable(b) { putBytes(it) }
-    override fun putNullableFinalReference(b: FinalReference?) = putNullable(b) { putFinalReference(it) }
-    override fun putNullableOpenReference(b: OpenReference?) = putNullable(b) { putOpenReference(it) }
 
     override fun putUuid(uuid: UUID): ByteBufferDataSink {
         buffer.putLong(uuid.mostSignificantBits)

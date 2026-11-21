@@ -1,7 +1,5 @@
 package net.codesup.hardgraph.objectio
 
-import net.codesup.hardgraph.objectio.buffer.FinalReference
-import net.codesup.hardgraph.objectio.buffer.OpenReference
 import java.util.UUID
 
 /**
@@ -25,8 +23,6 @@ interface DataSource {
     fun getBytes(b: ByteArray, pos: Int, size: Int): DataSource
     fun getBytes(b: ByteArray) = getBytes(b, 0, b.size)
     fun getString(): String
-    fun getFinalReference(): FinalReference
-    fun getOpenReference(): OpenReference
     fun getUuid(): UUID
     fun getNullableBoolean(): Boolean?
     fun getNullableChar(): Char?
@@ -43,7 +39,5 @@ interface DataSource {
     fun getNullableString(): String?
     /** Reads a presence byte followed by exactly [size] raw bytes when present. */
     fun getNullableBytes(size: Int): ByteArray?
-    fun getNullableFinalReference(): FinalReference?
-    fun getNullableOpenReference(): OpenReference?
     fun getNullableUuid(): UUID?
 }

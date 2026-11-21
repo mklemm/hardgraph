@@ -1,8 +1,6 @@
 package net.codesup.hardgraph.objectio.stream
 
 import net.codesup.hardgraph.objectio.DataSource
-import net.codesup.hardgraph.objectio.buffer.FinalReference
-import net.codesup.hardgraph.objectio.buffer.OpenReference
 import java.io.DataInput
 import java.util.UUID
 
@@ -30,8 +28,6 @@ class DataInputDataSource(val dataInput: DataInput) : DataSource {
     }
 
     override fun getString(): String = String(readBytes(getInt()), Charsets.UTF_8)
-    override fun getOpenReference(): OpenReference = OpenReference(getUuid(), getUuid())
-    override fun getFinalReference(): FinalReference = FinalReference(getUuid())
     override fun getUuid(): UUID = UUID(getLong(), getLong())
 
     override fun getNullableBoolean(): Boolean? = getNullable { getBoolean() }
@@ -48,8 +44,6 @@ class DataInputDataSource(val dataInput: DataInput) : DataSource {
     override fun getNullableDouble(): Double? = getNullable { getDouble() }
     override fun getNullableString(): String? = getNullable { getString() }
     override fun getNullableBytes(size: Int): ByteArray? = getNullable { readBytes(size) }
-    override fun getNullableFinalReference(): FinalReference? = getNullable { getFinalReference() }
-    override fun getNullableOpenReference(): OpenReference? = getNullable { getOpenReference() }
     override fun getNullableUuid(): UUID? = getNullable { getUuid() }
 
     private fun readBytes(size: Int): ByteArray {

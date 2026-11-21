@@ -1,7 +1,5 @@
 package net.codesup.hardgraph.objectio
 
-import net.codesup.hardgraph.objectio.buffer.FinalReference
-import net.codesup.hardgraph.objectio.buffer.OpenReference
 import java.util.UUID
 
 /**
@@ -24,8 +22,6 @@ interface DataSink {
     fun putBytes(b: ByteArray, pos: Int, size: Int): DataSink
     fun putString(value: String): DataSink
     fun putBytes(b: ByteArray) = putBytes(b, 0, b.size)
-    fun putFinalReference(reference: FinalReference): DataSink
-    fun putOpenReference(reference: OpenReference): DataSink
     fun putUuid(uuid: UUID): DataSink
 
     fun putNullableBoolean(value: Boolean?): DataSink
@@ -42,8 +38,6 @@ interface DataSink {
     fun putNullableDouble(value: Double?): DataSink
     fun putNullableString(value: String?): DataSink
     fun putNullableBytes(b: ByteArray?): DataSink
-    fun putNullableFinalReference(b: FinalReference?): DataSink
-    fun putNullableOpenReference(openReference: OpenReference?): DataSink
     fun putNullableUuid(uuid: UUID?): DataSink
 
     fun <T:Any> nullable(value: T?, put:DataSink.(T) -> Unit): DataSink = value?.let {

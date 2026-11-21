@@ -2,6 +2,8 @@ package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.IdentityStrategy
 import net.codesup.hardgraph.objectio.serializers.ObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.serializers.def.InlineSequenceObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.serializers.def.InlineSequenceSerializerFactory
 import net.codesup.hardgraph.objectio.serializers.def.ReferenceTableIdentityStrategy
 import net.codesup.hardgraph.objectio.serializers.def.ValueConstructorObjectBuilderStrategy
 import java.util.UUID
@@ -16,7 +18,7 @@ class ClassRegistryBuilder() {
     internal var objectBuilderStrategy: ObjectBuilderStrategy = ValueConstructorObjectBuilderStrategy()
 
     internal fun <T : Any> getClassBuilder(kClass: KClass<T>): ClassLayoutBuilder<T> {
-        val builder = classes.getOrPut(kClass) { ClassLayoutBuilder(this, UUID.randomUUID(), kClass) }
+        val builder = classes.getOrPut(kClass) { createClassBuilder(kClass) }
         check(builder.kClass == kClass)
         @Suppress("UNCHECKED_CAST")
         return builder as ClassLayoutBuilder<T>
@@ -26,7 +28,7 @@ class ClassRegistryBuilder() {
         val parent = requireNotNull(supertype.classifier as? KClass<*>) {
             "Unsupported supertype $supertype for ${child.qualifiedName}"
         }
-        val builder = classes.getOrPut(parent) { ClassLayoutBuilder(this, UUID.randomUUID(), parent) }
+        val builder = classes.getOrPut(parent) { createClassBuilder(parent) }
         check(builder.kClass == parent && child.isSubclassOf(builder.kClass)) {
             "${builder.kClass.qualifiedName} is not a supertype of ${child.qualifiedName}"
         }
@@ -34,6 +36,14 @@ class ClassRegistryBuilder() {
         val parentBuilder = builder as ClassLayoutBuilder<in T>
         return parentBuilder.build()
     }
+
+    private fun <T : Any> createClassBuilder(kClass: KClass<T>): ClassLayoutBuilder<T> =
+        ClassLayoutBuilder(this, UUID.randomUUID(), kClass).apply {
+            if (SequenceKind.forClass(kClass) != null) {
+                setSerializerFactory(InlineSequenceSerializerFactory())
+                setObjectBuilderFactory(InlineSequenceObjectBuilderStrategy.factory(kClass))
+            }
+        }
 
     fun identityStrategy(identityStrategy: IdentityStrategy): ClassRegistryBuilder {
         this.identityStrategy = identityStrategy
@@ -46,10 +56,10 @@ class ClassRegistryBuilder() {
     }
 
     fun <T:Any> referenceClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
-        getClassBuilder(kClass).isValueClass(false).apply(block)
+        getClassBuilder(kClass).setValueClass(false).apply(block)
 
     fun <T:Any> valueClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
-        getClassBuilder(kClass).isValueClass(true)
+        getClassBuilder(kClass).setValueClass(true).apply(block)
 
     fun build(): ClassRegistry {
         val layouts = mutableListOf<ClassLayout<*>>()

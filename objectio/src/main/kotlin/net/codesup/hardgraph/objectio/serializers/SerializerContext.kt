@@ -56,22 +56,29 @@ class SerializerContext internal constructor(
     internal fun <T : Any> getRuntimeSerializer(typeId: UUID, declaredClass: KClass<T>): Serializer<out T> =
         serializers.runtimeSerializer(typeId, declaredClass)
 
-    fun <T : Any> load(id: UUID, kClass: KClass<T>): T = load(id, getSerializerByClass(kClass))
+    fun <T : Any> load(id: UUID, kClass: KClass<T>): T =
+        loadStored(id) { getRuntimeSerializer(it, kClass) }
 
-    fun <T : Any> load(id: UUID, serializer: Serializer<T>): T = withLoadSession {
+    fun <T : Any> load(id: UUID, serializer: Serializer<T>): T = loadStored(id) { typeId ->
+        val expected = serializer.supportedClassLayout.id
+        require(typeId == expected) { "Object $id has type ID $typeId, expected $expected" }
+        serializer
+    }
+
+    private fun <T : Any> loadStored(id: UUID, serializerFor: (UUID) -> Serializer<out T>): T = withLoadSession {
         val session = checkNotNull(loadSession)
-        val typeId = serializer.supportedClassLayout.id
         val cached = session.objects[id]
         if (cached != null) {
-            require(cached.first == typeId) { "Object $id was already loaded with type ID ${cached.first}, got $typeId" }
-            serializer.checkedValue(cached.second)
+            serializerFor(cached.first).checkedValue(cached.second)
         } else {
             check(session.reading.add(id)) { "Cannot construct cyclic reference to object $id" }
             try {
-                val value = StreamDataSource(ByteArrayInputStream(store.get(id))).use {
+                val record = store.get(id)
+                val serializer = serializerFor(record.typeId)
+                val value = StreamDataSource(ByteArrayInputStream(record.bytes)).use {
                     serializer.deserialize(this, id, it)
                 }
-                session.objects[id] = typeId to value
+                session.objects[id] = record.typeId to value
                 value
             } finally {
                 session.reading.remove(id)

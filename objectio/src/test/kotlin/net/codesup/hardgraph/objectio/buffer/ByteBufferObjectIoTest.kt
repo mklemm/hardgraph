@@ -11,31 +11,28 @@ import kotlin.test.assertNull
 
 class ByteBufferObjectIoTest {
     @Test
-    fun stringsAndReferencesMatchWireFormat() {
+    fun stringsAndUuidsMatchWireFormat() {
         val uuid = UUID.fromString("01234567-89ab-cdef-fedc-ba9876543210")
-        val typeId = UUID.fromString("12345678-0000-0000-0000-000000000000")
-        val openReference = OpenReference(typeId, uuid)
-        val finalReference = FinalReference(uuid)
         val string = "é😀\u0000"
         val expected = HexFormat.of().parseHex(
             "00000007c3a9f09f988000" +
-                "123456780000000000000000000000000123456789abcdeffedcba9876543210" +
-                "0123456789abcdeffedcba9876543210"
+                "0123456789abcdeffedcba9876543210" +
+                "010123456789abcdeffedcba9876543210"
         )
 
         val output = ByteBuffer.allocate(expected.size)
         val sink = ByteBufferDataSink(output)
         sink.putString(string)
-            .putOpenReference(openReference)
-            .putFinalReference(finalReference)
+            .putUuid(uuid)
+            .putNullableUuid(uuid)
         assertEquals(expected.size, output.position())
         assertContentEquals(expected, output.array())
 
         val input = ByteBuffer.wrap(expected)
         val source = ByteBufferDataSource(input)
         assertEquals(string, source.getString())
-        assertEquals(openReference, source.getOpenReference())
-        assertEquals(finalReference, source.getFinalReference())
+        assertEquals(uuid, source.getUuid())
+        assertEquals(uuid, source.getNullableUuid())
         assertEquals(0, input.remaining())
     }
 

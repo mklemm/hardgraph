@@ -42,14 +42,6 @@ class ByteBufferDataSource(private val buffer: ByteBuffer) : DataSource {
         return String(bytes, Charsets.UTF_8)
     }
 
-    override fun getOpenReference(): OpenReference {
-        return OpenReference(getUuid(), getUuid())
-    }
-
-    override fun getFinalReference(): FinalReference {
-        return FinalReference(getUuid())
-    }
-
     override fun getNullableBoolean(): Boolean? = getNullable { getBoolean() }
     override fun getNullableChar(): Char? = getNullable { getChar() }
     override fun getNullableLong(): Long? = getNullable { getLong() }
@@ -68,8 +60,6 @@ class ByteBufferDataSource(private val buffer: ByteBuffer) : DataSource {
         if (size > buffer.remaining()) throw BufferUnderflowException()
         ByteArray(size).also { getBytes(it) }
     }
-    override fun getNullableFinalReference(): FinalReference? = getNullable { getFinalReference() }
-    override fun getNullableOpenReference(): OpenReference? = getNullable { getOpenReference() }
 
     override fun getUuid(): UUID = UUID(buffer.getLong(), buffer.getLong())
     override fun getNullableUuid(): UUID? = getNullable { getUuid() }

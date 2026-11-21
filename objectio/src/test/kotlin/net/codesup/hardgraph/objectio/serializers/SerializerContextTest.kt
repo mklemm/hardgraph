@@ -1,11 +1,11 @@
 package net.codesup.hardgraph.objectio.serializers
 
-import net.codesup.hardgraph.objectio.buffer.OpenReference
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import net.codesup.hardgraph.objectio.meta.ClassRegistryBuilder
 import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.store.ObjectStore
+import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.stream.StreamDataSource
 import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
@@ -38,7 +38,7 @@ class SerializerContextTest {
     }
 
     @Test
-    fun storesAnOpenPropertyUsingItsRuntimeSerializer() {
+    fun storedReferencesUseOnlyUuidsAndResolveTypeFromStoreMetadata() {
         val registry = ClassRegistryBuilder().apply {
             referenceClass(Holder::class) {}
             referenceClass(Leaf::class) {}
@@ -54,11 +54,16 @@ class SerializerContextTest {
         val leaf = Leaf(UInt.MAX_VALUE, 42)
         val holderId = context.store(Holder(leaf, leaf))
         val leafId = registry.identityStrategy.getId(leaf)
-        StreamDataSource(ByteArrayInputStream(store.get(holderId))).use {
-            assertEquals(leafId, it.getNullableFinalReference()?.uuid)
-            assertEquals(OpenReference(leafLayout.id, leafId), it.getOpenReference())
+        val holderRecord = store.get(holderId)
+        assertEquals(holderLayout.id, holderRecord.typeId)
+        assertEquals(Byte.SIZE_BYTES + 4 * Long.SIZE_BYTES, holderRecord.bytes.size)
+        StreamDataSource(ByteArrayInputStream(holderRecord.bytes)).use {
+            assertEquals(leafId, it.getNullableUuid())
+            assertEquals(leafId, it.getUuid())
         }
-        StreamDataSource(ByteArrayInputStream(store.get(leafId))).use {
+        val leafRecord = store.get(leafId)
+        assertEquals(leafLayout.id, leafRecord.typeId)
+        StreamDataSource(ByteArrayInputStream(leafRecord.bytes)).use {
             assertEquals(42, it.getInt())
             assertEquals(UInt.MAX_VALUE, it.getNullableUInt())
         }
@@ -67,6 +72,11 @@ class SerializerContextTest {
         assertEquals(UInt.MAX_VALUE, restoredLeaf.number)
         assertEquals(42, restoredLeaf.inherited)
         assertSame(restoredLeaf, restored.sameValue)
+
+        val openOnlyId = context.store(Holder(null, leaf))
+        assertEquals(42, assertIs<Leaf>(context.load(openOnlyId, Holder::class).value).inherited)
+        store.store(leafId, holderLayout.id, leafRecord.bytes)
+        assertFailsWith<IllegalArgumentException> { context.load(openOnlyId, Holder::class) }
     }
 
     @Test
@@ -94,7 +104,7 @@ class SerializerContextTest {
         assertNull(restoredNulls.openValue)
         assertNull(restoredNulls.storedFinalValue)
 
-        val encoded = ByteBuffer.wrap(store.get(id))
+        val encoded = ByteBuffer.wrap(store.get(id).bytes)
         encoded.position(Byte.SIZE_BYTES) // Presence byte
         assertEquals(leaf.id, UUID(encoded.long, encoded.long))
         encoded.position(Byte.SIZE_BYTES)
@@ -103,13 +113,13 @@ class SerializerContextTest {
     }
 
     private class MemoryStore : ObjectStore {
-        private val records = mutableMapOf<UUID, ByteArray>()
+        private val records = mutableMapOf<UUID, StoredObject>()
 
         override fun store(id: UUID, typeId: UUID, value: ByteArray) {
-            records[id] = value
+            records[id] = StoredObject(typeId, value)
         }
 
-        override fun get(id: UUID): ByteArray = records.getValue(id)
+        override fun get(id: UUID): StoredObject = records.getValue(id)
     }
 
     open class Base(val inherited: Int)

@@ -4,8 +4,6 @@ import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSink
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
-import net.codesup.hardgraph.objectio.buffer.FinalReference
-import net.codesup.hardgraph.objectio.buffer.OpenReference
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -44,9 +42,9 @@ class StreamObjectIoTest {
             .putByte(91)
             .putString("")
             .putNullableString("é😀\u0000")
-            .putOpenReference(OpenReference(typeId, uuid))
-            .putNullableFinalReference(FinalReference(uuid))
+            .putUuid(uuid)
             .putNullableUuid(uuid)
+            .putNullableUuid(null)
             .putNullableBytes(null)
             .putNullableBytes(byteArrayOf(55, 66))
             .putNullableBoolean(false)
@@ -64,9 +62,9 @@ class StreamObjectIoTest {
         assertEquals(91.toByte(), source.getByte())
         assertEquals("", source.getString())
         assertEquals("é😀\u0000", source.getNullableString())
-        assertEquals(OpenReference(typeId, uuid), source.getOpenReference())
-        assertEquals(FinalReference(uuid), source.getNullableFinalReference())
+        assertEquals(uuid, source.getUuid())
         assertEquals(uuid, source.getNullableUuid())
+        assertNull(source.getNullableUuid())
         assertNull(source.getNullableBytes(2))
         assertContentEquals(byteArrayOf(55, 66), source.getNullableBytes(2))
         assertEquals(false, source.getNullableBoolean())
@@ -78,7 +76,6 @@ class StreamObjectIoTest {
     }
 
     private val uuid = UUID.fromString("01234567-89ab-cdef-fedc-ba9876543210")
-    private val typeId = UUID.fromString("12345678-0000-0000-0000-000000000000")
     private val floatBits = 0x7fc00001
     private val doubleBits = 0x7ff8000000000001L
 }

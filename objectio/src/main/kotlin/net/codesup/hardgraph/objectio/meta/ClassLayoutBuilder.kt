@@ -8,13 +8,14 @@ import kotlin.reflect.KClass
 import kotlin.reflect.full.declaredMemberProperties
 
 class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val id: UUID, val kClass: KClass<T>) {
-    private val properties = kClass.declaredMemberProperties.map {
+    private val sequenceKind = SequenceKind.forClass(kClass)
+    private val properties = (if (sequenceKind == null) kClass.declaredMemberProperties else emptyList()).map {
         PropertyLayoutBuilder(registryBuilder, it)
     }
 
     private var serializerFactory: SerializerFactory<T>? = null
     private var objectBuilderFactory: ObjectBuilderFactory<T>? = null
-    internal var isValueClass: Boolean = false
+    internal var isValueClass: Boolean? = null
 
     fun setSerializerFactory(factory: SerializerFactory<T>): ClassLayoutBuilder<T> {
         this.serializerFactory = factory
@@ -26,19 +27,22 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
         return this
     }
 
-    fun isValueClass(valueClass: Boolean): ClassLayoutBuilder<T> {
+    fun setValueClass(valueClass: Boolean): ClassLayoutBuilder<T> {
         this.isValueClass = valueClass
         return this
     }
 
 
     fun build(): ClassLayout<T> {
-        val supertypes = kClass.supertypes.map { registryBuilder.supertypeLayout(kClass, it) }
-
+        val supertypes = if (sequenceKind == null) {
+            kClass.supertypes.map { registryBuilder.supertypeLayout(kClass, it) }
+        } else {
+            emptyList()
+        }
         return ClassLayout(
             id,
             kClass,
-            kClass.isValue || this.isValueClass,
+            kClass.isValue || isValueClass == true || (sequenceKind != null && isValueClass == null),
             supertypes,
             properties.map { it.build() },
             serializerFactory ?: DefaultClassValueSerializerFactory<T>(),

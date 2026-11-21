@@ -10,6 +10,11 @@ class ClassRegistry internal constructor(
     val objectBuilderStrategy: ObjectBuilderStrategy,
     classes: List<ClassLayout<*>>,
 ) {
+    companion object {
+        fun builder(block: ClassRegistryBuilder.() -> Unit): ClassRegistry {
+            return ClassRegistryBuilder().apply(block).build()
+        }
+    }
     private val byId = classes.associateBy { it.id }
     private val byClass = classes.associateBy { it.kClass }
     private val byName = classes.associateBy { it.kClass.qualifiedName }

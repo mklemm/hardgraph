@@ -1,8 +1,6 @@
 package net.codesup.hardgraph.objectio.stream
 
 import net.codesup.hardgraph.objectio.DataSink
-import net.codesup.hardgraph.objectio.buffer.FinalReference
-import net.codesup.hardgraph.objectio.buffer.OpenReference
 import java.io.DataOutput
 import java.util.UUID
 
@@ -37,8 +35,6 @@ class DataOutputDataSink(val dataOutput: DataOutput) : DataSink {
         putBytes(bytes)
     }
 
-    override fun putOpenReference(reference: OpenReference) = putUuid(reference.typeId).putUuid(reference.uuid)
-    override fun putFinalReference(reference: FinalReference) = putUuid(reference.uuid)
 
     override fun putUuid(uuid: UUID) = putLong(uuid.mostSignificantBits).putLong(uuid.leastSignificantBits)
 
@@ -56,8 +52,6 @@ class DataOutputDataSink(val dataOutput: DataOutput) : DataSink {
     override fun putNullableDouble(value: Double?) = putNullable(value) { putDouble(it) }
     override fun putNullableString(value: String?) = putNullable(value) { putString(it) }
     override fun putNullableBytes(b: ByteArray?) = putNullable(b) { putBytes(it) }
-    override fun putNullableFinalReference(b: FinalReference?) = putNullable(b) { putFinalReference(it) }
-    override fun putNullableOpenReference(b: OpenReference?) = putNullable(b) { putOpenReference(it) }
     override fun putNullableUuid(uuid: UUID?) = putNullable(uuid) { putUuid(it) }
 
     private inline fun <T : Any> putNullable(value: T?, putValue: (T) -> Unit) = apply {
