@@ -1,7 +1,7 @@
 package net.codesup.hardgraph.objectio.meta
 
-import net.codesup.hardgraph.objectio.serializers.SerializerContextBuilder
-import net.codesup.hardgraph.objectio.serializers.def.*
+import net.codesup.hardgraph.objectio.codecs.CodecContextBuilder
+import net.codesup.hardgraph.objectio.codecs.def.*
 import kotlin.reflect.KProperty1
 
 /**
@@ -14,24 +14,24 @@ class PropertyLayout<P : Any, T : Any>(
     val typeRef: TypeRef<T>,
     val elementTypeRef: TypeRef<*>?
 ) {
-    fun createSerializer(serializerContextBuilder: SerializerContextBuilder): PropertySerializer<P> {
+    fun createCodec(codecContextBuilder: CodecContextBuilder): PropertyCodec<P> {
         if (typeRef.typeKind == TypeKind.Primitive) {
-            return PrimitivePropertySerializer(this, PrimitiveCodecs.codecFor(typeRef))
+            return PrimitivePropertyCodec(this, PrimitiveCodecs.codecFor(typeRef))
         }
 
-        val serializer = if (elementTypeRef != null) {
-            serializerContextBuilder.createSequenceSerializer(typeRef, elementTypeRef)
+        val codec = if (elementTypeRef != null) {
+            codecContextBuilder.createSequenceCodec(typeRef, elementTypeRef)
         } else {
-            serializerContextBuilder.getOrCreateSerializer(typeRef)
+            codecContextBuilder.getOrCreateCodec(typeRef)
         }
         if (typeRef.typeKind == TypeKind.ReferenceType) {
-            return DefaultReferencePropertySerializer(this, serializer)
+            return DefaultReferencePropertyCodec(this, codec)
         }
 
-        return if (serializer.supportedClassLayout.isNotFinal) {
-            DefaultOpenValuePropertySerializer(this, serializer)
+        return if (codec.supportedClassLayout.isNotFinal) {
+            DefaultOpenValuePropertyCodec(this, codec)
         } else {
-            DefaultFinalValuePropertySerializer(this, serializer)
+            DefaultFinalValuePropertyCodec(this, codec)
         }
     }
 }

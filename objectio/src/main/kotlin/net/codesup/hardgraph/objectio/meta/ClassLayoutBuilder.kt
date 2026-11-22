@@ -2,23 +2,23 @@ package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
-import net.codesup.hardgraph.objectio.serializers.ObjectBuilderFactory
-import net.codesup.hardgraph.objectio.serializers.OverrideCodecFactory
-import net.codesup.hardgraph.objectio.serializers.SerializerContext
-import net.codesup.hardgraph.objectio.serializers.SerializerFactory
-import net.codesup.hardgraph.objectio.serializers.def.InlineSequenceObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.codecs.ObjectBuilderFactory
+import net.codesup.hardgraph.objectio.codecs.OverrideCodecFactory
+import net.codesup.hardgraph.objectio.codecs.CodecContext
+import net.codesup.hardgraph.objectio.codecs.CodecFactory
+import net.codesup.hardgraph.objectio.codecs.def.InlineSequenceObjectBuilderStrategy
 import java.util.*
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
 import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.full.isSubclassOf
 
-typealias Encoder<T> = DataSink.(SerializerContext, T) -> Unit
-typealias Decoder<T> = DataSource.(SerializerContext, UUID) -> T
+typealias Encoder<T> = DataSink.(CodecContext, T) -> Unit
+typealias Decoder<T> = DataSource.(CodecContext, UUID) -> T
 
 class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val id: UUID, val kClass: KClass<T>) {
 
-    private var serializerFactory: SerializerFactory<T>? = null
+    private var codecFactory: CodecFactory<T>? = null
     private var objectBuilderFactory: ObjectBuilderFactory<T>? = null
     private val builtInSequence = kClass.java == ArrayList::class.java ||
         (kClass.java.isArray && !kClass.java.componentType.isPrimitive)
@@ -32,8 +32,8 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
         kClass.declaredMemberProperties.associateWith { property -> PropertyLayoutBuilder(registryBuilder, property) }
     }
 
-    fun setSerializerFactory(factory: SerializerFactory<T>): ClassLayoutBuilder<T> {
-        this.serializerFactory = factory
+    fun setCodecFactory(factory: CodecFactory<T>): ClassLayoutBuilder<T> {
+        this.codecFactory = factory
         return this
     }
 
@@ -71,7 +71,7 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
         val propertyLayouts = if (isSequence) emptyList() else properties.values.map { it.build() }
 
         val codecFactory = OverrideCodecFactory<T>(
-            (serializerFactory ?: registryBuilder.serializerStrategy.factory(kClass)),
+            (codecFactory ?: registryBuilder.codecStrategy.factory(kClass)),
             customEncoder,
             customDecoder
         )

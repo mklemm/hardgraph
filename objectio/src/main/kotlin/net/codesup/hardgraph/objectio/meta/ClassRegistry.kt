@@ -1,8 +1,8 @@
 package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.IdentityStrategy
-import net.codesup.hardgraph.objectio.serializers.ObjectBuilderStrategy
-import net.codesup.hardgraph.objectio.serializers.def.PrimitiveCodecs
+import net.codesup.hardgraph.objectio.codecs.ObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.codecs.def.PrimitiveCodecs
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.full.isSubclassOf
@@ -36,7 +36,7 @@ class ClassRegistry internal constructor(
         return layout as ClassLayout<T>
     }
     internal fun <T : Any> runtimeLayoutFor(typeId: UUID, declaredClass: KClass<T>): ClassLayout<out T> {
-        val layout = requireNotNull(byId[typeId]) { "Unknown serialized type ID $typeId" }
+        val layout = requireNotNull(byId[typeId]) { "Unknown encoded type ID $typeId" }
         require(layout.kClass.isSubclassOf(declaredClass)) {
             "Type ID $typeId resolves to ${layout.kClass.qualifiedName}, expected a subtype of ${declaredClass.qualifiedName}"
         }

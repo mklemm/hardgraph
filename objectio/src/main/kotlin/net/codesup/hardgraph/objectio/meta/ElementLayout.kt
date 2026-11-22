@@ -1,30 +1,30 @@
 package net.codesup.hardgraph.objectio.meta
 
-import net.codesup.hardgraph.objectio.serializers.SerializerContextBuilder
-import net.codesup.hardgraph.objectio.serializers.def.DefaultFinalValueElementSerializer
-import net.codesup.hardgraph.objectio.serializers.def.DefaultOpenValueElementSerializer
-import net.codesup.hardgraph.objectio.serializers.def.DefaultReferenceElementSerializer
-import net.codesup.hardgraph.objectio.serializers.def.ElementSerializer
-import net.codesup.hardgraph.objectio.serializers.def.PrimitiveCodecs
-import net.codesup.hardgraph.objectio.serializers.def.PrimitiveElementSerializer
+import net.codesup.hardgraph.objectio.codecs.CodecContextBuilder
+import net.codesup.hardgraph.objectio.codecs.def.DefaultFinalValueElementCodec
+import net.codesup.hardgraph.objectio.codecs.def.DefaultOpenValueElementCodec
+import net.codesup.hardgraph.objectio.codecs.def.DefaultReferenceElementCodec
+import net.codesup.hardgraph.objectio.codecs.def.ElementCodec
+import net.codesup.hardgraph.objectio.codecs.def.PrimitiveCodecs
+import net.codesup.hardgraph.objectio.codecs.def.PrimitiveElementCodec
 
 class ElementLayout<P : Any, T : Any>(
     val typeRef: TypeRef<T>
 )  {
-    fun createSerializer(serializerContextBuilder: SerializerContextBuilder): ElementSerializer<P, T> {
+    fun createCodec(codecContextBuilder: CodecContextBuilder): ElementCodec<P, T> {
         if (typeRef.typeKind == TypeKind.Primitive) {
-            return PrimitiveElementSerializer(this, PrimitiveCodecs.codecFor(typeRef))
+            return PrimitiveElementCodec(this, PrimitiveCodecs.codecFor(typeRef))
         }
 
-        val serializer = serializerContextBuilder.getOrCreateSerializer(typeRef)
+        val codec = codecContextBuilder.getOrCreateCodec(typeRef)
         if (typeRef.typeKind == TypeKind.ReferenceType) {
-            return DefaultReferenceElementSerializer(this, serializer)
+            return DefaultReferenceElementCodec(this, codec)
         }
 
-        return if (serializer.supportedClassLayout.isNotFinal) {
-            DefaultOpenValueElementSerializer(this, serializer)
+        return if (codec.supportedClassLayout.isNotFinal) {
+            DefaultOpenValueElementCodec(this, codec)
         } else {
-            DefaultFinalValueElementSerializer(this, serializer)
+            DefaultFinalValueElementCodec(this, codec)
         }
     }
 }

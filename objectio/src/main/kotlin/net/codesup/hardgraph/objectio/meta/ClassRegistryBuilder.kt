@@ -1,11 +1,11 @@
 package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.IdentityStrategy
-import net.codesup.hardgraph.objectio.serializers.ObjectBuilderStrategy
-import net.codesup.hardgraph.objectio.serializers.SerializerStrategy
-import net.codesup.hardgraph.objectio.serializers.def.DefaultClassValueSerializerStrategy
-import net.codesup.hardgraph.objectio.serializers.def.ReferenceTableIdentityStrategy
-import net.codesup.hardgraph.objectio.serializers.def.ValueConstructorObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.codecs.ObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.codecs.CodecStrategy
+import net.codesup.hardgraph.objectio.codecs.def.DefaultClassValueCodecStrategy
+import net.codesup.hardgraph.objectio.codecs.def.ReferenceTableIdentityStrategy
+import net.codesup.hardgraph.objectio.codecs.def.ValueConstructorObjectBuilderStrategy
 import java.util.*
 import kotlin.reflect.KClass
 import kotlin.reflect.KType
@@ -16,7 +16,7 @@ class ClassRegistryBuilder() {
 
     private var identityStrategy: IdentityStrategy = ReferenceTableIdentityStrategy()
     internal var objectBuilderStrategy: ObjectBuilderStrategy = ValueConstructorObjectBuilderStrategy()
-    internal var serializerStrategy: SerializerStrategy = DefaultClassValueSerializerStrategy()
+    internal var codecStrategy: CodecStrategy = DefaultClassValueCodecStrategy()
 
     internal fun <T : Any> getClassBuilder(kClass: KClass<T>): ClassLayoutBuilder<T> {
         val builder = classes.getOrPut(kClass) { createClassBuilder(kClass) }
@@ -51,8 +51,8 @@ class ClassRegistryBuilder() {
         return this
     }
 
-    fun serializerStrategy(serializerStrategy: SerializerStrategy): ClassRegistryBuilder {
-        this.serializerStrategy = serializerStrategy
+    fun codecStrategy(codecStrategy: CodecStrategy): ClassRegistryBuilder {
+        this.codecStrategy = codecStrategy
         return this
     }
 

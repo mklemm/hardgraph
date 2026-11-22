@@ -1,0 +1,61 @@
+package net.codesup.hardgraph.objectio.codecs.def
+
+import net.codesup.hardgraph.objectio.DataSink
+import net.codesup.hardgraph.objectio.DataSource
+import net.codesup.hardgraph.objectio.meta.ClassLayout
+import net.codesup.hardgraph.objectio.meta.ElementLayout
+import net.codesup.hardgraph.objectio.meta.TypeRef
+import net.codesup.hardgraph.objectio.codecs.ObjectBuilder
+import net.codesup.hardgraph.objectio.codecs.Codec
+import net.codesup.hardgraph.objectio.codecs.CodecContext
+import net.codesup.hardgraph.objectio.codecs.CodecContextBuilder
+import java.util.*
+import kotlin.reflect.KClass
+import kotlin.reflect.full.cast
+
+internal class SequenceClassValueCodec<C : Any, E: Any>(
+    override val supportedClassLayout: ClassLayout<C>,
+    override val supportedElementLayout: ElementLayout<C,E>,
+    private val elementCodec: ElementCodec<C,E>,
+    private val elementClass: KClass<E>,
+    private val builder: CodecContextBuilder,
+) : Codec<C> {
+    private val elementType: TypeRef<E> = supportedElementLayout.typeRef
+
+    override fun deriveRuntimeTypeCodec(context: CodecContext, typeId: UUID): Codec<out C> {
+        if (typeId == supportedClassLayout.id) return this
+        val layout = context.classRegistry.runtimeLayoutFor(typeId, supportedClassLayout.kClass)
+        return builder.createSequenceCodec(layout, elementType)
+    }
+
+    override fun encode(context: CodecContext, value: C, sink: DataSink) {
+        val elements = when (value) {
+            is Array<*> -> value.asList()
+            is Collection<*> -> value
+            is Iterable<*> -> value.toList()
+            else -> error("Unsupported sequence type ${value::class.qualifiedName}")
+        }
+        sink.putInt(elements.size)
+        elements.forEach { element ->
+            elementCodec.encode(context, element?.let { elementClass.cast(it) }, sink)
+        }
+    }
+
+    override fun decode(context: CodecContext, id: UUID, source: DataSource): C = context.withLoadSession {
+        val objectBuilder = supportedClassLayout.objectBuilderFactory.objectBuilder(supportedClassLayout, context, id)
+        decodeProperties(context, source, objectBuilder)
+        objectBuilder.build()
+    }
+
+    override fun <Child : C> decodeProperties(
+        context: CodecContext,
+        source: DataSource,
+        objectBuilder: ObjectBuilder<Child>,
+    ) {
+        val length = source.getInt()
+        require(length >= 0) { "Negative sequence size $length" }
+        repeat(length) {
+            elementCodec.decode(context, source, objectBuilder)
+        }
+    }
+}
