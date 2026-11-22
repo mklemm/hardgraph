@@ -29,6 +29,11 @@ class DataOutputDataSink(val dataOutput: DataOutput) : DataSink {
         dataOutput.write(b, pos, size)
     }
 
+    override fun putByteArray(b: ByteArray) = apply {
+        dataOutput.writeInt(b.size)
+        putBytes(b)
+    }
+
     override fun putString(value: String) = apply {
         val bytes = value.toByteArray(Charsets.UTF_8)
         putInt(bytes.size)

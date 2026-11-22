@@ -1,8 +1,10 @@
 package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.IdentityStrategy
-import net.codesup.hardgraph.objectio.codecs.ObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.codecs.CodecStrategy
+import net.codesup.hardgraph.objectio.codecs.ObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.codecs.SimpleCodecAdapterFactory
+import net.codesup.hardgraph.objectio.codecs.SimpleCodecRegistry
 import net.codesup.hardgraph.objectio.codecs.impl.DefaultClassValueCodecStrategy
 import net.codesup.hardgraph.objectio.codecs.impl.ReferenceTableIdentityStrategy
 import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderStrategy
@@ -18,8 +20,8 @@ class ClassRegistryBuilder() {
     internal var objectBuilderStrategy: ObjectBuilderStrategy = ValueConstructorObjectBuilderStrategy()
     internal var codecStrategy: CodecStrategy = DefaultClassValueCodecStrategy()
 
-    internal fun <T : Any> getClassBuilder(kClass: KClass<T>): ClassLayoutBuilder<T> {
-        val builder = classes.getOrPut(kClass) { createClassBuilder(kClass) }
+    internal fun <T : Any> classLayoutBuilder(kClass: KClass<T>): ClassLayoutBuilder<T> {
+        val builder = classes.getOrPut(kClass) { createClassLayoutBuilder(kClass) }
         check(builder.kClass == kClass)
         @Suppress("UNCHECKED_CAST")
         return builder as ClassLayoutBuilder<T>
@@ -29,7 +31,7 @@ class ClassRegistryBuilder() {
         val parent = requireNotNull(supertype.classifier as? KClass<*>) {
             "Unsupported supertype $supertype for ${child.qualifiedName}"
         }
-        val builder = classes.getOrPut(parent) { createClassBuilder(parent) }
+        val builder = classes.getOrPut(parent) { createClassLayoutBuilder(parent) }
         check(builder.kClass == parent && child.isSubclassOf(builder.kClass)) {
             "${builder.kClass.qualifiedName} is not a supertype of ${child.qualifiedName}"
         }
@@ -38,7 +40,7 @@ class ClassRegistryBuilder() {
         return parentBuilder.build()
     }
 
-    private fun <T : Any> createClassBuilder(kClass: KClass<T>): ClassLayoutBuilder<T> =
+    private fun <T : Any> createClassLayoutBuilder(kClass: KClass<T>): ClassLayoutBuilder<T> =
         ClassLayoutBuilder(this, UUID.randomUUID(), kClass)
 
     fun identityStrategy(identityStrategy: IdentityStrategy): ClassRegistryBuilder {
@@ -56,28 +58,49 @@ class ClassRegistryBuilder() {
         return this
     }
 
-    fun <T:Any> referenceClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
-        getClassBuilder(kClass).kind(TypeKind.ReferenceType).apply(block)
+    fun <T : Any> referenceClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+        classLayoutBuilder(kClass).kind(TypeKind.ReferenceType).apply(block)
 
-    inline fun <reified T:Any> referenceClass(noinline block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+    inline fun <reified T : Any> referenceClass(noinline block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
         referenceClass(T::class, block)
 
-    fun referenceClasses(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit): Unit{
+    fun referenceClasses(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit): Unit {
         kClasses.forEach { kClass -> referenceClass(kClass, block) }
     }
 
-    fun <T:Any> valueClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
-        getClassBuilder(kClass).kind(TypeKind.ValueType).apply(block)
+    fun <T : Any> valueClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+        classLayoutBuilder(kClass).kind(TypeKind.ValueType).apply(block)
 
-    inline fun <reified T:Any> valueClass(noinline block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+    inline fun <reified T : Any> valueClass(noinline block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
         valueClass(T::class, block)
 
     fun valueClasses(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit) {
         kClasses.forEach { kClass -> valueClass(kClass, block) }
     }
 
-    fun <T: Any> type(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> = getClassBuilder(kClass).apply(block)
-    inline fun <reified T: Any> type(noinline block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> = type(T::class, block)
+    fun simpleValueClasses(block: SimpleCodecRegistry.() -> Unit) {
+        SimpleCodecRegistry.build(block).codecs.values.forEach { codec ->
+            registerSimpleCodec(codec, TypeKind.ValueType)
+        }
+    }
+
+    fun simpleReferenceClasses(block: SimpleCodecRegistry.() -> Unit) {
+        SimpleCodecRegistry.build(block).codecs.values.forEach { codec ->
+            registerSimpleCodec(codec, TypeKind.ReferenceType)
+        }
+    }
+
+    private fun <T : Any> registerSimpleCodec(codec: SimpleCodecRegistry.SimpleCodec<T>, kind: TypeKind) {
+        classLayoutBuilder(codec.type)
+            .kind(kind)
+            .setCodecFactory(SimpleCodecAdapterFactory(codec))
+    }
+
+    fun <T : Any> type(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+        classLayoutBuilder(kClass).apply(block)
+
+    inline fun <reified T : Any> type(noinline block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+        type(T::class, block)
 
     fun types(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit) {
         kClasses.forEach { kClass -> type(kClass, block) }

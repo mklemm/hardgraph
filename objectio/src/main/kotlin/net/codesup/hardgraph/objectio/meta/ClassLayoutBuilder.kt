@@ -6,6 +6,7 @@ import net.codesup.hardgraph.objectio.codecs.ObjectBuilderFactory
 import net.codesup.hardgraph.objectio.codecs.OverrideCodecFactory
 import net.codesup.hardgraph.objectio.codecs.CodecContext
 import net.codesup.hardgraph.objectio.codecs.CodecFactory
+import net.codesup.hardgraph.objectio.codecs.SimpleCodecAdapterFactory
 import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
 import java.util.*
 import kotlin.reflect.KClass
@@ -65,10 +66,11 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
     }
 
     fun build(): ClassLayout<T> {
-        val supertypes = if (isSequence) emptyList() else
+        val reflectMembers = !isSequence && codecFactory !is SimpleCodecAdapterFactory<*>
+        val supertypes = if (!reflectMembers) emptyList() else
             kClass.supertypes.map { registryBuilder.supertypeLayout(kClass, it) }
 
-        val propertyLayouts = if (isSequence) emptyList() else properties.values.map { it.build() }
+        val propertyLayouts = if (!reflectMembers) emptyList() else properties.values.map { it.build() }
 
         val codecFactory = OverrideCodecFactory<T>(
             (codecFactory ?: registryBuilder.codecStrategy.factory(kClass)),

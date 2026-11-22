@@ -1,5 +1,7 @@
 package net.codesup.hardgraph.objectio
 
+import net.codesup.hardgraph.objectio.codecs.CodecContext
+import net.codesup.hardgraph.objectio.codecs.inlineObjectId
 import java.util.UUID
 
 /**
@@ -22,6 +24,7 @@ interface DataSink {
     fun putBytes(b: ByteArray, pos: Int, size: Int): DataSink
     fun putString(value: String): DataSink
     fun putBytes(b: ByteArray) = putBytes(b, 0, b.size)
+    fun putByteArray(b: ByteArray): DataSink
     fun putUuid(uuid: UUID): DataSink
 
     fun putNullableBoolean(value: Boolean?): DataSink
@@ -38,6 +41,7 @@ interface DataSink {
     fun putNullableDouble(value: Double?): DataSink
     fun putNullableString(value: String?): DataSink
     fun putNullableBytes(b: ByteArray?): DataSink
+    fun putNullableByteArray(b: ByteArray?): DataSink = nullable(b) { putByteArray(it) }
     fun putNullableUuid(uuid: UUID?): DataSink
 
     fun <T:Any> nullable(value: T?, put:DataSink.(T) -> Unit): DataSink = value?.let {
@@ -45,4 +49,5 @@ interface DataSink {
         put(value)
         return this
     } ?: putByte(0)
+
 }

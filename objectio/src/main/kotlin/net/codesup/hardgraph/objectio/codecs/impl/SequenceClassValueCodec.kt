@@ -12,6 +12,7 @@ import net.codesup.hardgraph.objectio.codecs.CodecContextBuilder
 import java.util.*
 import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
+import java.lang.reflect.Array as JvmArray
 
 internal class SequenceClassValueCodec<C : Any, E: Any>(
     override val supportedClassLayout: ClassLayout<C>,
@@ -33,7 +34,10 @@ internal class SequenceClassValueCodec<C : Any, E: Any>(
             is Array<*> -> value.asList()
             is Collection<*> -> value
             is Iterable<*> -> value.toList()
-            else -> error("Unsupported sequence type ${value::class.qualifiedName}")
+            else -> {
+                require(value.javaClass.isArray) { "Unsupported sequence type ${value::class.qualifiedName}" }
+                List(JvmArray.getLength(value)) { JvmArray.get(value, it) }
+            }
         }
         sink.putInt(elements.size)
         elements.forEach { element ->

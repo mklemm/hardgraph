@@ -9,7 +9,7 @@ import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
 
 /** Inline objects have no stored object ID. */
-internal val inlineObjectId = UUID(0, 0)
+val inlineObjectId = UUID(0, 0)
 
 /**
  * @author Mirko Klemm 2026-11-20

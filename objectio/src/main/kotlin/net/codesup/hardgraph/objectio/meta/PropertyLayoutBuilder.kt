@@ -27,17 +27,22 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
             "Property kind $propertyKind is incompatible with $returnType for ${property.name}"
         }
         val elementTypeRef = if (propertyKind != TypeKind.Primitive &&
-            classRegistryBuilder.getClassBuilder(kClass).isSequence) {
-            val projection = returnType.arguments.singleOrNull()
-            val elementType = requireNotNull(projection?.type) { "Sequence property ${property.name} requires an element type" }
-            require(projection.variance != KVariance.IN) { "Sequence property ${property.name} requires a readable element type" }
-            val elementClass = requireNotNull(elementType.classifier as? KClass<*>) {
-                "Unsupported sequence element type $elementType for property ${property.name}"
+            classRegistryBuilder.classLayoutBuilder(kClass).isSequence) {
+            val component = kClass.java.componentType
+            val declared = if (component != null && component.isPrimitive) {
+                classRegistryBuilder.createTypeRef(component.kotlin, false)
+            } else {
+                val projection = returnType.arguments.singleOrNull()
+                val elementType = requireNotNull(projection?.type) { "Sequence property ${property.name} requires an element type" }
+                require(projection.variance != KVariance.IN) { "Sequence property ${property.name} requires a readable element type" }
+                val elementClass = requireNotNull(elementType.classifier as? KClass<*>) {
+                    "Unsupported sequence element type $elementType for property ${property.name}"
+                }
+                classRegistryBuilder.createTypeRef(elementClass, elementType.isMarkedNullable)
             }
-            val declared = classRegistryBuilder.createTypeRef(elementClass, elementType.isMarkedNullable)
             val kind = elementTypeKind ?: declared.typeKind
             require((kind == TypeKind.Primitive) == (declared.typeKind == TypeKind.Primitive)) {
-                "Element kind $kind is incompatible with $elementType for property ${property.name}"
+                "Element kind $kind is incompatible with sequence element for property ${property.name}"
             }
             declared.copy(typeKind = kind)
         } else null
@@ -49,7 +54,7 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
 }
 
 fun <T : Any> ClassRegistryBuilder.createTypeRef(kClass: KClass<T>, isNullable: Boolean): TypeRef<T> {
-    return idFor(kClass)?.let { TypeRef(it, isNullable, TypeKind.Primitive) } ?: getClassBuilder(kClass).let {
+    return idFor(kClass)?.let { TypeRef(it, isNullable, TypeKind.Primitive) } ?: classLayoutBuilder(kClass).let {
         TypeRef(it.id, isNullable, it.typeKind)
     }
 }

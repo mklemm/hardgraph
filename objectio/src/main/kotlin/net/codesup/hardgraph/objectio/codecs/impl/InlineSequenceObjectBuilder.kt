@@ -28,6 +28,7 @@ class InlineSequenceObjectBuilder<T : Any>(private val kClass: KClass<T>) : Obje
                 kClass.cast(array)
             }
             kClass.java == ArrayList::class.java -> kClass.cast(ArrayList(aggregator))
+            kClass.java == LinkedHashSet::class.java -> kClass.cast(LinkedHashSet(aggregator))
             else -> requireNotNull(kClass.primaryConstructor) {
                 "Sequence type ${kClass.qualifiedName} requires a primary constructor"
             }.call(aggregator)

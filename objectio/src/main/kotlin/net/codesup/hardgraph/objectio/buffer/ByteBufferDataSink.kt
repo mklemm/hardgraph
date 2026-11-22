@@ -31,6 +31,11 @@ class ByteBufferDataSink(private val buffer: ByteBuffer) : DataSink {
         buffer.put(b, pos, size)
     }
 
+    override fun putByteArray(b: ByteArray) = apply {
+        putInt(b.size)
+        putBytes(b)
+    }
+
     override fun putString(value: String) = apply {
         val bytes = value.toByteArray(Charsets.UTF_8)
         if (bytes.size > buffer.remaining() - Int.SIZE_BYTES) throw BufferOverflowException()
