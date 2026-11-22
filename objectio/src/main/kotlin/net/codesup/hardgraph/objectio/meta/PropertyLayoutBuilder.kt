@@ -1,6 +1,6 @@
 package net.codesup.hardgraph.objectio.meta
 
-import net.codesup.hardgraph.objectio.codecs.def.PrimitiveCodecs.idFor
+import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs.idFor
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
 import kotlin.reflect.KVariance

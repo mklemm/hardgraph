@@ -1,7 +1,7 @@
 package net.codesup.hardgraph.store.boot
 
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
-import net.codesup.hardgraph.objectio.codecs.def.InlineSequenceObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
 import java.math.BigDecimal
 import java.math.BigInteger
 

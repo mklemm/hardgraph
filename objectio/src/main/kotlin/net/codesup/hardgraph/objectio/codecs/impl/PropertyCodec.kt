@@ -1,9 +1,8 @@
-package net.codesup.hardgraph.objectio.codecs.def
+package net.codesup.hardgraph.objectio.codecs.impl
 
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilder
-import net.codesup.hardgraph.objectio.codecs.Codec
 import net.codesup.hardgraph.objectio.codecs.CodecContext
 
 interface PropertyCodec<P : Any> {

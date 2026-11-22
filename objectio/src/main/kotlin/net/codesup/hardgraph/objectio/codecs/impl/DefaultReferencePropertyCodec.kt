@@ -1,4 +1,4 @@
-package net.codesup.hardgraph.objectio.codecs.def
+package net.codesup.hardgraph.objectio.codecs.impl
 
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
@@ -7,7 +7,6 @@ import net.codesup.hardgraph.objectio.codecs.CodecContext
 import net.codesup.hardgraph.objectio.meta.PropertyLayout
 import net.codesup.hardgraph.objectio.codecs.Codec
 import java.util.UUID
-import kotlin.reflect.KClass
 
 /**
  * @author Mirko Klemm 2026-11-21

@@ -6,7 +6,7 @@ import net.codesup.hardgraph.objectio.codecs.ObjectBuilderFactory
 import net.codesup.hardgraph.objectio.codecs.OverrideCodecFactory
 import net.codesup.hardgraph.objectio.codecs.CodecContext
 import net.codesup.hardgraph.objectio.codecs.CodecFactory
-import net.codesup.hardgraph.objectio.codecs.def.InlineSequenceObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
 import java.util.*
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1

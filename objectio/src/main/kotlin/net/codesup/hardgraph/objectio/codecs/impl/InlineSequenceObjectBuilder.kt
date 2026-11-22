@@ -1,4 +1,4 @@
-package net.codesup.hardgraph.objectio.codecs.def
+package net.codesup.hardgraph.objectio.codecs.impl
 
 import net.codesup.hardgraph.objectio.meta.ElementLayout
 import net.codesup.hardgraph.objectio.meta.PropertyLayout

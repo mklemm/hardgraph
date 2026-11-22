@@ -3,9 +3,9 @@ package net.codesup.hardgraph.objectio.meta
 import net.codesup.hardgraph.objectio.IdentityStrategy
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.codecs.CodecStrategy
-import net.codesup.hardgraph.objectio.codecs.def.DefaultClassValueCodecStrategy
-import net.codesup.hardgraph.objectio.codecs.def.ReferenceTableIdentityStrategy
-import net.codesup.hardgraph.objectio.codecs.def.ValueConstructorObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.codecs.impl.DefaultClassValueCodecStrategy
+import net.codesup.hardgraph.objectio.codecs.impl.ReferenceTableIdentityStrategy
+import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderStrategy
 import java.util.*
 import kotlin.reflect.KClass
 import kotlin.reflect.KType

@@ -4,7 +4,6 @@ import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ElementLayout
-import net.codesup.hardgraph.objectio.codecs.def.ElementCodec
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.full.cast

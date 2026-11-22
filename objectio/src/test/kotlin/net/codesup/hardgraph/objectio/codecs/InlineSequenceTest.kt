@@ -4,8 +4,8 @@ import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
 import net.codesup.hardgraph.objectio.meta.ClassRegistryBuilder
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.meta.TypeRef
-import net.codesup.hardgraph.objectio.codecs.def.InlineSequenceObjectBuilderStrategy
-import net.codesup.hardgraph.objectio.codecs.def.PrimitiveCodecs
+import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import net.codesup.hardgraph.objectio.store.ObjectStore
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StoredType

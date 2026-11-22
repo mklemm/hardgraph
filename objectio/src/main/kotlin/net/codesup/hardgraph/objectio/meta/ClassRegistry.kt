@@ -2,7 +2,7 @@ package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.IdentityStrategy
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilderStrategy
-import net.codesup.hardgraph.objectio.codecs.def.PrimitiveCodecs
+import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.full.isSubclassOf

@@ -1,12 +1,12 @@
 package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.codecs.CodecContextBuilder
-import net.codesup.hardgraph.objectio.codecs.def.DefaultFinalValueElementCodec
-import net.codesup.hardgraph.objectio.codecs.def.DefaultOpenValueElementCodec
-import net.codesup.hardgraph.objectio.codecs.def.DefaultReferenceElementCodec
-import net.codesup.hardgraph.objectio.codecs.def.ElementCodec
-import net.codesup.hardgraph.objectio.codecs.def.PrimitiveCodecs
-import net.codesup.hardgraph.objectio.codecs.def.PrimitiveElementCodec
+import net.codesup.hardgraph.objectio.codecs.impl.DefaultFinalValueElementCodec
+import net.codesup.hardgraph.objectio.codecs.impl.DefaultOpenValueElementCodec
+import net.codesup.hardgraph.objectio.codecs.impl.DefaultReferenceElementCodec
+import net.codesup.hardgraph.objectio.codecs.impl.ElementCodec
+import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
+import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveElementCodec
 
 class ElementLayout<P : Any, T : Any>(
     val typeRef: TypeRef<T>
