@@ -67,9 +67,8 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
         customDecoder = block
     }
 
-    fun build(): ClassLayout<T> = build(emptySet())
 
-    internal fun build(inheritedSelections: Set<String>): ClassLayout<T> {
+    internal fun build(): ClassLayout<T> {
         val builderFactory = objectBuilderFactory ?: if (builtInSequence) {
             InlineSequenceObjectBuilderStrategy.factory(kClass)
         } else {
@@ -77,7 +76,7 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
         }
         val reflectMembers = !isSequence && codecFactory !is SimpleCodecAdapterFactory<*>
         val selectedNames = if (reflectMembers) {
-            builderFactory.resolveProperties().mapTo(inheritedSelections.toMutableSet()) { it.name }
+            builderFactory.resolveProperties().map { it.name }
         } else {
             emptySet()
         }
@@ -85,7 +84,7 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
         val propertyLayouts = if (selectedNames.isEmpty()) emptyList() else properties
             .filterKeys { it.name in selectedNames }.values.map { it.build() }
 
-        val codecFactory = OverrideCodecFactory<T>(
+        val codecFactory = OverrideCodecFactory(
             (codecFactory ?: registryBuilder.codecStrategy.factory(kClass)),
             customEncoder,
             customDecoder
