@@ -17,6 +17,7 @@ data class StoredObject(val type: StoredType, val bytes: ByteArray)
 data class StoredType(
     val typeId: UUID,
     val elementType: StoredTypeRef? = null,
+    val mapKeyType: StoredTypeRef? = null,
 )
 
 data class StoredTypeRef(val typeId: UUID, val isNullable: Boolean, val kind: TypeKind)

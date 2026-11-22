@@ -34,6 +34,19 @@ class CodecContextBuilder internal constructor(
         return codec
     }
 
+    internal fun <T : Any, K : Any, V : Any> createMapCodec(
+        layout: ClassLayout<T>, key: TypeRef<K>, value: TypeRef<V>,
+    ): Codec<T> {
+        require(layout.isSequence && Map::class.java.isAssignableFrom(layout.kClass.java)) {
+            "${layout.kClass.qualifiedName} is not a map layout"
+        }
+        val codec = layout.codecFactory.createMapCodec(this, layout, ElementLayout(key), ElementLayout(value))
+        require(codec.supportedClassLayout.id == layout.id && codec.supportedClassLayout.kClass == layout.kClass) {
+            "Map codec factory returned a codec for a different layout than ${layout.id}"
+        }
+        return codec
+    }
+
     fun build(store: ObjectStore): CodecContext =
         CodecContext(classRegistry, codecs.snapshot(), store)
 }

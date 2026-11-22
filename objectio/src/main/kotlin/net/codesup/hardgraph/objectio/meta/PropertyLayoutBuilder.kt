@@ -26,19 +26,14 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
         require((propertyKind == TypeKind.Primitive) == (declaredType.typeKind == TypeKind.Primitive)) {
             "Property kind $propertyKind is incompatible with $returnType for ${property.name}"
         }
+        val isMap = Map::class.java.isAssignableFrom(kClass.java)
         val elementTypeRef = if (propertyKind != TypeKind.Primitive &&
             classRegistryBuilder.classLayoutBuilder(kClass).isSequence) {
             val component = kClass.java.componentType
             val declared = if (component != null && component.isPrimitive) {
                 classRegistryBuilder.createTypeRef(component.kotlin, false)
             } else {
-                val projection = returnType.arguments.singleOrNull()
-                val elementType = requireNotNull(projection?.type) { "Sequence property ${property.name} requires an element type" }
-                require(projection.variance != KVariance.IN) { "Sequence property ${property.name} requires a readable element type" }
-                val elementClass = requireNotNull(elementType.classifier as? KClass<*>) {
-                    "Unsupported sequence element type $elementType for property ${property.name}"
-                }
-                classRegistryBuilder.createTypeRef(elementClass, elementType.isMarkedNullable)
+                sequenceTypeRef(if (isMap) 1 else 0)
             }
             val kind = elementTypeKind ?: declared.typeKind
             require((kind == TypeKind.Primitive) == (declared.typeKind == TypeKind.Primitive)) {
@@ -49,8 +44,19 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
         require(elementTypeRef != null || elementTypeKind == null) {
             "Element kind can only be set for sequence property ${property.name}"
         }
-        return PropertyLayout(property, TypeRef(declaredType.typeId, declaredType.isNullable, propertyKind), elementTypeRef)
+        val keyType = if (isMap && elementTypeRef != null) sequenceTypeRef(0) else null
+        return PropertyLayout(property, TypeRef(declaredType.typeId, declaredType.isNullable, propertyKind), elementTypeRef, keyType)
     }
+    private fun sequenceTypeRef(index: Int): TypeRef<out Any> {
+        val projection = property.returnType.arguments.getOrNull(index)
+        val type = requireNotNull(projection?.type) { "Missing sequence type argument for ${property.name}" }
+        require(projection.variance != KVariance.IN) { "Sequence property ${property.name} requires readable type arguments" }
+        val klass = requireNotNull(type.classifier as? KClass<*>) {
+            "Unsupported sequence element type $type for property ${property.name}"
+        }
+        return classRegistryBuilder.createTypeRef(klass, type.isMarkedNullable)
+    }
+
 }
 
 fun <T : Any> ClassRegistryBuilder.createTypeRef(kClass: KClass<T>, isNullable: Boolean): TypeRef<T> {

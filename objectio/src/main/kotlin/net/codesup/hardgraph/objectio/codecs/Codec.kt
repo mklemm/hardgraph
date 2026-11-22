@@ -4,6 +4,7 @@ import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ElementLayout
+import net.codesup.hardgraph.objectio.meta.TypeRef
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
@@ -18,7 +19,9 @@ val inlineObjectId = UUID(0, 0)
 
 interface Codec<T:Any> {
     val supportedClassLayout: ClassLayout<T>
-    val supportedElementLayout: ElementLayout<T,*>? get() = null
+    val supportedElementLayout: ElementLayout<in T,*>? get() = null
+
+    val supportedMapKeyType: TypeRef<out Any>? get() = null
 
     fun encode(context: CodecContext, value: T, sink: DataSink)
     fun decode(context: CodecContext, id: UUID, source: DataSource): T

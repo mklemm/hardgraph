@@ -1,19 +1,25 @@
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
+import net.codesup.hardgraph.objectio.codecs.impl.createDefaultRegistry
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import net.codesup.hardgraph.objectio.meta.ClassRegistryBuilder
+import net.codesup.hardgraph.objectio.meta.ClassRegistryData
 import net.codesup.hardgraph.objectio.meta.TypeRef
+import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.meta.createTypeRef
 import net.codesup.hardgraph.objectio.store.ObjectStore
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StoredType
+import net.codesup.hardgraph.objectio.store.StoredTypeRef
 import net.codesup.hardgraph.objectio.stream.StreamDataSource
 import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
 import java.util.UUID
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -21,6 +27,88 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class CodecContextTest {
+    @Test
+    fun layoutBuildSkipsUnselectedGenericProperties() {
+        val registry = createDefaultRegistry {
+            referenceClass(HasIndex::class) {}
+            referenceClass(ClassRegistry::class) {}
+        }
+        assertEquals(listOf("name"), registry.layoutFor(HasIndex::class).propertyLayouts.map { it.prop.name })
+        assertEquals(
+            setOf("classes", "identityStrategy", "objectBuilderStrategy"),
+            registry.layoutFor(ClassRegistry::class).propertyLayouts.map { it.prop.name }.toSet(),
+        )
+    }
+
+    @Test
+    fun registryDataRoundTripsAndExposesFactoryRestorationBlocker() {
+        val bootstrap = createDefaultRegistry {
+            referenceClass(ClassRegistryData::class) {}
+            simpleValueClasses { ser<TypeKind>({ putString(it.name) }, { TypeKind.valueOf(getString()) }) }
+        }
+        val application = ClassRegistryBuilder().apply {
+            referenceClass(RegistryRoundTripValue::class) {}
+        }.build()
+        val store = MemoryStore()
+        val builder = CodecContextBuilder(bootstrap)
+        val codec = builder.getOrCreateCodec(bootstrap.layoutFor(ClassRegistryData::class))
+        val data = application.data()
+        val id = builder.build(store).store(data, codec)
+
+        val restoredData = CodecContextBuilder(bootstrap).build(store).load(id, ClassRegistryData::class)
+        assertEquals(data, restoredData)
+        val failure = assertFailsWith<IllegalArgumentException> { ClassRegistry.fromData(restoredData) }
+        assertContains(checkNotNull(failure.message), "Callable expects 3 arguments, but 0 were provided")
+    }
+
+    @Test
+    fun mapsRoundTripInlineAndAsStoredEntrySequences() {
+        val registry = ClassRegistryBuilder().apply {
+            referenceClass(MapHolder::class) {
+                property(MapHolder::stored) { typeKind = TypeKind.ReferenceType }
+            }
+        }.build()
+        val store = MemoryStore()
+        val builder = CodecContextBuilder(registry)
+        val codec = builder.getOrCreateCodec(registry.layoutFor(MapHolder::class))
+        val context = builder.build(store)
+        val input = MapHolder(
+            hashMapOf("hash" to 5),
+            linkedMapOf(null to 2, "z" to null, "a" to 3),
+            linkedMapOf("second" to 2, "first" to null),
+        )
+        val id = context.store(input, codec)
+        val reader = CodecContextBuilder(registry).build(store)
+        val result = reader.load(id, MapHolder::class)
+        assertEquals(input.hash, result.hash)
+        assertEquals(input.inline.entries.toList(), result.inline.entries.toList())
+        assertEquals(input.stored.entries.toList(), result.stored.entries.toList())
+
+        val storedId = registry.identityStrategy.getId(input.stored)
+        val record = store.get(storedId)
+        assertEquals(
+            StoredTypeRef(checkNotNull(PrimitiveCodecs.idFor(String::class)), false, TypeKind.Primitive),
+            record.type.mapKeyType,
+        )
+        assertEquals(
+            StoredTypeRef(checkNotNull(PrimitiveCodecs.idFor(Int::class)), true, TypeKind.Primitive),
+            record.type.elementType,
+        )
+        StreamDataSource(ByteArrayInputStream(record.bytes)).use {
+            assertEquals(2, it.getInt())
+            assertEquals("second", it.getString())
+            assertEquals(2, it.getNullableInt())
+            assertEquals("first", it.getString())
+            assertNull(it.getNullableInt())
+        }
+        assertEquals(result.stored.entries.toList(), reader.load(storedId, LinkedHashMap::class).entries.toList())
+
+        for (inlineMap in listOf<Map<String?, Int?>>(emptyMap(), mapOf("single" to 1))) {
+            val singleton = context.store(MapHolder(hashMapOf(), inlineMap, linkedMapOf()), codec)
+            assertEquals(inlineMap, reader.load(singleton, MapHolder::class).inline)
+        }
+    }
+
     @Test
     fun honorsThePropertySelectionOfACustomBuilderFactory() {
         val constructorFactory = ValueConstructorObjectBuilderStrategy().factory(SelectedFields::class)
@@ -58,8 +146,8 @@ class CodecContextTest {
 
         val payload = ByteArrayInputStream(store.get(id).bytes)
         StreamDataSource(payload).use {
-            assertEquals(42, it.getInt())
             assertEquals("leaf", it.getString())
+            assertEquals(42, it.getInt())
             assertEquals(-1, payload.read())
         }
 
@@ -97,8 +185,8 @@ class CodecContextTest {
         val leafRecord = store.get(leafId)
         assertEquals(leafLayout.id, leafRecord.type.typeId)
         StreamDataSource(ByteArrayInputStream(leafRecord.bytes)).use {
-            assertEquals(42, it.getInt())
             assertEquals(UInt.MAX_VALUE, it.getNullableUInt())
+            assertEquals(42, it.getInt())
         }
         val restored = context.load(holderId, Holder::class)
         val restoredLeaf = assertIs<Leaf>(restored.value)
@@ -166,4 +254,15 @@ class CodecContextTest {
     open class ConstructorMiddle(inherited: Int) : ConstructorBase(inherited, 91)
     class ConstructorLeaf(inherited: Int, val label: String) : ConstructorMiddle(inherited)
     class SelectedFields(val kept: Int, val omitted: String = "default")
+    class HasIndex(val name: String) {
+        val index: Map<*, *> = emptyMap<String, Int>()
+    }
+
+    class MapHolder(
+        val hash: HashMap<String, Int>,
+        val inline: Map<String?, Int?>,
+        val stored: LinkedHashMap<String, Int?>,
+    )
 }
+
+internal data class RegistryRoundTripValue(val name: String)

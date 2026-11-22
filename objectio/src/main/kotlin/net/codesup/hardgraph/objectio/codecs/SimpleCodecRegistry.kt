@@ -17,10 +17,12 @@ class SimpleCodecRegistry() {
     typealias SimpleEncoder<V> = DataSink.(v: V) -> Unit
     typealias SimpleDecoder<V> = DataSource.() -> V
 
-    class SimpleCodec<T : Any>(val type: KClass<T>, val put: SimpleEncoder<T>, val get: SimpleDecoder<T>)
+    data class SimpleCodec<T : Any>(val type: KClass<T>, val put: SimpleEncoder<T>, val get: SimpleDecoder<T>, val allowSubclasses: Boolean)
+
     inner class SimpleCodecBuilder<T : Any>(val type: KClass<T>) {
         private lateinit var putFunc: SimpleEncoder<T>
         private lateinit var getFunc: SimpleDecoder<T>
+        private var allowSubclasses: Boolean = false
 
         fun encoder(encoder: SimpleEncoder<T>) {
             putFunc = encoder
@@ -43,11 +45,14 @@ class SimpleCodecRegistry() {
             }
 
 
-        fun build(): SimpleCodec<T> = SimpleCodec(type, putFunc, getFunc)
+        fun build(): SimpleCodec<T> = SimpleCodec(type, putFunc, getFunc, allowSubclasses)
     }
 
+    inline fun <reified T : Any> ser(allowSubclasses: Boolean, noinline writer: SimpleEncoder<T>, noinline reader: SimpleDecoder<T>) =
+        SimpleCodec(T::class, writer, reader, allowSubclasses).also { codecs[T::class] = it }
+
     inline fun <reified T : Any> ser(noinline writer: SimpleEncoder<T>, noinline reader: SimpleDecoder<T>) =
-        SimpleCodec(T::class, writer, reader).also { codecs[T::class] = it }
+        SimpleCodec(T::class, writer, reader, false).also { codecs[T::class] = it }
 
     inline fun <reified T : Any> ser(noinline block: SimpleCodecBuilder<T>.() -> Unit) =
         SimpleCodecBuilder(T::class).apply(block).build().also { codecs[T::class] = it }

@@ -6,7 +6,8 @@ import java.math.BigDecimal
 import java.math.BigInteger
 import java.sql.Timestamp
 import java.time.*
-import java.util.Date
+import java.util.*
+import kotlin.reflect.KClass
 
 
 /**
@@ -149,6 +150,10 @@ fun createDefaultRegistry(configure: ClassRegistryBuilder.() -> Unit = {}) = Cla
         ser<Timestamp>({ putLong(it.time).putInt(it.nanos) }, { Timestamp(getLong()).apply { nanos = getInt() } })
         ser<java.sql.Date>({ putLong(it.time) }, { java.sql.Date(getLong()) })
 
+        ser<KClass<*>>(allowSubclasses = true,
+            { value -> putString(value.qualifiedName!!) },
+            { Class.forName(getString()).kotlin }
+        )
     }
     configure()
 }

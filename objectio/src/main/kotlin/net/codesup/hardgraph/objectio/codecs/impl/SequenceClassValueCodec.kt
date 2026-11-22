@@ -16,19 +16,17 @@ import java.lang.reflect.Array as JvmArray
 
 internal class SequenceClassValueCodec<C : Any, E: Any>(
     override val supportedClassLayout: ClassLayout<C>,
-    override val supportedElementLayout: ElementLayout<C,E>,
-    private val elementCodec: ElementCodec<C,E>,
-    private val elementClass: KClass<E>,
-    private val builder: CodecContextBuilder,
+    override val supportedElementLayout: ElementLayout<in C,E>,
+    private val elementCodec: ElementCodec<in C,E>
 ) : Codec<C> {
-    private val elementType: TypeRef<E> = supportedElementLayout.typeRef
-
     override fun deriveRuntimeTypeCodec(context: CodecContext, typeId: UUID): Codec<out C> {
         if (typeId == supportedClassLayout.id) return this
         val layout = context.classRegistry.runtimeLayoutFor(typeId, supportedClassLayout.kClass)
-        return builder.createSequenceCodec(layout, elementType)
+        /* Derived sequence and map codecs are transient and won't be cached, so no need to call the builder here */
+        return SequenceClassValueCodec(layout, supportedElementLayout, elementCodec)
     }
 
+    @Suppress("UNCHECKED_CAST")
     override fun encode(context: CodecContext, value: C, sink: DataSink) {
         val elements = when (value) {
             is Array<*> -> value.asList()
@@ -39,9 +37,9 @@ internal class SequenceClassValueCodec<C : Any, E: Any>(
                 List(JvmArray.getLength(value)) { JvmArray.get(value, it) }
             }
         }
-        sink.putInt(elements.size)
-        elements.forEach { element ->
-            elementCodec.encode(context, element?.let { elementClass.cast(it) }, sink)
+        sink.writeSequence(elements) { element ->
+            /* No need to call KClass.cast() here, since it will only throw a ClassCastException which will happen anyway later on */
+            elementCodec.encode(context, element as E?, sink)
         }
     }
 
@@ -56,10 +54,17 @@ internal class SequenceClassValueCodec<C : Any, E: Any>(
         source: DataSource,
         objectBuilder: ObjectBuilder<Child>,
     ) {
-        val length = source.getInt()
-        require(length >= 0) { "Negative sequence size $length" }
-        repeat(length) {
-            elementCodec.decode(context, source, objectBuilder)
-        }
+        source.readSequence { elementCodec.decode(context, source, objectBuilder) }
     }
+}
+
+internal inline fun <E> DataSink.writeSequence(elements: Collection<E>, encode: (E) -> Unit) {
+    putInt(elements.size)
+    elements.forEach(encode)
+}
+
+internal inline fun DataSource.readSequence(decode: () -> Unit) {
+    val length = getInt()
+    require(length >= 0) { "Negative sequence size $length" }
+    repeat(length) { decode() }
 }

@@ -6,26 +6,33 @@ import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.full.isSubclassOf
+import kotlin.reflect.full.primaryConstructor
 
 class ClassRegistry internal constructor(
     val identityStrategy: IdentityStrategy,
     val objectBuilderStrategy: ObjectBuilderStrategy,
-    classes: List<ClassLayout<*>>,
+    val classes: List<ClassLayout<*>>,
 ) {
     companion object {
         fun build(block: ClassRegistryBuilder.() -> Unit): ClassRegistry {
             return ClassRegistryBuilder().apply(block).build()
         }
+
+        fun fromData(data: ClassRegistryData): ClassRegistry {
+            return ClassRegistry(
+                Class.forName(data.identityStrategyName).kotlin.primaryConstructor?.call() as IdentityStrategy,
+                Class.forName(data.objectBuilderStrategyName).kotlin.primaryConstructor?.call() as ObjectBuilderStrategy,
+                data.classes.map { ClassLayout.fromData(it) }
+            )
+        }
     }
     private val byId = classes.associateBy { it.id }
     private val byClass = classes.associateBy { it.kClass }
-    private val byName = classes.associateBy { it.kClass.qualifiedName }
 
-    fun typeIdForName(name: String): UUID? = byName[name]?.id
+    internal fun hasLayoutFor(kClass: KClass<out Any>): Boolean = byClass.containsKey(kClass)
 
     fun <T : Any> layoutFor(kClass: KClass<T>): ClassLayout<T> {
         val layout = requireNotNull(byClass[kClass]) { "Unregistered class ${kClass.qualifiedName}" }
-        check(layout.kClass == kClass)
         @Suppress("UNCHECKED_CAST")
         return layout as ClassLayout<T>
     }
@@ -52,5 +59,12 @@ class ClassRegistry internal constructor(
         require(isPrimitive || byId.containsKey(typeId)) { "Unknown sequence element type ID $typeId" }
         return TypeRef(typeId, nullable, kind)
     }
+    fun data() = ClassRegistryData(identityStrategy::class.qualifiedName!!, objectBuilderStrategy::class.qualifiedName!!, classes.map { it.data() })
 
 }
+
+data class ClassRegistryData(
+    val identityStrategyName: String,
+    val objectBuilderStrategyName: String,
+    val classes: List<ClassLayoutData<*>>,
+)

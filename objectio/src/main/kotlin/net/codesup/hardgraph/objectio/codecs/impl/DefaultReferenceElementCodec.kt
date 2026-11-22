@@ -3,7 +3,6 @@ package net.codesup.hardgraph.objectio.codecs.impl
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.ElementLayout
-import net.codesup.hardgraph.objectio.codecs.ObjectBuilder
 import net.codesup.hardgraph.objectio.codecs.CodecContext
 import java.util.UUID
 import net.codesup.hardgraph.objectio.codecs.Codec
@@ -13,11 +12,11 @@ import net.codesup.hardgraph.objectio.codecs.Codec
  *
  */
 class DefaultReferenceElementCodec<P : Any, T : Any>(
-    val layout: ElementLayout<P, T>,
+    override val supportedElementLayout: ElementLayout<P, T>,
     private val declaredCodec: Codec<T>,
 ) : ElementCodec<P,T> {
     override fun encode(context: CodecContext, value: T?, sink: DataSink) {
-        if (layout.typeRef.isNullable) {
+        if (supportedElementLayout.typeRef.isNullable) {
             sink.putNullableUuid(value?.let { referenceFor(context, it) })
         } else {
             val nonNullValue = requireNotNull(value) {
@@ -37,8 +36,8 @@ class DefaultReferenceElementCodec<P : Any, T : Any>(
         return context.storeOrReferenceChecked(value, codec)
     }
 
-    override fun <Child : P> decode(context: CodecContext, source: DataSource, objectBuilder: ObjectBuilder<Child>) {
-        val id = if (layout.typeRef.isNullable) source.getNullableUuid() else source.getUuid()
-        objectBuilder.elementValue(layout, id?.let { context.loadReference(it, declaredCodec) })
+    override fun decodeValue(context: CodecContext, source: DataSource): T? {
+        val id = if (supportedElementLayout.typeRef.isNullable) source.getNullableUuid() else source.getUuid()
+        return id?.let { context.loadReference(it, declaredCodec) }
     }
 }

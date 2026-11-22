@@ -2,7 +2,6 @@ package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.IdentityStrategy
 import net.codesup.hardgraph.objectio.codecs.CodecStrategy
-import net.codesup.hardgraph.objectio.codecs.ObjectBuilderFactory
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.codecs.SimpleCodecAdapterFactory
 import net.codesup.hardgraph.objectio.codecs.SimpleCodecRegistry
@@ -26,19 +25,6 @@ class ClassRegistryBuilder() {
         check(builder.kClass == kClass)
         @Suppress("UNCHECKED_CAST")
         return builder as ClassLayoutBuilder<T>
-    }
-
-    internal fun <T : Any> supertypeLayout(child: KClass<T>, supertype: KType): ClassLayout<in T> {
-        val parent = requireNotNull(supertype.classifier as? KClass<*>) {
-            "Unsupported supertype $supertype for ${child.qualifiedName}"
-        }
-        val builder = classes.getOrPut(parent) { createClassLayoutBuilder(parent) }
-        check(builder.kClass == parent && child.isSubclassOf(builder.kClass)) {
-            "${builder.kClass.qualifiedName} is not a supertype of ${child.qualifiedName}"
-        }
-        @Suppress("UNCHECKED_CAST")
-        val parentBuilder = builder as ClassLayoutBuilder<in T>
-        return parentBuilder.build()
     }
 
     private fun <T : Any> createClassLayoutBuilder(kClass: KClass<T>): ClassLayoutBuilder<T> =

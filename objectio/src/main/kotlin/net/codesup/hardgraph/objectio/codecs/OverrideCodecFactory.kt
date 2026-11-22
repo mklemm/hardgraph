@@ -11,6 +11,14 @@ class OverrideCodecFactory<T : Any>(val delegateCodecFactory: CodecFactory<T>, v
         classLayout: ClassLayout<T>
     ): Codec<T> = withOverrides(delegateCodecFactory.createCodec(codecContextBuilder, classLayout))
 
+    override fun <K : Any, V : Any> createMapCodec(
+        codecContextBuilder: CodecContextBuilder,
+        classLayout: ClassLayout<T>,
+        keyLayout: ElementLayout<T, K>,
+        valueLayout: ElementLayout<T, V>,
+    ): Codec<T> =
+        withOverrides(delegateCodecFactory.createMapCodec(codecContextBuilder, classLayout, keyLayout, valueLayout))
+
     override fun <E: Any> createSequenceCodec(
         codecContextBuilder: CodecContextBuilder,
         classLayout: ClassLayout<T>,

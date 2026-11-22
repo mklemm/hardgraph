@@ -13,6 +13,7 @@ import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
 import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.full.isSubclassOf
+import kotlin.reflect.full.memberProperties
 
 typealias Encoder<T> = DataSink.(CodecContext, T) -> Unit
 typealias Decoder<T> = DataSource.(CodecContext, UUID) -> T
@@ -21,7 +22,8 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
 
     private var codecFactory: CodecFactory<T>? = null
     private var objectBuilderFactory: ObjectBuilderFactory<T>? = null
-    private val builtInSequence = kClass.java == ArrayList::class.java ||
+    private val builtInSequence = kClass == Map::class || kClass == HashMap::class ||
+        kClass == LinkedHashMap::class || kClass.java == ArrayList::class.java ||
         (kClass.java.isArray && !kClass.java.componentType.isPrimitive)
     internal var typeKind: TypeKind = if (kClass.isValue || builtInSequence) TypeKind.ValueType else TypeKind.ReferenceType
     private var customEncoder: Encoder<T>? = null
@@ -30,7 +32,7 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
         private set
 
     private val properties: Map<KProperty1<T, *>, PropertyLayoutBuilder<T, out Any>> by lazy {
-        kClass.declaredMemberProperties.associateWith { property -> PropertyLayoutBuilder(registryBuilder, property) }
+        kClass.memberProperties.associateWith { property -> PropertyLayoutBuilder(registryBuilder, property) }
     }
 
     fun setCodecFactory(factory: CodecFactory<T>): ClassLayoutBuilder<T> {
@@ -65,12 +67,23 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
         customDecoder = block
     }
 
-    fun build(): ClassLayout<T> {
-        val reflectMembers = !isSequence && codecFactory !is SimpleCodecAdapterFactory<*>
-        val supertypes = if (!reflectMembers) emptyList() else
-            kClass.supertypes.map { registryBuilder.supertypeLayout(kClass, it) }
+    fun build(): ClassLayout<T> = build(emptySet())
 
-        val propertyLayouts = if (!reflectMembers) emptyList() else properties.values.map { it.build() }
+    internal fun build(inheritedSelections: Set<String>): ClassLayout<T> {
+        val builderFactory = objectBuilderFactory ?: if (builtInSequence) {
+            InlineSequenceObjectBuilderStrategy.factory(kClass)
+        } else {
+            registryBuilder.objectBuilderStrategy.factory(kClass)
+        }
+        val reflectMembers = !isSequence && codecFactory !is SimpleCodecAdapterFactory<*>
+        val selectedNames = if (reflectMembers) {
+            builderFactory.resolveProperties().mapTo(inheritedSelections.toMutableSet()) { it.name }
+        } else {
+            emptySet()
+        }
+
+        val propertyLayouts = if (selectedNames.isEmpty()) emptyList() else properties
+            .filterKeys { it.name in selectedNames }.values.map { it.build() }
 
         val codecFactory = OverrideCodecFactory<T>(
             (codecFactory ?: registryBuilder.codecStrategy.factory(kClass)),
@@ -82,14 +95,9 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
             kClass,
             typeKind,
             isSequence,
-            supertypes,
             propertyLayouts,
             codecFactory,
-            objectBuilderFactory ?: if (builtInSequence) {
-                InlineSequenceObjectBuilderStrategy.factory(kClass)
-            } else {
-                registryBuilder.objectBuilderStrategy.factory(kClass)
-            },
+            builderFactory,
         )
     }
 }

@@ -12,6 +12,13 @@ interface CodecFactory<T:Any> {
         codecContextBuilder: CodecContextBuilder,
         classLayout: ClassLayout<T>
     ): Codec<T>
+    fun <K : Any, V : Any> createMapCodec(
+        codecContextBuilder: CodecContextBuilder,
+        classLayout: ClassLayout<T>,
+        keyLayout: ElementLayout<T, K>,
+        valueLayout: ElementLayout<T, V>,
+    ): Codec<T> = error("Codec factory for ${classLayout.kClass.qualifiedName} does not support maps")
+
     /** Creates a codec bound to one property's synthetic contents layout. */
     fun <E: Any> createSequenceCodec(
         codecContextBuilder: CodecContextBuilder,

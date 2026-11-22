@@ -12,5 +12,9 @@ interface ObjectBuilder<P:Any> {
     fun <T:Any> propertyValue(propertyLayout: PropertyLayout<in P, T>, value: T?)
     fun <T: Any> elementValue(propertyLayout: ElementLayout<in P, T>, element: T?)
 
+    fun mapEntry(key: Any?, value: Any?) {
+        error("This builder does not accept map entries")
+    }
+
     fun build():P
 }

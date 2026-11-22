@@ -3,18 +3,17 @@ package net.codesup.hardgraph.objectio.codecs.impl
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.ElementLayout
-import net.codesup.hardgraph.objectio.codecs.ObjectBuilder
 import net.codesup.hardgraph.objectio.codecs.Codec
 import net.codesup.hardgraph.objectio.codecs.CodecContext
 import net.codesup.hardgraph.objectio.codecs.encodeChecked
 import net.codesup.hardgraph.objectio.codecs.inlineObjectId
 
 class DefaultOpenValueElementCodec<P : Any, T : Any>(
-    val layout: ElementLayout<P, T>,
+    override val supportedElementLayout: ElementLayout<P, T>,
     val declaredClassTypeCodec: Codec<T>
 ): ElementCodec<P,T> {
     override fun encode(context: CodecContext, value: T?, sink: DataSink) {
-        if (layout.typeRef.isNullable) {
+        if (supportedElementLayout.typeRef.isNullable) {
             sink.nullable(value) { pv ->
                 encodeValue(context, pv, this)
             }
@@ -32,13 +31,12 @@ class DefaultOpenValueElementCodec<P : Any, T : Any>(
         codec.encodeChecked(context, value, sink)
     }
 
-    override fun <Child : P> decode(context: CodecContext, source: DataSource, objectBuilder: ObjectBuilder<Child>) {
-        val value = if (!layout.typeRef.isNullable || source.getBoolean()) {
+    override fun decodeValue(context: CodecContext, source: DataSource): T? {
+        return if (!supportedElementLayout.typeRef.isNullable || source.getBoolean()) {
             val codec = declaredClassTypeCodec.deriveRuntimeTypeCodec(context, source.getUuid())
             codec.decode(context, inlineObjectId, source)
         } else {
             null
         }
-        objectBuilder.elementValue(layout, value)
     }
 }
