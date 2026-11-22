@@ -5,6 +5,7 @@ import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.serializers.ObjectBuilder
 import net.codesup.hardgraph.objectio.serializers.SerializerContext
 import net.codesup.hardgraph.objectio.meta.PropertyLayout
+import net.codesup.hardgraph.objectio.serializers.Serializer
 import java.util.UUID
 import kotlin.reflect.KClass
 
@@ -14,7 +15,7 @@ import kotlin.reflect.KClass
  */
 class DefaultReferencePropertySerializer<P : Any, T : Any>(
     val propertyLayout: PropertyLayout<P, T>,
-    private val declaredClass: KClass<T>,
+    private val declaredClassSerializer: Serializer<T>,
 ) : PropertySerializer<P> {
     override fun serialize(context: SerializerContext, parentValue: P, sink: DataSink) {
         val value = propertyLayout.prop.get(parentValue)
@@ -29,9 +30,9 @@ class DefaultReferencePropertySerializer<P : Any, T : Any>(
     }
 
     private fun referenceFor(context: SerializerContext, value: T): UUID {
-        require(declaredClass.isInstance(value)) {
+        require(declaredClassSerializer.supportedClassLayout.kClass.isInstance(value)) {
             "Incompatible value for property ${propertyLayout.prop.name}. " +
-                "Expected ${declaredClass.qualifiedName}, got ${value::class.qualifiedName}"
+                "Expected ${declaredClassSerializer.supportedClassLayout.kClass.qualifiedName}, got ${value::class.qualifiedName}"
         }
         val serializer = context.getSerializerByClass(value::class)
         return context.storeOrReferenceChecked(value, serializer)
@@ -39,6 +40,6 @@ class DefaultReferencePropertySerializer<P : Any, T : Any>(
 
     override fun <Child : P> deserialize(context: SerializerContext, source: DataSource, objectBuilder: ObjectBuilder<Child>) {
         val id = if (propertyLayout.typeRef.isNullable) source.getNullableUuid() else source.getUuid()
-        objectBuilder.propertyValue(propertyLayout, id?.let { context.load(it, declaredClass) })
+        objectBuilder.propertyValue(propertyLayout, id?.let { context.load(it, declaredClassSerializer.supportedClassLayout.kClass) })
     }
 }

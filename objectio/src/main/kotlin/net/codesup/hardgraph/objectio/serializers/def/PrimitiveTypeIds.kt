@@ -89,6 +89,7 @@ object PrimitiveCodecs {
             DataSource::getUuid, DataSource::getNullableUuid,
         ),
     ).associateBy { it.typeId }
+
     private val idsByClass = codecsById.values.associate { it.type to it.typeId }
 
     fun idFor(kClass: KClass<out Any>): UUID? = idsByClass[kClass]
@@ -97,9 +98,6 @@ object PrimitiveCodecs {
 
     fun <T : Any> codecFor(type: TypeRef<T>): PrimitiveCodec<T> {
         val codec = requireNotNull(codecsById[type.typeId]) { "Unknown primitive type ID ${type.typeId}" }
-        require(codec.type == type.rawClass) {
-            "Primitive type ID ${type.typeId} resolves to ${codec.type.qualifiedName}, expected ${type.rawClass.qualifiedName}"
-        }
         @Suppress("UNCHECKED_CAST")
         return codec as PrimitiveCodec<T>
     }

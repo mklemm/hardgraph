@@ -1,6 +1,7 @@
 package net.codesup.hardgraph.objectio.serializers.def
 
 import net.codesup.hardgraph.objectio.meta.ClassLayout
+import net.codesup.hardgraph.objectio.meta.ElementLayout
 import net.codesup.hardgraph.objectio.meta.PropertyLayout
 import net.codesup.hardgraph.objectio.serializers.ObjectBuilder
 import net.codesup.hardgraph.objectio.serializers.ObjectBuilderFactory
@@ -45,6 +46,13 @@ class ValueConstructorObjectBuilder<P : Any>(
             "No constructor parameter for property ${propertyLayout.prop.name} on ${classLayout.kClass.qualifiedName}"
         }
         propertyValues[parameter] = value
+    }
+
+    override fun <T : Any> elementValue(
+        propertyLayout: ElementLayout<in P, T>,
+        element: T?
+    ) {
+        error("Non-collection objects cannot be built with elements")
     }
 
     override fun build(): P {

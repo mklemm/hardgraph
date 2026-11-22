@@ -2,7 +2,6 @@ package net.codesup.hardgraph.store.boot
 
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import net.codesup.hardgraph.objectio.serializers.def.InlineSequenceObjectBuilderStrategy
-import net.codesup.hardgraph.objectio.serializers.def.InlineSequenceSerializerFactory
 import java.math.BigDecimal
 import java.math.BigInteger
 
@@ -12,7 +11,6 @@ import java.math.BigInteger
  */
 val defaultBuilder = ClassRegistry.build {
     valueClasses(CharArray::class, ByteArray::class, ShortArray::class, IntArray::class, LongArray::class, FloatArray::class, DoubleArray::class, BooleanArray::class, Array<Any>::class, ArrayList::class) {
-        setSerializerFactory(InlineSequenceSerializerFactory())
         setObjectBuilderFactory(InlineSequenceObjectBuilderStrategy.factory(kClass))
     }
 

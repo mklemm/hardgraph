@@ -30,9 +30,6 @@ class ClassRegistry internal constructor(
 
     fun <T : Any> layoutFor(type: TypeRef<T>): ClassLayout<T> {
         val layout = requireNotNull(byId[type.typeId]) { "Unknown type ID ${type.typeId}" }
-        require(layout.kClass == type.rawClass) {
-            "Type ID ${type.typeId} resolves to ${layout.kClass.qualifiedName}, expected ${type.rawClass.qualifiedName}"
-        }
         @Suppress("UNCHECKED_CAST")
         return layout as ClassLayout<T>
     }

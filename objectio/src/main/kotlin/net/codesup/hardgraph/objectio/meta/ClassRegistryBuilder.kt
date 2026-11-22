@@ -6,7 +6,6 @@ import net.codesup.hardgraph.objectio.serializers.SerializerStrategy
 import net.codesup.hardgraph.objectio.serializers.def.DefaultClassValueSerializerFactory
 import net.codesup.hardgraph.objectio.serializers.def.DefaultClassValueSerializerStrategy
 import net.codesup.hardgraph.objectio.serializers.def.InlineSequenceObjectBuilderStrategy
-import net.codesup.hardgraph.objectio.serializers.def.InlineSequenceSerializerFactory
 import net.codesup.hardgraph.objectio.serializers.def.ReferenceTableIdentityStrategy
 import net.codesup.hardgraph.objectio.serializers.def.ValueConstructorObjectBuilderStrategy
 import java.util.UUID
@@ -42,12 +41,7 @@ class ClassRegistryBuilder() {
     }
 
     private fun <T : Any> createClassBuilder(kClass: KClass<T>): ClassLayoutBuilder<T> =
-        ClassLayoutBuilder(this, UUID.randomUUID(), kClass).apply {
-            if (SequenceKind.forClass(kClass) != null) {
-                setSerializerFactory(InlineSequenceSerializerFactory())
-                setObjectBuilderFactory(InlineSequenceObjectBuilderStrategy.factory(kClass))
-            }
-        }
+        ClassLayoutBuilder(this, UUID.randomUUID(), kClass)
 
     fun identityStrategy(identityStrategy: IdentityStrategy): ClassRegistryBuilder {
         this.identityStrategy = identityStrategy

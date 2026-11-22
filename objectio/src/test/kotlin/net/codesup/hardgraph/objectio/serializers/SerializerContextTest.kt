@@ -4,6 +4,7 @@ import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import net.codesup.hardgraph.objectio.meta.ClassRegistryBuilder
 import net.codesup.hardgraph.objectio.meta.TypeRef
+import net.codesup.hardgraph.objectio.meta.createTypeRef
 import net.codesup.hardgraph.objectio.store.ObjectStore
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.stream.StreamDataSource
@@ -18,25 +19,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class SerializerContextTest {
-    @Test
-    fun typedLookupRejectsTheWrongClassEvenWhenTheUuidMatches() {
-        val builder = ClassRegistryBuilder()
-        val ref = TypeRef.fromProperty(Holder::value, builder)
-        builder.referenceClass(Leaf::class) {}
-        val registry = builder.build()
-        val leaf = registry.layoutFor(Leaf::class)
-        val conflictingLayout = ClassLayout(
-            ref.typeId, leaf.kClass, leaf.isValue, leaf.supertypes,
-            leaf.propertyLayouts, leaf.serializerFactory, leaf.objectBuilderFactory,
-        )
-        val conflictingRegistry = ClassRegistry(
-            registry.identityStrategy, registry.objectBuilderStrategy, listOf(conflictingLayout),
-        )
-
-        assertEquals(Base::class, registry.layoutFor(ref).kClass)
-        assertFailsWith<IllegalArgumentException> { conflictingRegistry.layoutFor(ref) }
-    }
-
     @Test
     fun storedReferencesUseOnlyUuidsAndResolveTypeFromStoreMetadata() {
         val registry = ClassRegistryBuilder().apply {

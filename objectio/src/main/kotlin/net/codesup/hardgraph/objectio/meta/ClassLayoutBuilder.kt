@@ -2,25 +2,26 @@ package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
-import net.codesup.hardgraph.objectio.serializers.*
+import net.codesup.hardgraph.objectio.serializers.ObjectBuilderFactory
+import net.codesup.hardgraph.objectio.serializers.OverrideCodecFactory
+import net.codesup.hardgraph.objectio.serializers.SerializerContext
+import net.codesup.hardgraph.objectio.serializers.SerializerFactory
 import java.util.*
 import kotlin.reflect.KClass
 import kotlin.reflect.full.declaredMemberProperties
+import kotlin.reflect.full.findAnnotation
 
 typealias Encoder<T> = DataSink.(SerializerContext, T) -> Unit
 typealias Decoder<T> = DataSource.(SerializerContext, UUID) -> T
 
 class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val id: UUID, val kClass: KClass<T>) {
-    private val sequenceKind = SequenceKind.forClass(kClass)
-    private val properties = (if (sequenceKind == null) kClass.declaredMemberProperties else emptyList()).map {
-        PropertyLayoutBuilder(registryBuilder, it)
-    }
 
     private var serializerFactory: SerializerFactory<T>? = null
     private var objectBuilderFactory: ObjectBuilderFactory<T>? = null
-    internal var isValueClass: Boolean? = null
+    internal var typeKind: TypeKind = if (kClass.isValue) TypeKind.ValueType else TypeKind.ReferenceType
     private var customEncoder: Encoder<T>? = null
     private var customDecoder: Decoder<T>? = null
+    private var isSequence: Boolean = false
 
     fun setSerializerFactory(factory: SerializerFactory<T>): ClassLayoutBuilder<T> {
         this.serializerFactory = factory
@@ -33,7 +34,12 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
     }
 
     fun kind(typeKind: TypeKind): ClassLayoutBuilder<T> {
-        this.isValueClass = typeKind == TypeKind.ValueType
+        this.typeKind = typeKind
+        return this
+    }
+
+    fun sequence(s: Boolean): ClassLayoutBuilder<T> {
+        this.isSequence = s
         return this
     }
 
@@ -46,16 +52,29 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
     }
 
     fun build(): ClassLayout<T> {
-        val supertypes = if (sequenceKind == null) {
+        val supertypes =
             kClass.supertypes.map { registryBuilder.supertypeLayout(kClass, it) }
-        } else {
-            emptyList()
+
+        val properties = if(isSequence) emptyList() else kClass.declaredMemberProperties.map {
+            val elementType = it.returnType.arguments.firstOrNull()?.type
+            PropertyLayoutBuilder(registryBuilder,
+                it,
+                elementType?.classifier as? KClass<*>,
+                elementType?.isMarkedNullable ?: false,
+            )
         }
-        val codecFactory = OverrideCodecFactory<T>((serializerFactory ?: registryBuilder.serializerStrategy.factory(kClass)), customEncoder, customDecoder)
+
+
+        val codecFactory = OverrideCodecFactory<T>(
+            (serializerFactory ?: registryBuilder.serializerStrategy.factory(kClass)),
+            customEncoder,
+            customDecoder
+        )
         return ClassLayout(
             id,
             kClass,
-            kClass.isValue || isValueClass == true || (sequenceKind != null && isValueClass == null),
+            typeKind,
+            isSequence,
             supertypes,
             properties.map { it.build() },
             codecFactory,

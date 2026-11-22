@@ -11,12 +11,14 @@ import kotlin.reflect.KClass
  * @author Mirko Klemm 2026-11-20
  *
  */
-class ClassLayout<T : Any>(val id: UUID, val kClass: KClass<T>, val isValue: Boolean, val supertypes: List<ClassLayout<in T>>, val propertyLayouts: List<ClassProperty<T>>, val serializerFactory: SerializerFactory<T>, val objectBuilderFactory: ObjectBuilderFactory<T>) {
+class ClassLayout<T : Any>(val id: UUID, val kClass: KClass<T>, val kind: TypeKind, val isSequence: Boolean, val supertypes: List<ClassLayout<in T>>, val propertyLayouts: List<PropertyLayout<T, *>>, val serializerFactory: SerializerFactory<T>, val objectBuilderFactory: ObjectBuilderFactory<T>) {
     val isNotFinal: Boolean = !kClass.isFinal
-
 
     fun createSerializer(serializerContextBuilder: SerializerContextBuilder) : Serializer<T> {
         return serializerFactory.createSerializer(serializerContextBuilder, this)
     }
 
+    fun <E: Any> createSequenceSerializer(serializerContextBuilder: SerializerContextBuilder, elementLayout: ElementLayout<T,E>) :Serializer<T> {
+        return serializerFactory.createSequenceSerializer(serializerContextBuilder, this, elementLayout)
+    }
 }

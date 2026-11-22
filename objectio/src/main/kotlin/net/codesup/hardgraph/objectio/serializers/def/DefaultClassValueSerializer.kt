@@ -22,7 +22,7 @@ class DefaultClassValueSerializer<T:Any>(
     override fun deserialize(
         context: SerializerContext,
         id: UUID,
-        source: DataSource
+        source: DataSource,
     ): T = context.withLoadSession {
         val builder = supportedClassLayout.objectBuilderFactory.objectBuilder(supportedClassLayout, context, id)
         deserializeProperties(context, source, builder)
