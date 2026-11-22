@@ -5,7 +5,6 @@ import net.codesup.hardgraph.objectio.serializers.def.DefaultFinalValueElementSe
 import net.codesup.hardgraph.objectio.serializers.def.DefaultOpenValueElementSerializer
 import net.codesup.hardgraph.objectio.serializers.def.DefaultReferenceElementSerializer
 import net.codesup.hardgraph.objectio.serializers.def.ElementSerializer
-import net.codesup.hardgraph.objectio.serializers.def.InlineSequenceElementSerializer
 import net.codesup.hardgraph.objectio.serializers.def.PrimitiveCodecs
 import net.codesup.hardgraph.objectio.serializers.def.PrimitiveElementSerializer
 
@@ -19,7 +18,7 @@ class ElementLayout<P : Any, T : Any>(
 
         val serializer = serializerContextBuilder.getOrCreateSerializer(typeRef)
         if (typeRef.typeKind == TypeKind.ReferenceType) {
-            return DefaultReferenceElementSerializer(this, serializer.supportedClassLayout.kClass)
+            return DefaultReferenceElementSerializer(this, serializer)
         }
 
         return if (serializer.supportedClassLayout.isNotFinal) {

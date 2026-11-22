@@ -5,13 +5,19 @@ import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.Decoder
 import net.codesup.hardgraph.objectio.meta.Encoder
-import net.codesup.hardgraph.objectio.serializers.def.ElementSerializer
+import net.codesup.hardgraph.objectio.meta.ElementLayout
 import java.util.UUID
 
 class OverrideCodec<T : Any>(val delegateCodec: Serializer<T>, val encoder: Encoder<T>?, val decoder: Decoder<T>?) :
     Serializer<T> {
     override val supportedClassLayout: ClassLayout<T>
         get() = delegateCodec.supportedClassLayout
+
+    override val supportedElementLayout: ElementLayout<T, *>?
+        get() = delegateCodec.supportedElementLayout
+
+    override fun deriveRuntimeTypeSerializer(context: SerializerContext, typeId: UUID): Serializer<out T> =
+        if (typeId == supportedClassLayout.id) this else delegateCodec.deriveRuntimeTypeSerializer(context, typeId)
 
     override fun serialize(
         context: SerializerContext,

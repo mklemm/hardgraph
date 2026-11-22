@@ -2,6 +2,7 @@ package net.codesup.hardgraph.objectio.serializers.def
 
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ElementLayout
+import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.serializers.Serializer
 import net.codesup.hardgraph.objectio.serializers.SerializerContextBuilder
 import net.codesup.hardgraph.objectio.serializers.SerializerFactory
@@ -22,6 +23,12 @@ class DefaultClassValueSerializerFactory<T:Any>(): SerializerFactory<T> {
            elementLayout: ElementLayout<T, E>
        ): Serializer<T> {
         val elementSerializer = elementLayout.createSerializer(serializerContextBuilder)
-        return SequenceClassValueSerializer<T,E>(classLayout, elementSerializer)
+        val elementType = elementLayout.typeRef
+        val elementClass = if (elementType.typeKind == TypeKind.Primitive) {
+            PrimitiveCodecs.codecFor(elementType).type
+        } else {
+            serializerContextBuilder.classRegistry.layoutFor(elementType).kClass
+        }
+        return SequenceClassValueSerializer(classLayout, elementLayout, elementSerializer, elementClass, serializerContextBuilder)
     }
 }

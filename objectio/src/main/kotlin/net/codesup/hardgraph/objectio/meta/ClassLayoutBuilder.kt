@@ -6,10 +6,12 @@ import net.codesup.hardgraph.objectio.serializers.ObjectBuilderFactory
 import net.codesup.hardgraph.objectio.serializers.OverrideCodecFactory
 import net.codesup.hardgraph.objectio.serializers.SerializerContext
 import net.codesup.hardgraph.objectio.serializers.SerializerFactory
+import net.codesup.hardgraph.objectio.serializers.def.InlineSequenceObjectBuilderStrategy
 import java.util.*
 import kotlin.reflect.KClass
+import kotlin.reflect.KProperty1
 import kotlin.reflect.full.declaredMemberProperties
-import kotlin.reflect.full.findAnnotation
+import kotlin.reflect.full.isSubclassOf
 
 typealias Encoder<T> = DataSink.(SerializerContext, T) -> Unit
 typealias Decoder<T> = DataSource.(SerializerContext, UUID) -> T
@@ -18,10 +20,17 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
 
     private var serializerFactory: SerializerFactory<T>? = null
     private var objectBuilderFactory: ObjectBuilderFactory<T>? = null
-    internal var typeKind: TypeKind = if (kClass.isValue) TypeKind.ValueType else TypeKind.ReferenceType
+    private val builtInSequence = kClass.java == ArrayList::class.java ||
+        (kClass.java.isArray && !kClass.java.componentType.isPrimitive)
+    internal var typeKind: TypeKind = if (kClass.isValue || builtInSequence) TypeKind.ValueType else TypeKind.ReferenceType
     private var customEncoder: Encoder<T>? = null
     private var customDecoder: Decoder<T>? = null
-    private var isSequence: Boolean = false
+    internal var isSequence: Boolean = builtInSequence || kClass.isSubclassOf(Iterable::class)
+        private set
+
+    private val properties: Map<KProperty1<T, *>, PropertyLayoutBuilder<T, out Any>> by lazy {
+        kClass.declaredMemberProperties.associateWith { property -> PropertyLayoutBuilder(registryBuilder, property) }
+    }
 
     fun setSerializerFactory(factory: SerializerFactory<T>): ClassLayoutBuilder<T> {
         this.serializerFactory = factory
@@ -38,6 +47,10 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
         return this
     }
 
+    fun <V:Any> property(property: KProperty1<T, V>, block: PropertyLayoutBuilder<T, out V>.()->Unit): PropertyLayoutBuilder<T, out V> {
+        return (this.properties[property] as PropertyLayoutBuilder<T, out V>).apply(block)
+    }
+
     fun sequence(s: Boolean): ClassLayoutBuilder<T> {
         this.isSequence = s
         return this
@@ -52,18 +65,10 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
     }
 
     fun build(): ClassLayout<T> {
-        val supertypes =
+        val supertypes = if (isSequence) emptyList() else
             kClass.supertypes.map { registryBuilder.supertypeLayout(kClass, it) }
 
-        val properties = if(isSequence) emptyList() else kClass.declaredMemberProperties.map {
-            val elementType = it.returnType.arguments.firstOrNull()?.type
-            PropertyLayoutBuilder(registryBuilder,
-                it,
-                elementType?.classifier as? KClass<*>,
-                elementType?.isMarkedNullable ?: false,
-            )
-        }
-
+        val propertyLayouts = if (isSequence) emptyList() else properties.values.map { it.build() }
 
         val codecFactory = OverrideCodecFactory<T>(
             (serializerFactory ?: registryBuilder.serializerStrategy.factory(kClass)),
@@ -76,9 +81,13 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
             typeKind,
             isSequence,
             supertypes,
-            properties.map { it.build() },
+            propertyLayouts,
             codecFactory,
-            objectBuilderFactory ?: registryBuilder.objectBuilderStrategy.factory(kClass),
+            objectBuilderFactory ?: if (builtInSequence) {
+                InlineSequenceObjectBuilderStrategy.factory(kClass)
+            } else {
+                registryBuilder.objectBuilderStrategy.factory(kClass)
+            },
         )
     }
 }

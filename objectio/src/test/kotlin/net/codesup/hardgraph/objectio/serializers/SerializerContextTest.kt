@@ -7,6 +7,7 @@ import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.meta.createTypeRef
 import net.codesup.hardgraph.objectio.store.ObjectStore
 import net.codesup.hardgraph.objectio.store.StoredObject
+import net.codesup.hardgraph.objectio.store.StoredType
 import net.codesup.hardgraph.objectio.stream.StreamDataSource
 import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
@@ -37,14 +38,14 @@ class SerializerContextTest {
         val holderId = context.store(Holder(leaf, leaf))
         val leafId = registry.identityStrategy.getId(leaf)
         val holderRecord = store.get(holderId)
-        assertEquals(holderLayout.id, holderRecord.typeId)
+        assertEquals(holderLayout.id, holderRecord.type.typeId)
         assertEquals(Byte.SIZE_BYTES + 4 * Long.SIZE_BYTES, holderRecord.bytes.size)
         StreamDataSource(ByteArrayInputStream(holderRecord.bytes)).use {
             assertEquals(leafId, it.getNullableUuid())
             assertEquals(leafId, it.getUuid())
         }
         val leafRecord = store.get(leafId)
-        assertEquals(leafLayout.id, leafRecord.typeId)
+        assertEquals(leafLayout.id, leafRecord.type.typeId)
         StreamDataSource(ByteArrayInputStream(leafRecord.bytes)).use {
             assertEquals(42, it.getInt())
             assertEquals(UInt.MAX_VALUE, it.getNullableUInt())
@@ -57,7 +58,7 @@ class SerializerContextTest {
 
         val openOnlyId = context.store(Holder(null, leaf))
         assertEquals(42, assertIs<Leaf>(context.load(openOnlyId, Holder::class).value).inherited)
-        store.store(leafId, holderLayout.id, leafRecord.bytes)
+        store.store(leafId, StoredType(holderLayout.id), leafRecord.bytes)
         assertFailsWith<IllegalArgumentException> { context.load(openOnlyId, Holder::class) }
     }
 
@@ -97,8 +98,8 @@ class SerializerContextTest {
     private class MemoryStore : ObjectStore {
         private val records = mutableMapOf<UUID, StoredObject>()
 
-        override fun store(id: UUID, typeId: UUID, value: ByteArray) {
-            records[id] = StoredObject(typeId, value)
+        override fun store(id: UUID, type: StoredType, value: ByteArray) {
+            records[id] = StoredObject(type, value)
         }
 
         override fun get(id: UUID): StoredObject = records.getValue(id)

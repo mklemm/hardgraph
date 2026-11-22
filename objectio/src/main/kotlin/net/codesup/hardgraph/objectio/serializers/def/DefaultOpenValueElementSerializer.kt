@@ -27,14 +27,14 @@ class DefaultOpenValueElementSerializer<P : Any, T : Any>(
     }
 
     private fun serializeValue(context: SerializerContext, value: T, sink: DataSink) {
-        val serializer = context.getSerializerByClass(value::class)
+        val serializer = declaredClassTypeSerializer.deriveRuntimeTypeSerializer(context, value::class)
         sink.putUuid(serializer.supportedClassLayout.id)
         serializer.serializeChecked(context, value, sink)
     }
 
     override fun <Child : P> deserialize(context: SerializerContext, source: DataSource, objectBuilder: ObjectBuilder<Child>) {
         val value = if (!layout.typeRef.isNullable || source.getBoolean()) {
-            val serializer = context.getRuntimeSerializer(source.getUuid(), declaredClassTypeSerializer.supportedClassLayout.kClass)
+            val serializer = declaredClassTypeSerializer.deriveRuntimeTypeSerializer(context, source.getUuid())
             serializer.deserialize(context, inlineObjectId, source)
         } else {
             null

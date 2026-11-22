@@ -6,8 +6,11 @@ import net.codesup.hardgraph.objectio.meta.ElementLayout
 import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.store.ObjectStore
 
-class SerializerContextBuilder(val classRegistry: ClassRegistry) {
-    private val serializers = SerializerRegistry()
+class SerializerContextBuilder internal constructor(
+    val classRegistry: ClassRegistry,
+    private val serializers: SerializerRegistry,
+) {
+    constructor(classRegistry: ClassRegistry) : this(classRegistry, SerializerRegistry())
 
     fun <T : Any> getOrCreateSerializer(classLayout: ClassLayout<T>): Serializer<T> =
         serializers.getOrCreate(classLayout) { classLayout.createSerializer(this) }
@@ -16,7 +19,11 @@ class SerializerContextBuilder(val classRegistry: ClassRegistry) {
         getOrCreateSerializer(classRegistry.layoutFor(type))
 
     internal fun <T : Any, E: Any> createSequenceSerializer(type: TypeRef<T>, elementType: TypeRef<E>): Serializer<T> {
-        val layout = classRegistry.layoutFor(type)
+        return createSequenceSerializer(classRegistry.layoutFor(type), elementType)
+    }
+
+    internal fun <T : Any, E : Any> createSequenceSerializer(layout: ClassLayout<T>, elementType: TypeRef<E>): Serializer<T> {
+        require(layout.isSequence) { "${layout.kClass.qualifiedName} is not a sequence type" }
         val elementLayout = ElementLayout<T,E>(elementType)
         // Bind per property since the raw container layout is shared across element types.
         val serializer = layout.serializerFactory.createSequenceSerializer(this, layout, elementLayout)

@@ -34,12 +34,12 @@ class DefaultReferencePropertySerializer<P : Any, T : Any>(
             "Incompatible value for property ${propertyLayout.prop.name}. " +
                 "Expected ${declaredClassSerializer.supportedClassLayout.kClass.qualifiedName}, got ${value::class.qualifiedName}"
         }
-        val serializer = context.getSerializerByClass(value::class)
+        val serializer = declaredClassSerializer.deriveRuntimeTypeSerializer(context, value::class)
         return context.storeOrReferenceChecked(value, serializer)
     }
 
     override fun <Child : P> deserialize(context: SerializerContext, source: DataSource, objectBuilder: ObjectBuilder<Child>) {
         val id = if (propertyLayout.typeRef.isNullable) source.getNullableUuid() else source.getUuid()
-        objectBuilder.propertyValue(propertyLayout, id?.let { context.load(it, declaredClassSerializer.supportedClassLayout.kClass) })
+        objectBuilder.propertyValue(propertyLayout, id?.let { context.loadReference(it, declaredClassSerializer) })
     }
 }

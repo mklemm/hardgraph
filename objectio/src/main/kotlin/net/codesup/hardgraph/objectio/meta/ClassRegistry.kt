@@ -2,8 +2,10 @@ package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.IdentityStrategy
 import net.codesup.hardgraph.objectio.serializers.ObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.serializers.def.PrimitiveCodecs
 import java.util.UUID
 import kotlin.reflect.KClass
+import kotlin.reflect.full.isSubclassOf
 
 class ClassRegistry internal constructor(
     val identityStrategy: IdentityStrategy,
@@ -33,4 +35,22 @@ class ClassRegistry internal constructor(
         @Suppress("UNCHECKED_CAST")
         return layout as ClassLayout<T>
     }
+    internal fun <T : Any> runtimeLayoutFor(typeId: UUID, declaredClass: KClass<T>): ClassLayout<out T> {
+        val layout = requireNotNull(byId[typeId]) { "Unknown serialized type ID $typeId" }
+        require(layout.kClass.isSubclassOf(declaredClass)) {
+            "Type ID $typeId resolves to ${layout.kClass.qualifiedName}, expected a subtype of ${declaredClass.qualifiedName}"
+        }
+        @Suppress("UNCHECKED_CAST")
+        return layout as ClassLayout<out T>
+    }
+
+    internal fun elementTypeFor(typeId: UUID, nullable: Boolean, kind: TypeKind): TypeRef<Any> {
+        val isPrimitive = PrimitiveCodecs.classFor(typeId) != null
+        require(isPrimitive == (kind == TypeKind.Primitive)) {
+            "Sequence element type ID $typeId is incompatible with $kind"
+        }
+        require(isPrimitive || byId.containsKey(typeId)) { "Unknown sequence element type ID $typeId" }
+        return TypeRef(typeId, nullable, kind)
+    }
+
 }

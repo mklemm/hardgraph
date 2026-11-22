@@ -3,33 +3,41 @@ package net.codesup.hardgraph.objectio.serializers.def
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.ClassLayout
+import net.codesup.hardgraph.objectio.meta.ElementLayout
+import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.serializers.ObjectBuilder
 import net.codesup.hardgraph.objectio.serializers.Serializer
 import net.codesup.hardgraph.objectio.serializers.SerializerContext
-import net.codesup.hardgraph.objectio.serializers.inlineObjectId
+import net.codesup.hardgraph.objectio.serializers.SerializerContextBuilder
 import java.util.*
 import kotlin.reflect.KClass
-import kotlin.reflect.KFunction
-import kotlin.reflect.KProperty1
-import kotlin.reflect.full.memberFunctions
-import kotlin.reflect.full.memberProperties
+import kotlin.reflect.full.cast
 
 internal class SequenceClassValueSerializer<C : Any, E: Any>(
     override val supportedClassLayout: ClassLayout<C>,
+    override val supportedElementLayout: ElementLayout<C,E>,
     private val elementSerializer: ElementSerializer<C,E>,
+    private val elementClass: KClass<E>,
+    private val builder: SerializerContextBuilder,
 ) : Serializer<C> {
-    val sizeFunction = requireNotNull((supportedClassLayout.kClass.memberProperties.firstOrNull {
-        it.name in setOf("length", "size") && (it.returnType.classifier as? KClass<Int>) == Int::class
-    } as? KProperty1<C,Int>)?.getter as? C.()->Int ?: (supportedClassLayout.kClass.memberFunctions.firstOrNull {
-        it.name in setOf("length", "size", "count") && (it.returnType.classifier as? KClass<Int>) == Int::class
-    } as C.() -> Int)) {
-        "Collection type ${supportedClassLayout.kClass.qualifiedName} has no way to determine element count"
+    private val elementType: TypeRef<E> = supportedElementLayout.typeRef
+
+    override fun deriveRuntimeTypeSerializer(context: SerializerContext, typeId: UUID): Serializer<out C> {
+        if (typeId == supportedClassLayout.id) return this
+        val layout = context.classRegistry.runtimeLayoutFor(typeId, supportedClassLayout.kClass)
+        return builder.createSequenceSerializer(layout, elementType)
     }
 
     override fun serialize(context: SerializerContext, value: C, sink: DataSink) {
-        sink.putInt(sizeFunction(value))
-        (value as Iterable<E>).forEach { element ->
-            elementSerializer.serialize(context, element, sink)
+        val elements = when (value) {
+            is Array<*> -> value.asList()
+            is Collection<*> -> value
+            is Iterable<*> -> value.toList()
+            else -> error("Unsupported sequence type ${value::class.qualifiedName}")
+        }
+        sink.putInt(elements.size)
+        elements.forEach { element ->
+            elementSerializer.serialize(context, element?.let { elementClass.cast(it) }, sink)
         }
     }
 
@@ -45,10 +53,9 @@ internal class SequenceClassValueSerializer<C : Any, E: Any>(
         objectBuilder: ObjectBuilder<Child>,
     ) {
         val length = source.getInt()
-        val list = ArrayList<Any>(length)
-        for(i in 0 until length) {
+        require(length >= 0) { "Negative sequence size $length" }
+        repeat(length) {
             elementSerializer.deserialize(context, source, objectBuilder)
         }
     }
-
 }

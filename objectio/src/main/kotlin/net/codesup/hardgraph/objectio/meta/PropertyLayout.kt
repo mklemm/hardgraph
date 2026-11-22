@@ -19,11 +19,11 @@ class PropertyLayout<P : Any, T : Any>(
             return PrimitivePropertySerializer(this, PrimitiveCodecs.codecFor(typeRef))
         }
 
-        val serializer =
-            if (elementTypeRef == null) serializerContextBuilder.getOrCreateSerializer(typeRef) else serializerContextBuilder.createSequenceSerializer(
-                typeRef,
-                elementTypeRef
-            )
+        val serializer = if (elementTypeRef != null) {
+            serializerContextBuilder.createSequenceSerializer(typeRef, elementTypeRef)
+        } else {
+            serializerContextBuilder.getOrCreateSerializer(typeRef)
+        }
         if (typeRef.typeKind == TypeKind.ReferenceType) {
             return DefaultReferencePropertySerializer(this, serializer)
         }

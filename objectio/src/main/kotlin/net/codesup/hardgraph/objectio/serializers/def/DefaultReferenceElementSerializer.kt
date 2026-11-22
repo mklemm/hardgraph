@@ -6,7 +6,7 @@ import net.codesup.hardgraph.objectio.meta.ElementLayout
 import net.codesup.hardgraph.objectio.serializers.ObjectBuilder
 import net.codesup.hardgraph.objectio.serializers.SerializerContext
 import java.util.UUID
-import kotlin.reflect.KClass
+import net.codesup.hardgraph.objectio.serializers.Serializer
 
 /**
  * @author Mirko Klemm 2026-11-21
@@ -14,7 +14,7 @@ import kotlin.reflect.KClass
  */
 class DefaultReferenceElementSerializer<P : Any, T : Any>(
     val layout: ElementLayout<P, T>,
-    private val declaredClass: KClass<T>,
+    private val declaredSerializer: Serializer<T>,
 ) : ElementSerializer<P,T> {
     override fun serialize(context: SerializerContext, value: T?, sink: DataSink) {
         if (layout.typeRef.isNullable) {
@@ -28,16 +28,17 @@ class DefaultReferenceElementSerializer<P : Any, T : Any>(
     }
 
     private fun referenceFor(context: SerializerContext, value: T): UUID {
+        val declaredClass = declaredSerializer.supportedClassLayout.kClass
         require(declaredClass.isInstance(value)) {
             "Incompatible value for collection element. " +
                 "Expected ${declaredClass.qualifiedName}, got ${value::class.qualifiedName}"
         }
-        val serializer = context.getSerializerByClass(value::class)
+        val serializer = declaredSerializer.deriveRuntimeTypeSerializer(context, value::class)
         return context.storeOrReferenceChecked(value, serializer)
     }
 
     override fun <Child : P> deserialize(context: SerializerContext, source: DataSource, objectBuilder: ObjectBuilder<Child>) {
         val id = if (layout.typeRef.isNullable) source.getNullableUuid() else source.getUuid()
-        objectBuilder.elementValue(layout, id?.let { context.load(it, declaredClass) })
+        objectBuilder.elementValue(layout, id?.let { context.loadReference(it, declaredSerializer) })
     }
 }
