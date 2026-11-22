@@ -2,6 +2,7 @@ package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.IdentityStrategy
 import net.codesup.hardgraph.objectio.codecs.CodecStrategy
+import net.codesup.hardgraph.objectio.codecs.ObjectBuilderFactory
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.codecs.SimpleCodecAdapterFactory
 import net.codesup.hardgraph.objectio.codecs.SimpleCodecRegistry
@@ -75,7 +76,10 @@ class ClassRegistryBuilder() {
         valueClass(T::class, block)
 
     fun valueClasses(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit) {
-        kClasses.forEach { kClass -> valueClass(kClass, block) }
+        kClasses.forEach { kClass ->
+            val cls = kClass as KClass<Any>
+            valueClass(kClass, block)
+        }
     }
 
     fun simpleValueClasses(block: SimpleCodecRegistry.() -> Unit) {

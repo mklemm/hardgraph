@@ -10,12 +10,10 @@ import java.util.UUID
 
 class DefaultClassValueCodec<T:Any>(
     override val supportedClassLayout: ClassLayout<T>,
-    val supertypeCodecs: List<Codec<in T>>,
-    val propertyCodecs: List<PropertyCodec<T>>):
+    val propertyCodecs: List<PropertyCodec<in T>>):
     Codec<T> {
 
     override fun encode(context: CodecContext, value: T, sink: DataSink) {
-        supertypeCodecs.forEach { it.encode(context, value, sink) }
         propertyCodecs.forEach { it.encode(context, value, sink) }
     }
 
@@ -30,7 +28,6 @@ class DefaultClassValueCodec<T:Any>(
     }
 
     override fun <Child : T> decodeProperties(context: CodecContext, source: DataSource, objectBuilder: ObjectBuilder<Child>) {
-        supertypeCodecs.forEach { it.decodeProperties(context, source, objectBuilder) }
         propertyCodecs.forEach { it.decode(context, source, objectBuilder) }
     }
 

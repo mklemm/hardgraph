@@ -1,5 +1,6 @@
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import net.codesup.hardgraph.objectio.meta.ClassRegistryBuilder
@@ -20,6 +21,55 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class CodecContextTest {
+    @Test
+    fun honorsThePropertySelectionOfACustomBuilderFactory() {
+        val constructorFactory = ValueConstructorObjectBuilderStrategy().factory(SelectedFields::class)
+        val registry = ClassRegistryBuilder().apply {
+            referenceClass(SelectedFields::class) {
+                setObjectBuilderFactory(object : ObjectBuilderFactory<SelectedFields> by constructorFactory {
+                    override fun resolveProperties() = setOf(SelectedFields::kept)
+                })
+            }
+        }.build()
+        val store = MemoryStore()
+        val builder = CodecContextBuilder(registry)
+        val codec = builder.getOrCreateCodec(registry.layoutFor(SelectedFields::class))
+        val context = builder.build(store)
+
+        val id = context.store(SelectedFields(42, "discarded"), codec)
+        assertEquals(Int.SIZE_BYTES, store.get(id).bytes.size)
+        val restored = context.load(id, codec)
+        assertEquals(42, restored.kept)
+        assertEquals("default", restored.omitted)
+    }
+
+    @Test
+    fun encodesInheritedPropertiesSelectedByTheConcreteConstructor() {
+        val registry = ClassRegistryBuilder().apply {
+            referenceClass(ConstructorLeaf::class) {}
+        }.build()
+        val layout = registry.layoutFor(ConstructorLeaf::class)
+        assertEquals(setOf("inherited", "label"), layout.objectBuilderFactory.resolveProperties().map { it.name }.toSet())
+        val store = MemoryStore()
+        val builder = CodecContextBuilder(registry)
+        val codec = builder.getOrCreateCodec(layout)
+        val context = builder.build(store)
+        val id = context.store(ConstructorLeaf(42, "leaf"), codec)
+
+        val payload = ByteArrayInputStream(store.get(id).bytes)
+        StreamDataSource(payload).use {
+            assertEquals(42, it.getInt())
+            assertEquals("leaf", it.getString())
+            assertEquals(-1, payload.read())
+        }
+
+        val restored = context.load(id, codec)
+        assertEquals(42, restored.inherited)
+        assertEquals("leaf", restored.label)
+        assertEquals(91, restored.fixed)
+        assertEquals(133, restored.computed)
+    }
+
     @Test
     fun storedReferencesUseOnlyUuidsAndResolveTypeFromStoreMetadata() {
         val registry = ClassRegistryBuilder().apply {
@@ -110,4 +160,10 @@ class CodecContextTest {
     class Leaf(val number: UInt?, inherited: Int = 0) : Middle(inherited)
     class Holder(val sameValue: Leaf?, val value: Base)
     class InlineHolder(val openValue: Base?, val storedFinalValue: Leaf?)
+    open class ConstructorBase(val inherited: Int, val fixed: Int) {
+        val computed: Int get() = inherited + fixed
+    }
+    open class ConstructorMiddle(inherited: Int) : ConstructorBase(inherited, 91)
+    class ConstructorLeaf(inherited: Int, val label: String) : ConstructorMiddle(inherited)
+    class SelectedFields(val kept: Int, val omitted: String = "default")
 }

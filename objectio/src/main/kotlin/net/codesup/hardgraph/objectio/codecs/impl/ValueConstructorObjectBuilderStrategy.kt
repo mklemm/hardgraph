@@ -11,6 +11,8 @@ import java.util.*
 import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
 import kotlin.reflect.KParameter
+import kotlin.reflect.KProperty1
+import kotlin.reflect.full.memberProperties
 import kotlin.reflect.full.primaryConstructor
 
 /**
@@ -24,11 +26,20 @@ class ValueConstructorObjectBuilderStrategy : ObjectBuilderStrategy {
 }
 
 class ValueConstructorObjectBuilderFactory<T : Any>(private val kClass: KClass<T>) : ObjectBuilderFactory<T> {
-    override fun objectBuilder(classLayout: ClassLayout<T>, codecContext: CodecContext, id: UUID): ObjectBuilder<T> {
-        val constructor = requireNotNull(kClass.primaryConstructor) {
+    val constructor: KFunction<T> by lazy {
+        requireNotNull(kClass.primaryConstructor) {
             "Class ${kClass.qualifiedName} must have a primary constructor."
         }
+    }
+
+    override fun objectBuilder(classLayout: ClassLayout<T>, codecContext: CodecContext, id: UUID): ObjectBuilder<T> {
         return ValueConstructorObjectBuilder(classLayout, codecContext, id, constructor)
+    }
+
+    override fun resolveProperties(): Set<KProperty1<T, *>> {
+        val parameters = kClass.primaryConstructor?.parameters ?: return emptySet()
+        val propertiesByName = kClass.memberProperties.associateBy { it.name }
+        return parameters.mapNotNull { parameter -> propertiesByName[parameter.name] }.toSet()
     }
 
 }

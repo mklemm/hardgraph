@@ -21,7 +21,7 @@ class CodecContext internal constructor(
 ) {
 
     private val referenceTracker = IdentityHashMap<Any, Pair<UUID, StoredType>>()
-    private val codecBuilder = CodecContextBuilder(classRegistry, codecs)
+    private val runtimeCodecBuilder = CodecContextBuilder(classRegistry, codecs)
     private var loadSession: LoadSession? = null
 
     private class LoadSession {
@@ -67,20 +67,20 @@ class CodecContext internal constructor(
         }
 
     internal fun <T : Any> getRuntimeCodec(typeId: UUID, declaredClass: KClass<T>): Codec<out T> =
-        codecBuilder.getOrCreateCodec(classRegistry.runtimeLayoutFor(typeId, declaredClass))
+        runtimeCodecBuilder.getOrCreateCodec(classRegistry.runtimeLayoutFor(typeId, declaredClass))
 
     fun <T : Any> load(id: UUID, kClass: KClass<T>): T = loadStored(id) { type ->
         val layout = classRegistry.runtimeLayoutFor(type.typeId, kClass)
         if (type.elementType == null) {
             require(!layout.isSequence) { "Stored sequence $id has no element type metadata" }
-            codecBuilder.getOrCreateCodec(layout)
+            runtimeCodecBuilder.getOrCreateCodec(layout)
         } else {
             val elementType = classRegistry.elementTypeFor(
                 type.elementType.typeId,
                 type.elementType.isNullable,
                 type.elementType.kind
             )
-            codecBuilder.createSequenceCodec(layout, elementType)
+            runtimeCodecBuilder.createSequenceCodec(layout, elementType)
         }
     }
 
@@ -138,22 +138,6 @@ class CodecContext internal constructor(
         }
     }
 
-    inline fun <reified V : Any> DataSink.encode(v: V) = getCodecByClass(V::class).encode(this@CodecContext, v, this)
-    inline fun <reified V : Any> DataSource.decode(id: UUID = inlineObjectId): V =
-        getCodecByClass(V::class).decode(this@CodecContext, id, this)
-
-    inline fun <reified V : Any> DataSink.encodeNullable(v: V?) = if (v == null) putBoolean(false) else {
-        putBoolean(true);
-        getCodecByClass(V::class).encode(this@CodecContext, v, this)
-    }
-
-    inline fun <reified V : Any> DataSource.decodeNullable(id: UUID = inlineObjectId): V? =
-        if (getBoolean())
-            getCodecByClass(V::class).decode(this@CodecContext, id, this)
-        else null
-
     operator fun <T> invoke(block: CodecContext.() -> T):T = block()
-
-    fun hasReference(value: Any): Boolean = referenceTracker.containsKey(value)
 
 }
