@@ -34,14 +34,7 @@ class ClassLayout<T : Any>(
         return codecFactory.createSequenceCodec(codecRegistryBuilder, this, elementLayout)
     }
 
-    internal fun toStoredVersion() = if (storedVersion == null) {
-        ClassLayoutVersion(id, storedLayout())
-    } else storedLayout().let { currentLayout ->
-        if (storedVersion.layout == currentLayout)
-            storedVersion
-        else
-            ClassLayoutVersion(UUID.randomUUID(), currentLayout)
-    }
+    internal fun toStoredVersion() = ClassLayoutVersion(id, storedLayout())
 
     private fun storedLayout() = StoredClassLayout(
         kClass.java.name,

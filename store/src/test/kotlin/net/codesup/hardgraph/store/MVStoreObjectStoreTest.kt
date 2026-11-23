@@ -1,14 +1,9 @@
 package net.codesup.hardgraph.store
 
 import net.codesup.hardgraph.objectio.codecs.testClasses
-import net.codesup.hardgraph.objectio.meta.ClassLayoutHistory
-import net.codesup.hardgraph.objectio.meta.ClassLayoutVersion
-import net.codesup.hardgraph.objectio.meta.ClassRegistry
-import net.codesup.hardgraph.objectio.meta.StoredClassLayout
-import net.codesup.hardgraph.objectio.meta.StoredClassRegistry
-import net.codesup.hardgraph.objectio.meta.StoredPropertyLayout
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.store.ObjectStore
+import net.codesup.hardgraph.objectio.store.service
 import net.codesup.hardgraph.objectio.store.StoredType
 import net.codesup.hardgraph.objectio.store.StoredTypeRef
 import net.codesup.hardgraph.objectio.stream.StreamDataSink
@@ -326,94 +321,38 @@ class MVStoreObjectStoreTest {
     }
 
     @Test
-    fun reloadsRegistryMetadataAfterReopeningTheStore() {
+    fun reloadsRegistryMetadataAndDecodesAnObjectGraphAfterReopen() {
         val file = directory.resolve("metadata.mv")
         val message = Message("Grüße")
-        val (metadataId, metadataRegistry, expected) = MVStoreObjectStore(file).use { store ->
-            val metadata = testClasses(store) {
-                referenceClasses(Envelope::class, Message::class)
-            }.use { fixture ->
-                fixture.session.put(Envelope(message, message))
-                fixture.session.commit()
-                val versions = fixture.session.service.metadataTracker.storedTypes
-                // Use the registered ArrayList codec for each metadata sequence.
-                val histories = listOf(Envelope::class, Message::class).mapTo(ArrayList()) { type ->
-                    val layout = fixture.classRegistry.layoutFor(type)
-                    val version = versions.getValue(layout.id)
-                    val storedLayout = version.layout.copy(propertyLayouts = ArrayList(version.layout.propertyLayouts))
-                    ClassLayoutHistory(layout.id, arrayListOf(version.copy(layout = storedLayout)))
-                }
-                StoredClassRegistry(histories)
-            }
-
-            testClasses(store) {
-                referenceClass(StoredClassRegistry::class)
-                valueClasses(
-                    ClassLayoutHistory::class,
-                    ClassLayoutVersion::class,
-                    StoredClassLayout::class,
-                    StoredPropertyLayout::class,
-                    StoredTypeRef::class,
-                )
-                simpleValueClasses {
-                    ser<TypeKind>({ putString(it.name) }, { TypeKind.valueOf(getString()) })
-                }
-            }.use { fixture ->
-                val id = fixture.session.put(metadata)
-                fixture.session.commit()
-                Triple(id, fixture.classRegistry, metadata)
-            }
-        }
-
-        MVStoreObjectStore(file).use { store ->
-            testClasses(store, metadataRegistry).use { fixture ->
-                val restored = fixture.session.get(metadataId, StoredClassRegistry::class)
-                assertEquals(expected, restored)
-                val (envelopeLayout, messageLayout) = restored.classLayoutHistories.map { it.versions.single().layout }
-                assertEquals(setOf("first", "second"), envelopeLayout.propertyLayouts.map { it.name }.toSet())
-                assertEquals("text", messageLayout.propertyLayouts.single().name)
-            }
-        }
-    }
-
-    @Test
-    fun decodesAnObjectGraphUsingLayoutHistoryAfterReopen() {
-        val file = directory.resolve("graph.mv")
-        val message = Message("Grüße")
         val original = Envelope(message, message)
-        val (id, history) = MVStoreObjectStore(file).use { store ->
-            testClasses(store) {
-                referenceClasses(Envelope::class, Message::class)
-            }.use { fixture ->
-                val id = fixture.session.put(original)
-                fixture.session.commit()
-                val layouts = listOf(
-                    fixture.classRegistry.layoutFor(Envelope::class),
-                    fixture.classRegistry.layoutFor(Message::class),
-                )
-                val history = StoredClassRegistry(layouts.map { layout ->
-                    val version = ClassLayoutVersion(layout.id, StoredClassLayout(layout.kClass.java.name, emptyList()))
-                    ClassLayoutHistory(layout.id, listOf(version))
-                })
-                id to history
+        val (id, layoutIds, metadata) = MVStoreObjectStore(file).use { store ->
+            val server = store.service { referenceClasses(Envelope::class, Message::class) }
+            val id = server.session().use { session ->
+                session.put(original).also { session.commit() }
             }
+            Triple(
+                id,
+                server.classRegistry.classes.associate { it.kClass to it.id },
+                server.metadataTracker.getUpdated(server.classRegistry),
+            )
         }
-
-        val readingRegistry = ClassRegistry.fromStored(history) {
-            referenceClasses(Message::class, Envelope::class)
-        }
-        val envelopeTypeId = readingRegistry.layoutFor(Envelope::class).id
-        val messageTypeId = readingRegistry.layoutFor(Message::class).id
-        assertNotEquals(envelopeTypeId, messageTypeId)
 
         MVStoreObjectStore(file).use { store ->
-            testClasses(store, readingRegistry).use { fixture ->
-                assertEquals(envelopeTypeId, fixture.session.storeSession.load(id).type.typeId)
-                val restored = fixture.session.get(id, Envelope::class)
+            val server = store.service { referenceClasses(Message::class, Envelope::class) }
+            val registry = server.classRegistry
+            assertEquals(layoutIds, registry.classes.associate { it.kClass to it.id })
+            assertEquals(metadata.classLayouts.toSet(), server.metadataTracker.storedTypes.values.toSet())
+            val envelopeTypeId = registry.layoutFor(Envelope::class).id
+            val messageTypeId = registry.layoutFor(Message::class).id
+            assertNotEquals(envelopeTypeId, messageTypeId)
+
+            server.session().use { session ->
+                assertEquals(envelopeTypeId, session.storeSession.load(id).type.typeId)
+                val restored = session.get(id, Envelope::class)
                 assertEquals(original, restored)
                 assertSame(restored.first, restored.second)
-                val messageId = readingRegistry.identityStrategy.getId(restored.first)
-                assertEquals(messageTypeId, fixture.session.storeSession.load(messageId).type.typeId)
+                val messageId = registry.identityStrategy.getId(restored.first)
+                assertEquals(messageTypeId, session.storeSession.load(messageId).type.typeId)
             }
         }
     }

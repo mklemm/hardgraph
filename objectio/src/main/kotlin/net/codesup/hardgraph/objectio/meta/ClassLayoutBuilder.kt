@@ -44,20 +44,18 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     internal var isSequence: Boolean = builtInSequence || kClass.isSubclassOf(Iterable::class)
         private set
 
-    private val properties: Map<KProperty1<T, *>, PropertyLayoutBuilder<T, out Any>> =
-        if (storedVersion != null)
-            storedVersion.layout.propertyLayouts.map { pl ->
-                val kProperty = kClass.memberProperties.find { it.name == pl.name } as KProperty1<T, Any?>
-                // Ignore the property layout ID for now. Support form property renames will happen later
-                PropertyLayoutBuilder(registryBuilder, kProperty).apply {
-                    typeKind = pl.type.kind
-                    elementTypeKind = pl.elementType?.kind
-                    mapKeyTypeKind = pl.mapKeyType?.kind
+    private val properties: Map<KProperty1<T, *>, PropertyLayoutBuilder<T, out Any>> by lazy {
+        val storedProperties = storedVersion?.layout?.propertyLayouts.orEmpty().associateBy { it.name }
+        kClass.memberProperties.associateWith { property ->
+            PropertyLayoutBuilder(registryBuilder, property).apply {
+                storedProperties[property.name]?.let { stored ->
+                    typeKind = stored.type.kind
+                    elementTypeKind = stored.elementType?.kind
+                    mapKeyTypeKind = stored.mapKeyType?.kind
                 }
-            }.associateBy { it.property }
-        else
-            kClass.memberProperties.associateWith { property -> PropertyLayoutBuilder(registryBuilder, property) }
-
+            }
+        }
+    }
 
     fun setCodecFactory(factory: CodecFactory<T>): ClassLayoutBuilder<T> {
         this.codecFactory = factory

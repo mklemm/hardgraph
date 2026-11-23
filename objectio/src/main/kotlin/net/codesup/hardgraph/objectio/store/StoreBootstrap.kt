@@ -1,6 +1,5 @@
 package net.codesup.hardgraph.objectio.store
 
-import net.codesup.hardgraph.objectio.codecs.CodecContext
 import net.codesup.hardgraph.objectio.codecs.CodecRegistryBuilder
 import net.codesup.hardgraph.objectio.codecs.MetadataTracker
 import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
@@ -9,15 +8,13 @@ import java.math.BigDecimal
 import java.math.BigInteger
 import java.sql.Timestamp
 import java.time.*
-import java.util.*
+import java.util.Date
 import kotlin.reflect.KClass
 
 /**
  * @author Mirko Klemm 2026-11-23
  *
  */
-private val storedClassRegistryId = UUID.nameUUIDFromBytes("Stored Class Registry V1.0".toByteArray())
-
 fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Unit): ClassRegistryBuilder {
     valueClasses(
         CharArray::class,
@@ -154,28 +151,6 @@ fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Uni
     return this
 }
 
-private fun buildMetadataLayout() = ClassRegistry.build {
-    identityStrategy(IdentifiableIdentityStrategy())
-    valueClass<java.util.ArrayList<*>> {
-        sequence(true)
-    }
-    valueClasses(StoredTypeRef::class, ClassLayoutVersion::class, StoredPropertyLayout::class)
-}
-
-
-private fun loadMetadata(store: ObjectStore): StoredClassRegistry {
-    val metaClassRegistry = buildMetadataLayout()
-    val metadataCodecRegistry = metaClassRegistry.createCodecs()
-    val runtimeCodecRegistryBuilder = CodecRegistryBuilder(metaClassRegistry, metadataCodecRegistry)
-    return try {
-        CodecContext(
-            metaClassRegistry, metadataCodecRegistry, MetadataTracker.empty(), runtimeCodecRegistryBuilder, store
-        ).load(storedClassRegistryId, StoredClassRegistry::class)
-    } catch (x: Exception) {
-        StoredClassRegistry(emptyList())
-    }
-}
-
 private fun createDefaultRegistry(metadata: StoredClassRegistry, configure: ClassRegistryBuilder.() -> Unit) =
     ClassRegistry.fromStored(metadata) {
         defaultConfig(configure)
@@ -183,7 +158,7 @@ private fun createDefaultRegistry(metadata: StoredClassRegistry, configure: Clas
 
 
 fun ObjectStore.service(block: ClassRegistryBuilder.() -> Unit = {}): ObjectServer {
-    val metadata = loadMetadata(this)
+    val metadata = session().use { RegistryMetadata.load(it) }
     val layoutRegistry = createDefaultRegistry(metadata, block)
     val codecRegistry = layoutRegistry.createCodecs()
     val runtimeCodecRegistryBuilder = CodecRegistryBuilder(layoutRegistry, codecRegistry)

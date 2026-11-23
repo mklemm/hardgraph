@@ -17,7 +17,6 @@ class ObjectServer internal constructor(
         val storeSession = store.session()
         val codecContext = CodecContext(
             classRegistry,
-            codecRegistry,
             metadataTracker,
             runtimeCodecRegistryBuilder,
             storeSession,

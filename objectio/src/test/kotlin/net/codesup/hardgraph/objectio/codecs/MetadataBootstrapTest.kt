@@ -6,12 +6,28 @@ import net.codesup.hardgraph.objectio.meta.StoredPropertyLayout
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.service
+import java.nio.BufferUnderflowException
 import java.util.UUID
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class MetadataBootstrapTest {
+    @Test
+    fun rejectsTruncatedRegistryMetadataOnReopen() {
+        val committed = mutableMapOf<UUID, StoredObject>()
+        MemoryStore(committed).use { store ->
+            store.service().session().use { it.commit() }
+        }
+        val (id, metadata) = committed.entries.single()
+        committed[id] = metadata.copy(bytes = byteArrayOf())
+
+        MemoryStore(committed).use { store ->
+            assertFailsWith<BufferUnderflowException> { store.service() }
+        }
+    }
+
     @Test
     fun restoresRegistryLayoutsAndIdsAfterReopeningTheStore() {
         val committed = mutableMapOf<UUID, StoredObject>()

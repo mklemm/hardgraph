@@ -15,7 +15,6 @@ import kotlin.reflect.KClass
 
 class CodecContext internal constructor(
     val classRegistry: ClassRegistry,
-    private val codecRegistry: CodecRegistry,
     private val metadataTracker: MetadataTracker,
     private val runtimeCodecBuilder: CodecRegistryBuilder,
     val storeSession: StoreSession,
@@ -31,9 +30,7 @@ class CodecContext internal constructor(
     private var loadTracker: LoadTracker? = null
 
     fun <T : Any> getCodecByClass(kClass: KClass<T>): Codec<T> =
-        requireNotNull(codecRegistry.find(classRegistry.layoutFor(kClass))) {
-            "No codec registered for ${kClass.qualifiedName}"
-        }
+        runtimeCodecBuilder.getOrCreateCodec(classRegistry.layoutFor(kClass))
 
     internal fun <T : Any> getRuntimeCodec(typeId: UUID, declaredClass: KClass<T>): Codec<out T> =
         runtimeCodecBuilder.getOrCreateCodec(classRegistry.runtimeLayoutFor(typeId, declaredClass))
