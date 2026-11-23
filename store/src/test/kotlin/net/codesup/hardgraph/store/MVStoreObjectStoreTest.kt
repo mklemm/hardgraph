@@ -358,6 +358,118 @@ class MVStoreObjectStoreTest {
     }
 
     @Test
+    fun preservesExistingAndNewLayoutIdsAcrossReopen() {
+        val file = directory.resolve("extended-registry.mv")
+        val message = Message("Grüße")
+        val receipt = Receipt(42)
+
+        val (messageId, originalLayoutIds) = MVStoreObjectStore(file).use { store ->
+            val server = store.service { referenceClass(Message::class) }
+            val id = server.session().use { session ->
+                session.put(message).also { session.commit() }
+            }
+            id to server.classRegistry.classes.associate { it.kClass to it.id }
+        }
+
+        val (receiptId, receiptLayoutId) = MVStoreObjectStore(file).use { store ->
+            val server = store.service { referenceClass(Receipt::class) }
+            val layoutIds = server.classRegistry.classes.associate { it.kClass to it.id }
+            val newLayoutId = layoutIds.getValue(Receipt::class)
+            assertEquals(originalLayoutIds, layoutIds - Receipt::class)
+            assertFalse(newLayoutId in originalLayoutIds.values)
+            val id = server.session().use { session ->
+                session.put(receipt).also { session.commit() }
+            }
+            id to newLayoutId
+        }
+
+        MVStoreObjectStore(file).use { store ->
+            val server = store.service()
+            val layoutIds = server.classRegistry.classes.associate { it.kClass to it.id }
+            assertEquals(originalLayoutIds + (Receipt::class to receiptLayoutId), layoutIds)
+            server.session().use { session ->
+                assertEquals(message, session.get(messageId, Message::class))
+                assertEquals(receipt, session.get(receiptId, Receipt::class))
+            }
+        }
+    }
+
+    @Test
+    fun persistsOnlyTheCommittedSessionsObjectAndLayout() {
+        val file = directory.resolve("session-metadata.mv")
+        val message = Message("committed")
+        val receipt = Receipt(42)
+        val (messageId, receiptId, committedLayoutIds) = MVStoreObjectStore(file).use { store ->
+            val committingServer = store.service { referenceClass(Message::class) }
+            val rollingBackServer = store.service { referenceClass(Receipt::class) }
+
+            committingServer.session().use { writer ->
+                rollingBackServer.session().use { other ->
+                    val messageId = writer.put(message)
+                    val receiptId = other.put(receipt)
+                    assertEquals(receipt, other.get(receiptId, Receipt::class))
+
+                    writer.commit()
+                    other.rollback()
+                    Triple(messageId, receiptId, committingServer.classRegistry.classes.associate { it.kClass to it.id })
+                }
+            }
+        }
+
+        MVStoreObjectStore(file).use { store ->
+            val server = store.service()
+            val layoutIds = server.classRegistry.classes.associate { it.kClass to it.id }
+            assertEquals(committedLayoutIds, layoutIds)
+            assertFalse(Receipt::class in layoutIds)
+            server.session().use { session ->
+                assertEquals(committedLayoutIds.getValue(Message::class), session.storeSession.load(messageId).type.typeId)
+                assertEquals(message, session.get(messageId, Message::class))
+                assertFailsWith<NoSuchElementException> { session.storeSession.load(receiptId) }
+            }
+        }
+    }
+
+    @Test
+    fun rollbackDiscardsNewLayoutAndObjectAcrossReopen() {
+        val file = directory.resolve("rolled-back-registry.mv")
+        val message = Message("Grüße")
+        val receipt = Receipt(42)
+
+        val (messageId, originalLayoutIds) = MVStoreObjectStore(file).use { store ->
+            val server = store.service { referenceClass(Message::class) }
+            val id = server.session().use { session ->
+                session.put(message).also { session.commit() }
+            }
+            id to server.classRegistry.classes.associate { it.kClass to it.id }
+        }
+
+        val (receiptId, receiptLayoutId) = MVStoreObjectStore(file).use { store ->
+            val server = store.service { referenceClass(Receipt::class) }
+            val layoutId = server.classRegistry.layoutFor(Receipt::class).id
+            val id = server.session().use { session ->
+                val id = session.put(receipt)
+                assertEquals(layoutId, session.storeSession.load(id).type.typeId)
+                assertEquals(receipt, session.get(id, Receipt::class))
+                session.rollback()
+                id
+            }
+            id to layoutId
+        }
+
+        MVStoreObjectStore(file).use { store ->
+            val server = store.service()
+            val layoutIds = server.classRegistry.classes.associate { it.kClass to it.id }
+            assertFalse(Receipt::class in layoutIds)
+            assertFalse(receiptLayoutId in layoutIds.values)
+            assertEquals(originalLayoutIds, layoutIds)
+            server.session().use { session ->
+                assertFailsWith<NoSuchElementException> { session.storeSession.load(receiptId) }
+                assertEquals(message, session.get(messageId, Message::class))
+            }
+        }
+    }
+
+    @Test
     fun retriesAnObjectGraphInANewSessionAfterRollback() {
         val file = directory.resolve("retry.mv")
         val message = Message("retry")
@@ -422,4 +534,5 @@ class MVStoreObjectStoreTest {
 
     data class Envelope(val first: Message, val second: Message)
     data class Message(val text: String)
+    data class Receipt(val number: Int)
 }
