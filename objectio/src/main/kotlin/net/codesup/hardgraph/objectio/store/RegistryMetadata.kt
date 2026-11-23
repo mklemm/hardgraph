@@ -39,7 +39,20 @@ internal object RegistryMetadata {
         return StoredClassRegistry(layouts)
     }
 
-    fun store(session: StoreSession, registry: StoredClassRegistry) {
+    fun mergeAndStore(session: StoreSession, registry: StoredClassRegistry) {
+        val layouts = load(session).classLayouts.associateByTo(linkedMapOf()) { it.layout.className }
+        for (version in registry.classLayouts) {
+            val className = version.layout.className
+            val committed = layouts[className]
+            check(committed == null || committed.id == version.id) {
+                "Layout ID for $className changed since the registry was opened"
+            }
+            layouts[className] = version
+        }
+        store(session, StoredClassRegistry(layouts.values.toList()))
+    }
+
+    private fun store(session: StoreSession, registry: StoredClassRegistry) {
         val output = ByteArrayOutputStream()
         StreamDataSink(output).use { sink ->
             sink.putInt(registry.classLayouts.size)

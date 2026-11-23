@@ -8,9 +8,11 @@ import kotlin.reflect.KClass
 class ServerSession internal constructor (val service: ObjectServer, val codecContext: CodecContext, val storeSession: StoreSession):
     Session {
     override fun commit() {
-        val metadata = service.metadataTracker.getUpdated(service.classRegistry)
-        RegistryMetadata.store(storeSession, metadata)
-        storeSession.commit()
+        synchronized(service.store) {
+            val metadata = service.metadataTracker.getUpdated(service.classRegistry)
+            RegistryMetadata.mergeAndStore(storeSession, metadata)
+            storeSession.commit()
+        }
     }
 
     override fun rollback() {

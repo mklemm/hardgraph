@@ -18,6 +18,7 @@ import java.io.ByteArrayOutputStream
 import java.nio.file.Path
 import java.util.UUID
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -425,6 +426,175 @@ class MVStoreObjectStoreTest {
                 assertEquals(committedLayoutIds.getValue(Message::class), session.storeSession.load(messageId).type.typeId)
                 assertEquals(message, session.get(messageId, Message::class))
                 assertFailsWith<NoSuchElementException> { session.storeSession.load(receiptId) }
+            }
+        }
+    }
+
+    @Test
+    fun persistsObjectsAndLayoutsFromTwoOverlappingCommits() {
+        val file = directory.resolve("overlapping-commits.mv")
+        val message = Message("first commit")
+        val receipt = Receipt(42)
+        val (messageRecord, receiptRecord) = MVStoreObjectStore(file).use { store ->
+            store.service().session().use { it.commit() }
+            val firstServer = store.service { referenceClass(Message::class) }
+            val secondServer = store.service { referenceClass(Receipt::class) }
+            firstServer.session().use { first ->
+                secondServer.session().use { second ->
+                    val messageId = first.put(message)
+                    val receiptId = second.put(receipt)
+                    first.commit()
+                    second.commit()
+                    (messageId to firstServer.classRegistry.layoutFor(Message::class).id) to
+                        (receiptId to secondServer.classRegistry.layoutFor(Receipt::class).id)
+                }
+            }
+        }
+
+        MVStoreObjectStore(file).use { store ->
+            val server = store.service()
+            val (messageId, messageLayoutId) = messageRecord
+            val (receiptId, receiptLayoutId) = receiptRecord
+            assertEquals(messageLayoutId, server.classRegistry.layoutFor(Message::class).id)
+            assertEquals(receiptLayoutId, server.classRegistry.layoutFor(Receipt::class).id)
+            server.session().use { session ->
+                assertEquals(message, session.get(messageId, Message::class))
+                assertEquals(receipt, session.get(receiptId, Receipt::class))
+            }
+        }
+    }
+
+    @Test
+    fun commitsTwoOverlappingSessionsUsingTheSamePersistedLayoutId() {
+        val file = directory.resolve("shared-layout-commits.mv")
+        val firstReceipt = Receipt(42)
+        val secondReceipt = Receipt(43)
+        val layoutId = MVStoreObjectStore(file).use { store ->
+            val server = store.service { referenceClass(Receipt::class) }
+            server.session().use { it.commit() }
+            server.classRegistry.layoutFor(Receipt::class).id
+        }
+
+        val (firstId, secondId) = MVStoreObjectStore(file).use { store ->
+            val firstServer = store.service()
+            val secondServer = store.service()
+            assertEquals(layoutId, firstServer.classRegistry.layoutFor(Receipt::class).id)
+            assertEquals(layoutId, secondServer.classRegistry.layoutFor(Receipt::class).id)
+            firstServer.session().use { first ->
+                secondServer.session().use { second ->
+                    val firstId = first.put(firstReceipt)
+                    val secondId = second.put(secondReceipt)
+                    first.commit()
+                    second.commit()
+                    firstId to secondId
+                }
+            }
+        }
+
+        MVStoreObjectStore(file).use { store ->
+            val server = store.service()
+            assertEquals(layoutId, server.classRegistry.layoutFor(Receipt::class).id)
+            server.session().use { session ->
+                assertEquals(layoutId, session.storeSession.load(firstId).type.typeId)
+                assertEquals(layoutId, session.storeSession.load(secondId).type.typeId)
+                assertEquals(firstReceipt, session.get(firstId, Receipt::class))
+                assertEquals(secondReceipt, session.get(secondId, Receipt::class))
+            }
+        }
+    }
+
+    @Test
+    fun preservesTheSharedLayoutWhenOneOverlappingSessionRollsBack() {
+        val file = directory.resolve("shared-layout-rollback.mv")
+        val committed = Receipt(42)
+        val discarded = Receipt(43)
+        val layoutId = MVStoreObjectStore(file).use { store ->
+            val server = store.service { referenceClass(Receipt::class) }
+            server.session().use { it.commit() }
+            server.classRegistry.layoutFor(Receipt::class).id
+        }
+
+        val (committedId, discardedId) = MVStoreObjectStore(file).use { store ->
+            val firstServer = store.service()
+            val secondServer = store.service()
+            firstServer.session().use { first ->
+                secondServer.session().use { second ->
+                    val firstId = first.put(committed)
+                    val secondId = second.put(discarded)
+                    assertEquals(layoutId, first.storeSession.load(firstId).type.typeId)
+                    assertEquals(layoutId, second.storeSession.load(secondId).type.typeId)
+                    first.commit()
+                    second.rollback()
+                    firstId to secondId
+                }
+            }
+        }
+
+        MVStoreObjectStore(file).use { store ->
+            val server = store.service()
+            assertEquals(layoutId, server.classRegistry.layoutFor(Receipt::class).id)
+            server.session().use { session ->
+                assertEquals(layoutId, session.storeSession.load(committedId).type.typeId)
+                assertEquals(committed, session.get(committedId, Receipt::class))
+                assertFailsWith<NoSuchElementException> { session.get(discardedId, Receipt::class) }
+            }
+        }
+    }
+
+    @Test
+    fun rejectsAConflictingLayoutIdFromAnOverlappingSession() {
+        val file = directory.resolve("conflicting-layouts.mv")
+        val committed = Receipt(42)
+        val rejected = Receipt(43)
+        val (committedId, rejectedId, committedLayoutId) = MVStoreObjectStore(file).use { store ->
+            // Share the default layout IDs so the conflict is specific to Receipt.
+            store.service().session().use { it.commit() }
+            val firstServer = store.service { referenceClass(Receipt::class) }
+            val secondServer = store.service { referenceClass(Receipt::class) }
+            val firstLayoutId = firstServer.classRegistry.layoutFor(Receipt::class).id
+            val secondLayoutId = secondServer.classRegistry.layoutFor(Receipt::class).id
+            assertNotEquals(firstLayoutId, secondLayoutId)
+
+            firstServer.session().use { first ->
+                secondServer.session().use { second ->
+                    val firstId = first.put(committed)
+                    val secondId = second.put(rejected)
+                    assertNotEquals(firstId, secondId)
+                    assertEquals(secondLayoutId, second.storeSession.load(secondId).type.typeId)
+                    first.commit()
+                    val failure = assertFailsWith<IllegalStateException> { second.commit() }
+                    assertContains(checkNotNull(failure.message), "Layout ID for ${Receipt::class.java.name}")
+                    Triple(firstId, secondId, firstLayoutId)
+                }
+            }
+        }
+
+        val retriedId = MVStoreObjectStore(file).use { store ->
+            val server = store.service()
+            assertEquals(committedLayoutId, server.classRegistry.layoutFor(Receipt::class).id)
+            val receiptLayouts = server.metadataTracker.storedTypes.values.filter {
+                it.layout.className == Receipt::class.java.name
+            }
+            assertEquals(committedLayoutId, receiptLayouts.single().id)
+            server.session().use { session ->
+                assertEquals(committedLayoutId, session.storeSession.load(committedId).type.typeId)
+                assertEquals(committed, session.get(committedId, Receipt::class))
+                assertFailsWith<NoSuchElementException> { session.storeSession.load(rejectedId) }
+                val id = session.put(rejected)
+                assertEquals(committedLayoutId, session.storeSession.load(id).type.typeId)
+                session.commit()
+                id
+            }
+        }
+
+        MVStoreObjectStore(file).use { store ->
+            val server = store.service()
+            assertEquals(committedLayoutId, server.classRegistry.layoutFor(Receipt::class).id)
+            server.session().use { session ->
+                assertEquals(committedLayoutId, session.storeSession.load(committedId).type.typeId)
+                assertEquals(committedLayoutId, session.storeSession.load(retriedId).type.typeId)
+                assertEquals(committed, session.get(committedId, Receipt::class))
+                assertEquals(rejected, session.get(retriedId, Receipt::class))
             }
         }
     }
