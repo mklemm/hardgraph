@@ -6,7 +6,7 @@ import net.codesup.hardgraph.objectio.codecs.CodecRegistryBuilder
 import net.codesup.hardgraph.objectio.codecs.MetadataTracker
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 
-class ObjectServer internal constructor(
+class ObjectStoreService internal constructor(
     val store: ObjectStore,
     val classRegistry: ClassRegistry,
     internal val codecRegistry: CodecRegistry,

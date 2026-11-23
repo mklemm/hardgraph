@@ -5,7 +5,7 @@ import net.codesup.hardgraph.objectio.codecs.CodecContext
 import java.util.UUID
 import kotlin.reflect.KClass
 
-class ServerSession internal constructor (val service: ObjectServer, val codecContext: CodecContext, val storeSession: StoreSession):
+class ServerSession internal constructor (val service: ObjectStoreService, val codecContext: CodecContext, val storeSession: StoreSession):
     Session {
     override fun commit() {
         synchronized(service.store) {

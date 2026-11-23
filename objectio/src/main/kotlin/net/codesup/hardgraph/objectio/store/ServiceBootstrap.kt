@@ -157,11 +157,11 @@ private fun createDefaultRegistry(metadata: StoredClassRegistry, configure: Clas
     }
 
 
-fun ObjectStore.service(block: ClassRegistryBuilder.() -> Unit = {}): ObjectServer {
+fun ObjectStore.service(block: ClassRegistryBuilder.() -> Unit = {}): ObjectStoreService {
     val metadata = session().use { RegistryMetadata.load(it) }
     val layoutRegistry = createDefaultRegistry(metadata, block)
     val codecRegistry = layoutRegistry.createCodecs()
     val runtimeCodecRegistryBuilder = CodecRegistryBuilder(layoutRegistry, codecRegistry)
-    return ObjectServer(this, layoutRegistry, codecRegistry, MetadataTracker(metadata), runtimeCodecRegistryBuilder)
+    return ObjectStoreService(this, layoutRegistry, codecRegistry, MetadataTracker(metadata), runtimeCodecRegistryBuilder)
 }
 
