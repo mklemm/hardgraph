@@ -1,6 +1,6 @@
 package net.codesup.hardgraph.objectio.meta
 
-import net.codesup.hardgraph.objectio.codecs.CodecContextBuilder
+import net.codesup.hardgraph.objectio.codecs.CodecRegistryBuilder
 import net.codesup.hardgraph.objectio.codecs.impl.DefaultFinalValueElementCodec
 import net.codesup.hardgraph.objectio.codecs.impl.DefaultOpenValueElementCodec
 import net.codesup.hardgraph.objectio.codecs.impl.DefaultReferenceElementCodec
@@ -11,12 +11,12 @@ import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveElementCodec
 class ElementLayout<P : Any, T : Any>(
     val typeRef: TypeRef<T>
 )  {
-    fun createCodec(codecContextBuilder: CodecContextBuilder): ElementCodec<P, T> {
+    fun createCodec(codecRegistryBuilder: CodecRegistryBuilder): ElementCodec<P, T> {
         if (typeRef.typeKind == TypeKind.Primitive) {
             return PrimitiveElementCodec(this, PrimitiveCodecs.codecFor(typeRef))
         }
 
-        val codec = codecContextBuilder.getOrCreateCodec(typeRef)
+        val codec = codecRegistryBuilder.getOrCreateCodec(typeRef)
         if (typeRef.typeKind == TypeKind.ReferenceType) {
             return DefaultReferenceElementCodec(this, codec)
         }

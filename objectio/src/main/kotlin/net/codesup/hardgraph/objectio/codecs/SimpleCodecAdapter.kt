@@ -3,8 +3,6 @@ package net.codesup.hardgraph.objectio.codecs
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.ClassLayout
-import net.codesup.hardgraph.objectio.meta.Decoder
-import net.codesup.hardgraph.objectio.meta.Encoder
 import net.codesup.hardgraph.objectio.meta.ElementLayout
 import java.util.UUID
 

@@ -1,10 +1,9 @@
 package net.codesup.hardgraph.objectio.meta
 
-import net.codesup.hardgraph.objectio.codecs.CodecContextBuilder
+import net.codesup.hardgraph.objectio.codecs.CodecRegistryBuilder
 import net.codesup.hardgraph.objectio.codecs.impl.*
-import kotlin.reflect.KClass
+import net.codesup.hardgraph.objectio.store.StoredTypeRef
 import kotlin.reflect.KProperty1
-import kotlin.reflect.full.memberProperties
 
 /**
  * @author Mirko Klemm 2026-11-20
@@ -17,19 +16,21 @@ class PropertyLayout<P : Any, T : Any>(
     val elementTypeRef: TypeRef<*>?,
     val mapKeyTypeRef: TypeRef<*>? = null,
 ) {
-    fun createCodec(codecContextBuilder: CodecContextBuilder): PropertyCodec<P> {
+
+
+    fun createCodec(codecRegistryBuilder: CodecRegistryBuilder): PropertyCodec<P> {
         if (typeRef.typeKind == TypeKind.Primitive) {
             return PrimitivePropertyCodec(this, PrimitiveCodecs.codecFor(typeRef))
         }
 
         val codec = if (mapKeyTypeRef != null) {
-            codecContextBuilder.createMapCodec(
-                codecContextBuilder.classRegistry.layoutFor(typeRef), mapKeyTypeRef, checkNotNull(elementTypeRef)
+            codecRegistryBuilder.createMapCodec(
+                codecRegistryBuilder.classRegistry.layoutFor(typeRef), mapKeyTypeRef, checkNotNull(elementTypeRef)
             )
         } else if (elementTypeRef != null) {
-            codecContextBuilder.createSequenceCodec(typeRef, elementTypeRef)
+            codecRegistryBuilder.createSequenceCodec(typeRef, elementTypeRef)
         } else {
-            codecContextBuilder.getOrCreateCodec(typeRef)
+            codecRegistryBuilder.getOrCreateCodec(typeRef)
         }
         if (typeRef.typeKind == TypeKind.ReferenceType) {
             return DefaultReferencePropertyCodec(this, codec)
@@ -42,18 +43,12 @@ class PropertyLayout<P : Any, T : Any>(
         }
     }
 
-    fun data() = PropertyLayoutData<P,T>(prop.name, typeRef, elementTypeRef, mapKeyTypeRef)
-    companion object {
-        fun <P: Any, T: Any> fromData(owningClass: KClass<P>, data: PropertyLayoutData<P,T>):PropertyLayout<P, T> {
-            return PropertyLayout<P,T>(owningClass.memberProperties.first { it.name == data.propertyName } as KProperty1<P,T>, data.typeRef, data.elementTypeRef, data.mapKeyTypeRef)
-        }
-    }
+    fun toStoreVersion() = StoredPropertyLayout(prop.name,
+        StoredTypeRef(typeRef.typeId, typeRef.isNullable, typeRef.typeKind),
+        elementTypeRef?.let { ref -> StoredTypeRef(ref.typeId, ref.isNullable, ref.typeKind) },
+        mapKeyTypeRef?.let { ref -> StoredTypeRef(ref.typeId, ref.isNullable, ref.typeKind) }
+    )
+
 }
 
-data class PropertyLayoutData<P : Any, T : Any>(
-    val propertyName: String,
-    val typeRef: TypeRef<T>,
-    val elementTypeRef: TypeRef<*>?,
-    val mapKeyTypeRef: TypeRef<*>?,
-)
 

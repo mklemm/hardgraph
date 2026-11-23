@@ -4,14 +4,10 @@ import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ElementLayout
-import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilder
 import net.codesup.hardgraph.objectio.codecs.Codec
 import net.codesup.hardgraph.objectio.codecs.CodecContext
-import net.codesup.hardgraph.objectio.codecs.CodecContextBuilder
 import java.util.*
-import kotlin.reflect.KClass
-import kotlin.reflect.full.cast
 import java.lang.reflect.Array as JvmArray
 
 internal class SequenceClassValueCodec<C : Any, E: Any>(
@@ -43,7 +39,7 @@ internal class SequenceClassValueCodec<C : Any, E: Any>(
         }
     }
 
-    override fun decode(context: CodecContext, id: UUID, source: DataSource): C = context.withLoadSession {
+    override fun decode(context: CodecContext, id: UUID, source: DataSource): C = context.withLoadTracker {
         val objectBuilder = supportedClassLayout.objectBuilderFactory.objectBuilder(supportedClassLayout, context, id)
         decodeProperties(context, source, objectBuilder)
         objectBuilder.build()

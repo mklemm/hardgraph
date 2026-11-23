@@ -10,10 +10,25 @@ import net.codesup.hardgraph.objectio.codecs.impl.ReferenceTableIdentityStrategy
 import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderStrategy
 import java.util.*
 import kotlin.reflect.KClass
-import kotlin.reflect.KType
-import kotlin.reflect.full.isSubclassOf
 
-class ClassRegistryBuilder() {
+class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
+
+    internal companion object {
+        fun fromStored(history: StoredClassRegistry) = ClassRegistryBuilder(history).apply {
+            // Pre-populate builder with persistent data
+            history.classLayouts.forEach { version ->
+                    /* Currently, matching with procedural configuration of a class layout can only happen
+                                        by class name. So, class renames are not yet supported.
+                                        Later, we could introduce a declarative upgrade mechanism, where the DSL builder code
+                                        could have constructs to specify a previous class name or the history UUID directly.
+                                        So, for now, lets init the class by name here...*/
+                    val kClass = loadClass<Any>(version.layout.className)
+                    classes[kClass] = ClassLayoutBuilder.fromStored(this, kClass,version)
+                }
+            }
+
+    }
+
     private val classes = mutableMapOf<KClass<*>, ClassLayoutBuilder<*>>()
 
     private var identityStrategy: IdentityStrategy = ReferenceTableIdentityStrategy()
@@ -27,8 +42,9 @@ class ClassRegistryBuilder() {
         return builder as ClassLayoutBuilder<T>
     }
 
-    private fun <T : Any> createClassLayoutBuilder(kClass: KClass<T>): ClassLayoutBuilder<T> =
-        ClassLayoutBuilder(this, UUID.randomUUID(), kClass)
+    private fun <T : Any> createClassLayoutBuilder(kClass: KClass<T>): ClassLayoutBuilder<T> {
+        return ClassLayoutBuilder(this, UUID.randomUUID(), kClass)
+    }
 
     fun identityStrategy(identityStrategy: IdentityStrategy): ClassRegistryBuilder {
         this.identityStrategy = identityStrategy
@@ -45,23 +61,23 @@ class ClassRegistryBuilder() {
         return this
     }
 
-    fun <T : Any> referenceClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+    fun <T : Any> referenceClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
         classLayoutBuilder(kClass).kind(TypeKind.ReferenceType).apply(block)
 
-    inline fun <reified T : Any> referenceClass(noinline block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+    inline fun <reified T : Any> referenceClass(noinline block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
         referenceClass(T::class, block)
 
-    fun referenceClasses(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit): Unit {
+    fun referenceClasses(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit = {}): Unit {
         kClasses.forEach { kClass -> referenceClass(kClass, block) }
     }
 
-    fun <T : Any> valueClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+    fun <T : Any> valueClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
         classLayoutBuilder(kClass).kind(TypeKind.ValueType).apply(block)
 
-    inline fun <reified T : Any> valueClass(noinline block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+    inline fun <reified T : Any> valueClass(noinline block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
         valueClass(T::class, block)
 
-    fun valueClasses(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit) {
+    fun valueClasses(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit = {}) {
         kClasses.forEach { kClass ->
             val cls = kClass as KClass<Any>
             valueClass(kClass, block)

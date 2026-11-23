@@ -1,7 +1,5 @@
 package net.codesup.hardgraph.objectio
 
-import net.codesup.hardgraph.objectio.codecs.CodecContext
-import net.codesup.hardgraph.objectio.codecs.inlineObjectId
 import java.util.UUID
 
 /**

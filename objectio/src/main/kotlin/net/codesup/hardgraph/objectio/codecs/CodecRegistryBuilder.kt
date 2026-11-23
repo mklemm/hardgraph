@@ -4,16 +4,14 @@ import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import net.codesup.hardgraph.objectio.meta.ElementLayout
 import net.codesup.hardgraph.objectio.meta.TypeRef
-import net.codesup.hardgraph.objectio.store.ObjectStore
 
-class CodecContextBuilder internal constructor(
+class CodecRegistryBuilder internal constructor(
     val classRegistry: ClassRegistry,
-    private val codecs: CodecRegistry,
+    private val codecRegistry: CodecRegistry,
 ) {
-    constructor(classRegistry: ClassRegistry) : this(classRegistry, CodecRegistry())
 
     fun <T : Any> getOrCreateCodec(classLayout: ClassLayout<T>): Codec<T> =
-        codecs.getOrCreate(classLayout) { classLayout.createCodec(this) }
+        codecRegistry.getOrCreate(classLayout) { classLayout.createCodec(this) }
 
     fun <T : Any> getOrCreateCodec(type: TypeRef<T>): Codec<T> =
         getOrCreateCodec(classRegistry.layoutFor(type))
@@ -47,6 +45,5 @@ class CodecContextBuilder internal constructor(
         return codec
     }
 
-    fun build(store: ObjectStore): CodecContext =
-        CodecContext(classRegistry, codecs.snapshot(), store)
+    fun build(): CodecRegistry = codecRegistry
 }

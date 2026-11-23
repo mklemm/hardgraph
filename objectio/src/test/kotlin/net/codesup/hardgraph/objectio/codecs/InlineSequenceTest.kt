@@ -1,17 +1,13 @@
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
-import net.codesup.hardgraph.objectio.meta.ClassRegistryBuilder
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
-import net.codesup.hardgraph.objectio.store.ObjectStore
-import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StoredType
 import net.codesup.hardgraph.objectio.store.StoredTypeRef
 import java.nio.ByteBuffer
-import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -24,25 +20,23 @@ import kotlin.test.assertSame
 class InlineSequenceTest {
     @Test
     fun bindsElementTypesAndNullabilityPerProperty() {
-        val registry = ClassRegistryBuilder().apply {
+        val fixture = testClasses {
             referenceClass(Scalars::class) {}
             valueClass(Values::class) {
                 sequence(true)
                 setObjectBuilderFactory(InlineSequenceObjectBuilderStrategy.factory(Values::class))
             }
-        }.build()
-        val store = MemoryStore()
-        val builder = CodecContextBuilder(registry)
-        builder.getOrCreateCodec(registry.layoutFor(Scalars::class))
-        val context = builder.build(store)
+        }
+        val (session, _, _, context) = fixture
+        val store = session.storeSession
 
         val id = context.store(Scalars(Values(listOf(1, 2)), Values(listOf("é", null))))
         val restored = context.load(id, Scalars::class)
         assertEquals(listOf(1, 2), restored.numbers.elements)
         assertEquals(listOf("é", null), restored.text?.elements)
-        assertEquals(1, store.size)
+        assertEquals(1, fixture.recordCount)
 
-        val buffer = ByteBuffer.wrap(store.get(id).bytes)
+        val buffer = ByteBuffer.wrap(store.load(id).bytes)
         val source = ByteBufferDataSource(buffer)
         assertEquals(2, source.getInt())
         assertEquals(1, source.getInt())
@@ -60,7 +54,7 @@ class InlineSequenceTest {
 
     @Test
     fun roundTripsReferencesAndPolymorphicInlineElements() {
-        val registry = ClassRegistryBuilder().apply {
+        val fixture = testClasses {
             referenceClass(Objects::class) {}
             referenceClass(Entity::class) {}
             valueClass(Value::class) {}
@@ -69,12 +63,8 @@ class InlineSequenceTest {
                 sequence(true)
                 setObjectBuilderFactory(InlineSequenceObjectBuilderStrategy.factory(Values::class))
             }
-        }.build()
-        val store = MemoryStore()
-        val builder = CodecContextBuilder(registry)
-        builder.getOrCreateCodec(registry.layoutFor(Objects::class))
-        builder.getOrCreateCodec(registry.layoutFor(DerivedValue::class))
-        val context = builder.build(store)
+        }
+        val (_, _, _, context) = fixture
 
         val entity = Entity(27)
         val id = context.store(Objects(Values(listOf(entity, null, entity)), Values(listOf(DerivedValue(4), null))))
@@ -85,16 +75,14 @@ class InlineSequenceTest {
         assertSame(first, third)
         assertEquals(4, assertIs<DerivedValue>(restored.values.elements[0]).number)
         assertNull(restored.values.elements[1])
-        assertEquals(2, store.size)
+        assertEquals(2, fixture.recordCount)
     }
 
     @Test
     fun roundTripsObjectArraysAndArrayLists() {
-        val registry = ClassRegistryBuilder().apply { referenceClass(BuiltInSequences::class) {} }.build()
-        val store = MemoryStore()
-        val builder = CodecContextBuilder(registry)
-        builder.getOrCreateCodec(registry.layoutFor(BuiltInSequences::class))
-        val context = builder.build(store)
+        val fixture = testClasses { referenceClass(BuiltInSequences::class) {} }
+        val (session, registry, _, context) = fixture
+        val store = session.storeSession
 
         val input = BuiltInSequences(arrayOf("é", null), arrayListOf(7, null, 42), arrayOf(5))
         val id = context.store(input)
@@ -105,7 +93,7 @@ class InlineSequenceTest {
         assertEquals<Class<*>>(ArrayList::class.java, restored.list.javaClass)
         assertContentEquals(input.optional, restored.optional)
         assertEquals(input.optional?.javaClass, restored.optional?.javaClass)
-        assertEquals(1, store.size)
+        assertEquals(1, fixture.recordCount)
 
         val empty = context.load(
             context.store(BuiltInSequences(emptyArray(), arrayListOf(), null)),
@@ -115,7 +103,7 @@ class InlineSequenceTest {
         assertEquals(emptyList(), empty.list)
         assertNull(empty.optional)
 
-        val record = store.get(id)
+        val record = store.load(id)
         val payload = ByteBuffer.wrap(record.bytes)
         val source = ByteBufferDataSource(payload)
         assertEquals(2, source.getInt())
@@ -123,12 +111,13 @@ class InlineSequenceTest {
         assertNull(source.getNullableString())
         assertEquals(registry.layoutFor(ArrayList::class).id, source.getUuid())
         payload.putInt(-1)
+        store.store(id, record.type, record.bytes)
         assertFailsWith<IllegalArgumentException> { context.load(id, BuiltInSequences::class) }
     }
 
     @Test
     fun derivesASequenceSubtypeWithEachPropertyElementSchema() {
-        val registry = ClassRegistryBuilder().apply {
+        val fixture = testClasses {
             referenceClass(PolymorphicSequences::class) {}
             valueClass(OpenValues::class) {
                 setObjectBuilderFactory(InlineSequenceObjectBuilderStrategy.factory(OpenValues::class))
@@ -136,10 +125,8 @@ class InlineSequenceTest {
             valueClass(DerivedValues::class) {
                 setObjectBuilderFactory(InlineSequenceObjectBuilderStrategy.factory(DerivedValues::class))
             }
-        }.build()
-        val builder = CodecContextBuilder(registry)
-        builder.getOrCreateCodec(registry.layoutFor(PolymorphicSequences::class))
-        val context = builder.build(MemoryStore())
+        }
+        val (_, _, _, context) = fixture
 
         val id = context.store(PolymorphicSequences(DerivedValues(listOf(9)), DerivedValues(listOf("é", null))))
         val restored = context.load(id, PolymorphicSequences::class)
@@ -151,73 +138,69 @@ class InlineSequenceTest {
 
     @Test
     fun storedSequencesPreserveElementMetadataAndCanBeLoadedDirectly() {
-        val registry = ClassRegistryBuilder().apply {
+        val fixture = testClasses {
             referenceClass(StoredSequences::class) {}
             referenceClass(ArrayList::class) {}
-        }.build()
-        val store = MemoryStore()
-        val builder = CodecContextBuilder(registry)
-        builder.getOrCreateCodec(registry.layoutFor(StoredSequences::class))
-        val writer = builder.build(store)
+        }
+        val (session, registry, _, writer) = fixture
+        val store = session.storeSession
         val list = arrayListOf("é", null)
         val holderId = writer.store(StoredSequences(list, list))
         val listId = registry.identityStrategy.getId(list)
-        val record = store.get(listId)
+        val record = store.load(listId)
 
         assertEquals(StoredType(
             registry.layoutFor(ArrayList::class).id,
             StoredTypeRef(checkNotNull(PrimitiveCodecs.idFor(String::class)), true, TypeKind.Primitive),
         ), record.type)
-        assertEquals(2, store.size)
-        assertEquals(4 * Long.SIZE_BYTES, store.get(holderId).bytes.size)
+        assertEquals(2, fixture.recordCount)
+        assertEquals(4 * Long.SIZE_BYTES, store.load(holderId).bytes.size)
 
-        val reader = CodecContextBuilder(registry).build(store)
-        val restored = reader.load(holderId, StoredSequences::class)
+        val restored = writer.load(holderId, StoredSequences::class)
         assertEquals(list, restored.first)
         assertSame(restored.first, restored.second)
-        assertEquals<List<Any?>>(list, reader.load(listId, ArrayList::class))
+        assertEquals<List<Any?>>(list, writer.load(listId, ArrayList::class))
 
         store.store(listId, record.type.copy(elementType = checkNotNull(record.type.elementType).copy(isNullable = false)), record.bytes)
-        assertFailsWith<IllegalArgumentException> { reader.load(holderId, StoredSequences::class) }
+        assertFailsWith<IllegalArgumentException> { writer.load(holderId, StoredSequences::class) }
         store.store(listId, StoredType(record.type.typeId), record.bytes)
-        assertFailsWith<IllegalArgumentException> { reader.load(listId, ArrayList::class) }
+        assertFailsWith<IllegalArgumentException> { writer.load(listId, ArrayList::class) }
     }
 
     @Test
     fun storedElementKindOverridesTheDeclaredClassKind() {
-        val registry = ClassRegistryBuilder().apply {
+        val fixture = testClasses {
             referenceClass(Entity::class) {}
             referenceClass(ArrayList::class) {}
-        }.build()
-        val store = MemoryStore()
-        val builder = CodecContextBuilder(registry)
+        }
+        val (session, registry, _, writer) = fixture
+        val store = session.storeSession
+        val builder = session.service.runtimeCodecRegistryBuilder
         val container = registry.layoutFor(ArrayList::class)
         val entityLayout = registry.layoutFor(Entity::class)
         val referenceType = TypeRef<Entity>(entityLayout.id, true, TypeKind.ReferenceType)
         val valueType = referenceType.copy(typeKind = TypeKind.ValueType)
         val referenceSequence = builder.createSequenceCodec(container, referenceType)
         val valueSequence = builder.createSequenceCodec(container, valueType)
-        val writer = builder.build(store)
 
         val entity = Entity(27)
         val inlineId = writer.store(arrayListOf(entity, null), valueSequence)
-        assertEquals(1, store.size)
+        assertEquals(1, fixture.recordCount)
         val referenceId = writer.store(arrayListOf(entity, null), referenceSequence)
-        assertEquals(3, store.size)
+        assertEquals(3, fixture.recordCount)
         assertEquals(TypeKind.ReferenceType, entityLayout.kind)
-        assertEquals(StoredTypeRef(entityLayout.id, true, TypeKind.ValueType), store.get(inlineId).type.elementType)
-        assertEquals(StoredTypeRef(entityLayout.id, true, TypeKind.ReferenceType), store.get(referenceId).type.elementType)
+        assertEquals(StoredTypeRef(entityLayout.id, true, TypeKind.ValueType), store.load(inlineId).type.elementType)
+        assertEquals(StoredTypeRef(entityLayout.id, true, TypeKind.ReferenceType), store.load(referenceId).type.elementType)
 
-        val reader = CodecContextBuilder(registry).build(store)
-        assertEquals(listOf(27, null), reader.load(inlineId, ArrayList::class).map { (it as Entity?)?.number })
-        assertEquals(listOf(27, null), reader.load(referenceId, ArrayList::class).map { (it as Entity?)?.number })
-        assertFailsWith<IllegalArgumentException> { reader.load(inlineId, referenceSequence) }
-        assertFailsWith<IllegalArgumentException> { reader.load(referenceId, valueSequence) }
+        assertEquals(listOf(27, null), writer.load(inlineId, ArrayList::class).map { (it as Entity?)?.number })
+        assertEquals(listOf(27, null), writer.load(referenceId, ArrayList::class).map { (it as Entity?)?.number })
+        assertFailsWith<IllegalArgumentException> { writer.load(inlineId, referenceSequence) }
+        assertFailsWith<IllegalArgumentException> { writer.load(referenceId, valueSequence) }
     }
 
     @Test
     fun overridesTheElementKindForOnePropertyOnly() {
-        val registry = ClassRegistryBuilder().apply {
+        val fixture = testClasses {
             referenceClass(ArrayList::class) {}
             referenceClass(Entity::class) {}
             referenceClass(MixedElementKinds::class) {
@@ -225,27 +208,24 @@ class InlineSequenceTest {
                     elementTypeKind = TypeKind.ValueType
                 }
             }
-        }.build()
-        val store = MemoryStore()
-        val builder = CodecContextBuilder(registry)
-        builder.getOrCreateCodec(registry.layoutFor(MixedElementKinds::class))
-        val writer = builder.build(store)
+        }
+        val (session, registry, _, writer) = fixture
+        val store = session.storeSession
         val entity = Entity(42)
         val input = MixedElementKinds(arrayListOf(entity, null), arrayListOf(entity, null))
         val id = writer.store(input)
 
         val entityType = registry.layoutFor(Entity::class).id
         val containerType = registry.layoutFor(ArrayList::class).id
-        val inlineRecord = store.get(registry.identityStrategy.getId(input.inlineValues))
-        val referenceRecord = store.get(registry.identityStrategy.getId(input.references))
+        val inlineRecord = store.load(registry.identityStrategy.getId(input.inlineValues))
+        val referenceRecord = store.load(registry.identityStrategy.getId(input.references))
         assertEquals(StoredType(containerType, StoredTypeRef(entityType, true, TypeKind.ValueType)), inlineRecord.type)
         assertEquals(StoredType(containerType, StoredTypeRef(entityType, true, TypeKind.ReferenceType)), referenceRecord.type)
         assertEquals(Int.SIZE_BYTES * 2 + Byte.SIZE_BYTES * 2, inlineRecord.bytes.size)
         assertEquals(Int.SIZE_BYTES + Long.SIZE_BYTES * 2 + Byte.SIZE_BYTES * 2, referenceRecord.bytes.size)
-        assertEquals(4, store.size)
+        assertEquals(4, fixture.recordCount)
 
-        val reader = CodecContextBuilder(registry).build(store)
-        val restored = reader.load(id, MixedElementKinds::class)
+        val restored = writer.load(id, MixedElementKinds::class)
         assertEquals(listOf(42, null), restored.inlineValues.map { it?.number })
         assertEquals(listOf(42, null), restored.references.map { it?.number })
         assertNotSame(restored.references.first(), restored.inlineValues.first())
@@ -253,7 +233,7 @@ class InlineSequenceTest {
 
     @Test
     fun overridesThePropertyKindIndependentlyOfItsElementKind() {
-        val registry = ClassRegistryBuilder().apply {
+        val fixture = testClasses {
             valueClass(Entity::class) {}
             valueClass(ArrayList::class) {}
             referenceClass(MixedPropertyKinds::class) {
@@ -261,27 +241,25 @@ class InlineSequenceTest {
                     typeKind = TypeKind.ReferenceType
                 }
             }
-        }.build()
-        val store = MemoryStore()
-        val builder = CodecContextBuilder(registry)
-        builder.getOrCreateCodec(registry.layoutFor(MixedPropertyKinds::class))
-        val writer = builder.build(store)
+        }
+        val (session, registry, _, writer) = fixture
+        val store = session.storeSession
         val entity = Entity(42)
         val input = MixedPropertyKinds(arrayListOf(entity), arrayListOf(entity))
         val id = writer.store(input)
 
-        assertEquals(2, store.size)
+        assertEquals(2, fixture.recordCount)
         val storedListId = registry.identityStrategy.getId(input.storedList)
-        val record = store.get(storedListId)
+        val record = store.load(storedListId)
         assertEquals(StoredTypeRef(registry.layoutFor(Entity::class).id, false, TypeKind.ValueType), record.type.elementType)
 
-        val payload = ByteBufferDataSource(ByteBuffer.wrap(store.get(id).bytes))
+        val payload = ByteBufferDataSource(ByteBuffer.wrap(store.load(id).bytes))
         assertEquals(registry.layoutFor(ArrayList::class).id, payload.getUuid())
         assertEquals(1, payload.getInt())
         assertEquals(42, payload.getInt())
         assertEquals(storedListId, payload.getUuid())
 
-        val restored = CodecContextBuilder(registry).build(store).load(id, MixedPropertyKinds::class)
+        val restored = writer.load(id, MixedPropertyKinds::class)
         assertEquals(42, restored.inlineList.single().number)
         assertEquals(42, restored.storedList.single().number)
     }
@@ -306,15 +284,4 @@ class InlineSequenceTest {
     class Entity(val number: Int)
     open class Value
     class DerivedValue(val number: Int) : Value()
-
-    private class MemoryStore : ObjectStore {
-        private val records = mutableMapOf<UUID, StoredObject>()
-        val size: Int get() = records.size
-
-        override fun store(id: UUID, type: StoredType, value: ByteArray) {
-            records[id] = StoredObject(type, value)
-        }
-
-        override fun get(id: UUID): StoredObject = records.getValue(id)
-    }
 }

@@ -9,11 +9,11 @@ import net.codesup.hardgraph.objectio.meta.ElementLayout
  */
 interface CodecFactory<T:Any> {
     fun createCodec(
-        codecContextBuilder: CodecContextBuilder,
+        codecRegistryBuilder: CodecRegistryBuilder,
         classLayout: ClassLayout<T>
     ): Codec<T>
     fun <K : Any, V : Any> createMapCodec(
-        codecContextBuilder: CodecContextBuilder,
+        codecRegistryBuilder: CodecRegistryBuilder,
         classLayout: ClassLayout<T>,
         keyLayout: ElementLayout<T, K>,
         valueLayout: ElementLayout<T, V>,
@@ -21,7 +21,7 @@ interface CodecFactory<T:Any> {
 
     /** Creates a codec bound to one property's synthetic contents layout. */
     fun <E: Any> createSequenceCodec(
-        codecContextBuilder: CodecContextBuilder,
+        codecRegistryBuilder: CodecRegistryBuilder,
         classLayout: ClassLayout<T>,
         elementLayout: ElementLayout<T, E>
     ): Codec<T>

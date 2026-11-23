@@ -8,6 +8,9 @@ plugins {
 }
 dependencies {
     implementation(project(":objectio"))
+    implementation(libs.h2)
+    testImplementation(testFixtures(project(":objectio")))
+    testImplementation(kotlin("test"))
 }
 
 application {

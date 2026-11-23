@@ -21,7 +21,7 @@ class DefaultClassValueCodec<T:Any>(
         context: CodecContext,
         id: UUID,
         source: DataSource,
-    ): T = context.withLoadSession {
+    ): T = context.withLoadTracker {
         val builder = supportedClassLayout.objectBuilderFactory.objectBuilder(supportedClassLayout, context, id)
         decodeProperties(context, source, builder)
         builder.build()

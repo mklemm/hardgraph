@@ -1,10 +1,7 @@
 package net.codesup.hardgraph.objectio.codecs
 
-import net.codesup.hardgraph.objectio.DataSink
-import net.codesup.hardgraph.objectio.DataSource
-import net.codesup.hardgraph.objectio.meta.ClassRegistry
-import net.codesup.hardgraph.objectio.meta.TypeRef
-import net.codesup.hardgraph.objectio.store.ObjectStore
+import net.codesup.hardgraph.objectio.meta.*
+import net.codesup.hardgraph.objectio.store.StoreSession
 import net.codesup.hardgraph.objectio.store.StoredType
 import net.codesup.hardgraph.objectio.store.StoredTypeRef
 import net.codesup.hardgraph.objectio.stream.StreamDataSink
@@ -14,20 +11,32 @@ import java.io.ByteArrayOutputStream
 import java.util.*
 import kotlin.reflect.KClass
 
+
+
 class CodecContext internal constructor(
     val classRegistry: ClassRegistry,
-    private val codecs: CodecRegistry,
-    val store: ObjectStore,
+    private val codecRegistry: CodecRegistry,
+    private val metadataTracker: MetadataTracker,
+    private val runtimeCodecBuilder: CodecRegistryBuilder,
+    val storeSession: StoreSession,
 ) {
 
-    private val referenceTracker = IdentityHashMap<Any, Pair<UUID, StoredType>>()
-    private val runtimeCodecBuilder = CodecContextBuilder(classRegistry, codecs)
-    private var loadSession: LoadSession? = null
+    private val referenceTracker = IdentityHashMap<Any, UUID>()
 
-    private class LoadSession {
+    private class LoadTracker {
         val objects = mutableMapOf<UUID, Pair<StoredType, Any>>()
         val reading = mutableSetOf<UUID>()
     }
+
+    private var loadTracker: LoadTracker? = null
+
+    fun <T : Any> getCodecByClass(kClass: KClass<T>): Codec<T> =
+        requireNotNull(codecRegistry.find(classRegistry.layoutFor(kClass))) {
+            "No codec registered for ${kClass.qualifiedName}"
+        }
+
+    internal fun <T : Any> getRuntimeCodec(typeId: UUID, declaredClass: KClass<T>): Codec<out T> =
+        runtimeCodecBuilder.getOrCreateCodec(classRegistry.runtimeLayoutFor(typeId, declaredClass))
 
     fun store(value: Any): UUID =
         storeWithRuntimeCodec(value, getCodecByClass(value::class))
@@ -43,31 +52,30 @@ class CodecContext internal constructor(
         val objectId = classRegistry.identityStrategy.getId(value)
         val bytes = ByteArrayOutputStream()
         StreamDataSink(bytes).use { sink ->
-            codec.encode(this, value, sink)
+            codec.encode(this@CodecContext, value, sink)
         }
-        store.store(objectId, type, bytes.toByteArray())
-        referenceTracker[value] = objectId to type
+        storeSession.store(objectId, type, bytes.toByteArray())
+        referenceTracker[value] = objectId
+        metadataTracker.recordClass(codec.supportedClassLayout)
         return objectId
     }
 
     fun <T : Any> storeOrReference(value: T, codec: Codec<T>): UUID {
-        val existing = referenceTracker[value] ?: return store(value, codec)
-        require(existing.second == codec.storedType()) {
-            "Object ${existing.first} is already stored with incompatible type metadata"
+        val id = referenceTracker[value] ?: return store(value, codec)
+        // The store may have rolled back a previously written reference.
+        val type = try {
+            storeSession.load(id).type
+        } catch (_: NoSuchElementException) {
+            return store(value, codec)
         }
-        return existing.first
+        require(type == codec.storedType()) {
+            "Object $id is already stored with incompatible type metadata"
+        }
+        return id
     }
 
     internal fun <T : Any> storeOrReferenceChecked(value: Any, codec: Codec<T>): UUID =
         storeOrReference(codec.checkedValue(value), codec)
-
-    fun <T : Any> getCodecByClass(kClass: KClass<T>): Codec<T> =
-        requireNotNull(codecs.find(classRegistry.layoutFor(kClass))) {
-            "No codec registered for ${kClass.qualifiedName}"
-        }
-
-    internal fun <T : Any> getRuntimeCodec(typeId: UUID, declaredClass: KClass<T>): Codec<out T> =
-        runtimeCodecBuilder.getOrCreateCodec(classRegistry.runtimeLayoutFor(typeId, declaredClass))
 
     fun <T : Any> load(id: UUID, kClass: KClass<T>): T = loadStored(id) { type ->
         val layout = classRegistry.runtimeLayoutFor(type.typeId, kClass)
@@ -92,29 +100,42 @@ class CodecContext internal constructor(
         }
     }
 
+
+
     fun <T : Any> load(id: UUID, codec: Codec<T>): T = loadStored(id) { codec }
 
     internal fun <T : Any> loadReference(id: UUID, declaredCodec: Codec<T>): T =
-        loadStored(id) { declaredCodec.deriveRuntimeTypeCodec(this, it.typeId) }
+        loadStored(id) { declaredCodec.deriveRuntimeTypeCodec(this@CodecContext, it.typeId) }
 
-    private fun <T : Any> loadStored(id: UUID, codecFor: (StoredType) -> Codec<out T>): T = withLoadSession {
-        val session = checkNotNull(loadSession)
+    private fun <T : Any> loadStored(id: UUID, codecFor: (StoredType) -> Codec<out T>): T = withLoadTracker {
+        val session = checkNotNull(loadTracker)
         val cached = session.objects[id]
         if (cached != null) {
             checkedCodec(id, cached.first, codecFor).checkedValue(cached.second)
         } else {
             check(session.reading.add(id)) { "Cannot construct cyclic reference to object $id" }
             try {
-                val record = store.get(id)
+                val record = storeSession.load(id)
                 val codec = checkedCodec(id, record.type, codecFor)
                 val value = StreamDataSource(ByteArrayInputStream(record.bytes)).use {
-                    codec.decode(this, id, it)
+                    codec.decode(this@CodecContext, id, it)
                 }
                 session.objects[id] = record.type to value
                 value
             } finally {
                 session.reading.remove(id)
             }
+        }
+    }
+
+
+    internal fun <T> withLoadTracker(read: () -> T): T {
+        if (loadTracker != null) return read()
+        loadTracker = LoadTracker()
+        try {
+            return read()
+        } finally {
+            loadTracker = null
         }
     }
 
@@ -136,16 +157,6 @@ class CodecContext internal constructor(
         return StoredTypeRef(typeId, isNullable, typeKind)
     }
 
-    internal fun <T> withLoadSession(read: () -> T): T {
-        if (loadSession != null) return read()
-        loadSession = LoadSession()
-        try {
-            return read()
-        } finally {
-            loadSession = null
-        }
-    }
-
-    operator fun <T> invoke(block: CodecContext.() -> T):T = block()
+    operator fun <T> invoke(block: CodecContext.() -> T): T = block()
 
 }

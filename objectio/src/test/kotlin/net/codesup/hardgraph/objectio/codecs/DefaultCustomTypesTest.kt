@@ -1,16 +1,11 @@
 package net.codesup.hardgraph.objectio.codecs
 
-import net.codesup.hardgraph.objectio.codecs.impl.createDefaultRegistry
-import net.codesup.hardgraph.objectio.meta.ClassRegistry
-import net.codesup.hardgraph.objectio.store.ObjectStore
-import net.codesup.hardgraph.objectio.store.StoredObject
-import net.codesup.hardgraph.objectio.store.StoredType
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.sql.Timestamp
 import java.time.*
-import java.util.Date
-import java.util.UUID
+import java.util.*
+import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -19,12 +14,10 @@ import kotlin.test.assertTrue
 class DefaultCustomTypesTest {
     @Test
     fun roundsTripScalarCustomTypes() {
-        val registry = createDefaultRegistry()
-        val builder = CodecContextBuilder(registry)
-        val store = MemoryStore()
-        val context = builder.build(store)
-        fun <T : Any> check(type: kotlin.reflect.KClass<T>, vararg values: T) {
-            val codec = builder.getOrCreateCodec(registry.layoutFor(type))
+        val (_, registry, codecs, context) = testClasses()
+
+        fun <T : Any> check(type: KClass<T>, vararg values: T) {
+            val codec = codecs.find(registry.layoutFor(type))!!
             for (value in values) {
                 assertEquals(value, context.load(context.store(value, codec), codec), type.qualifiedName)
             }
@@ -55,10 +48,10 @@ class DefaultCustomTypesTest {
 
     @Test
     fun roundsTripRegisteredSequenceTypes() {
-        val registry = createDefaultRegistry { referenceClass(Sequences::class) {} }
-        val builder = CodecContextBuilder(registry)
-        val codec = builder.getOrCreateCodec(registry.layoutFor(Sequences::class))
-        val context = builder.build(MemoryStore())
+        val (_, registry, codecs, context) = testClasses {
+            referenceClass(Sequences::class) {}
+        }
+        val codec = checkNotNull(codecs.find(registry.layoutFor(Sequences::class)))
         val input = Sequences(
             charArrayOf('é', '\u0000'), byteArrayOf(Byte.MIN_VALUE, Byte.MAX_VALUE),
             shortArrayOf(Short.MIN_VALUE, Short.MAX_VALUE), intArrayOf(Int.MIN_VALUE, Int.MAX_VALUE),
@@ -93,12 +86,4 @@ class DefaultCustomTypesTest {
         val array: Array<String?>, val arrayList: ArrayList<Int>, val list: List<Int>, val mutableList: MutableList<Int>,
         val collection: Collection<Int>, val iterable: Iterable<Int>, val set: Set<Int>, val mutableSet: MutableSet<Int>,
     )
-
-    private class MemoryStore : ObjectStore {
-        private val records = mutableMapOf<UUID, StoredObject>()
-        override fun store(id: UUID, type: StoredType, value: ByteArray) {
-            records[id] = StoredObject(type, value)
-        }
-        override fun get(id: UUID): StoredObject = records.getValue(id)
-    }
 }

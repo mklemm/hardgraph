@@ -2,38 +2,62 @@ package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
-import net.codesup.hardgraph.objectio.codecs.ObjectBuilderFactory
-import net.codesup.hardgraph.objectio.codecs.OverrideCodecFactory
-import net.codesup.hardgraph.objectio.codecs.CodecContext
-import net.codesup.hardgraph.objectio.codecs.CodecFactory
-import net.codesup.hardgraph.objectio.codecs.SimpleCodecAdapterFactory
+import net.codesup.hardgraph.objectio.codecs.*
 import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
 import java.util.*
+import kotlin.lazy
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
-import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.full.isSubclassOf
 import kotlin.reflect.full.memberProperties
 
 typealias Encoder<T> = DataSink.(CodecContext, T) -> Unit
 typealias Decoder<T> = DataSource.(CodecContext, UUID) -> T
 
-class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val id: UUID, val kClass: KClass<T>) {
+class ClassLayoutBuilder<T : Any> internal constructor(
+    val registryBuilder: ClassRegistryBuilder,
+    val id: UUID,
+    val kClass: KClass<T>,
+    val storedVersion: ClassLayoutVersion? = null,
+) {
+
+
+    internal companion object {
+        fun <T : Any> fromStored(registryBuilder: ClassRegistryBuilder, kClass: KClass<T>, classLayoutVersion: ClassLayoutVersion) =
+            ClassLayoutBuilder(
+                registryBuilder,
+                classLayoutVersion.id,
+                kClass,
+                classLayoutVersion
+            )
+    }
 
     private var codecFactory: CodecFactory<T>? = null
     private var objectBuilderFactory: ObjectBuilderFactory<T>? = null
     private val builtInSequence = kClass == Map::class || kClass == HashMap::class ||
-        kClass == LinkedHashMap::class || kClass.java == ArrayList::class.java ||
-        (kClass.java.isArray && !kClass.java.componentType.isPrimitive)
-    internal var typeKind: TypeKind = if (kClass.isValue || builtInSequence) TypeKind.ValueType else TypeKind.ReferenceType
+            kClass == LinkedHashMap::class || kClass.java == ArrayList::class.java ||
+            (kClass.java.isArray && !kClass.java.componentType.isPrimitive)
+    internal var typeKind: TypeKind =
+        if (kClass.isValue || builtInSequence) TypeKind.ValueType else TypeKind.ReferenceType
     private var customEncoder: Encoder<T>? = null
     private var customDecoder: Decoder<T>? = null
     internal var isSequence: Boolean = builtInSequence || kClass.isSubclassOf(Iterable::class)
         private set
 
-    private val properties: Map<KProperty1<T, *>, PropertyLayoutBuilder<T, out Any>> by lazy {
-        kClass.memberProperties.associateWith { property -> PropertyLayoutBuilder(registryBuilder, property) }
-    }
+    private val properties: Map<KProperty1<T, *>, PropertyLayoutBuilder<T, out Any>> =
+        if (storedVersion != null)
+            storedVersion.layout.propertyLayouts.map { pl ->
+                val kProperty = kClass.memberProperties.find { it.name == pl.name } as KProperty1<T, Any?>
+                // Ignore the property layout ID for now. Support form property renames will happen later
+                PropertyLayoutBuilder(registryBuilder, kProperty).apply {
+                    typeKind = pl.type.kind
+                    elementTypeKind = pl.elementType?.kind
+                    mapKeyTypeKind = pl.mapKeyType?.kind
+                }
+            }.associateBy { it.property }
+        else
+            kClass.memberProperties.associateWith { property -> PropertyLayoutBuilder(registryBuilder, property) }
+
 
     fun setCodecFactory(factory: CodecFactory<T>): ClassLayoutBuilder<T> {
         this.codecFactory = factory
@@ -50,7 +74,10 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
         return this
     }
 
-    fun <V:Any> property(property: KProperty1<T, V>, block: PropertyLayoutBuilder<T, out V>.()->Unit): PropertyLayoutBuilder<T, out V> {
+    fun <V : Any> property(
+        property: KProperty1<T, V?>,
+        block: PropertyLayoutBuilder<T, out V>.() -> Unit
+    ): PropertyLayoutBuilder<T, out V> {
         return (this.properties[property] as PropertyLayoutBuilder<T, out V>).apply(block)
     }
 
@@ -97,6 +124,7 @@ class ClassLayoutBuilder<T : Any>(val registryBuilder: ClassRegistryBuilder, val
             propertyLayouts,
             codecFactory,
             builderFactory,
+            storedVersion
         )
     }
 }

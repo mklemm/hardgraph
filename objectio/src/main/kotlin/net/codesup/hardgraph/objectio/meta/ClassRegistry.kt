@@ -1,6 +1,8 @@
 package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.IdentityStrategy
+import net.codesup.hardgraph.objectio.codecs.CodecRegistry
+import net.codesup.hardgraph.objectio.codecs.CodecRegistryBuilder
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import java.util.UUID
@@ -17,13 +19,8 @@ class ClassRegistry internal constructor(
         fun build(block: ClassRegistryBuilder.() -> Unit): ClassRegistry {
             return ClassRegistryBuilder().apply(block).build()
         }
-
-        fun fromData(data: ClassRegistryData): ClassRegistry {
-            return ClassRegistry(
-                Class.forName(data.identityStrategyName).kotlin.primaryConstructor?.call() as IdentityStrategy,
-                Class.forName(data.objectBuilderStrategyName).kotlin.primaryConstructor?.call() as ObjectBuilderStrategy,
-                data.classes.map { ClassLayout.fromData(it) }
-            )
+        fun fromStored(stored: StoredClassRegistry, block: ClassRegistryBuilder.() -> Unit): ClassRegistry {
+            return ClassRegistryBuilder.fromStored(stored).apply(block).build()
         }
     }
     private val byId = classes.associateBy { it.id }
@@ -42,6 +39,7 @@ class ClassRegistry internal constructor(
         @Suppress("UNCHECKED_CAST")
         return layout as ClassLayout<T>
     }
+
     internal fun <T : Any> runtimeLayoutFor(typeId: UUID, declaredClass: KClass<T>): ClassLayout<out T> {
         val layout = requireNotNull(byId[typeId]) { "Unknown encoded type ID $typeId" }
         require(layout.kClass.isSubclassOf(declaredClass)) {
@@ -59,12 +57,6 @@ class ClassRegistry internal constructor(
         require(isPrimitive || byId.containsKey(typeId)) { "Unknown sequence element type ID $typeId" }
         return TypeRef(typeId, nullable, kind)
     }
-    fun data() = ClassRegistryData(identityStrategy::class.qualifiedName!!, objectBuilderStrategy::class.qualifiedName!!, classes.map { it.data() })
 
+    fun createCodecs():CodecRegistry = CodecRegistryBuilder(this, CodecRegistry()).build()
 }
-
-data class ClassRegistryData(
-    val identityStrategyName: String,
-    val objectBuilderStrategyName: String,
-    val classes: List<ClassLayoutData<*>>,
-)

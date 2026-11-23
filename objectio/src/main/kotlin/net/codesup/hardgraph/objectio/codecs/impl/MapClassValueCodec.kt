@@ -44,7 +44,7 @@ internal class MapClassValueCodec<C : Any, K : Any, V : Any>(
         }
     }
 
-    override fun decode(context: CodecContext, id: UUID, source: DataSource): C = context.withLoadSession {
+    override fun decode(context: CodecContext, id: UUID, source: DataSource): C = context.withLoadTracker {
         val objectBuilder = supportedClassLayout.objectBuilderFactory.objectBuilder(supportedClassLayout, context, id)
         decodeProperties(context, source, objectBuilder)
         objectBuilder.build()
