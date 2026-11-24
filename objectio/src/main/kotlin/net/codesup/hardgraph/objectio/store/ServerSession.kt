@@ -15,11 +15,26 @@ class ServerSession internal constructor(
 ) :
     Session {
     override fun commit() {
-        storeSession.commit()
+        synchronized(service.byteStore) {
+            val pending = codecContext.pendingLayoutVersions
+            if (pending.isNotEmpty()) {
+                val current = RegistryMetadata(service.byteStore).load().currentLayouts()
+                for (version in pending.values) {
+                    val name = version.layout.className
+                    val existing = current[name]
+                    check(existing == null || existing.id == version.id || existing.id == version.previousVersion?.id) {
+                        "Layout ID for $name changed since the registry was opened"
+                    }
+                }
+            }
+            storeSession.commit()
+            pending.clear()
+        }
     }
 
     override fun rollback() {
         storeSession.rollback()
+        codecContext.pendingLayoutVersions.clear()
     }
 
     override fun <T : Any> find(id: UUID, kClass: KClass<T>): T? {

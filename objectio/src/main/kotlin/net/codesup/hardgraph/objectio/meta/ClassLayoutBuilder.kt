@@ -16,7 +16,7 @@ typealias Decoder<T> = DataSource.(CodecContext, UUID) -> T
 
 class ClassLayoutBuilder<T : Any> internal constructor(
     val registryBuilder: ClassRegistryBuilder,
-    val id: UUID,
+    initialId: UUID,
     val kClass: KClass<T>,
     val storedVersion: ClassLayoutVersion? = null,
 ) {
@@ -47,7 +47,23 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     private var customDecoder: Decoder<T>? = null
     internal var isSequence: Boolean = builtInSequence || kClass.isSubclassOf(Iterable::class)
         private set
-    private var fixedId:UUID? = null
+    private var fixedId: UUID? = null
+    var id: UUID = initialId
+        private set
+
+    internal fun useFixedId(fixedId: UUID) {
+        require(this.fixedId == null || this.fixedId == fixedId) { "Conflicting fixed IDs for ${kClass.qualifiedName}" }
+        this.fixedId = fixedId
+        id = fixedId
+    }
+
+    internal fun advanceVersion(layout: ClassLayout<*>): Boolean {
+        if (fixedId != null || storedVersion == null || id != storedVersion.id || layout.updatedVersion == null) {
+            return false
+        }
+        id = UUID.randomUUID()
+        return true
+    }
     internal var identityManager: IdentityManager<T>? = null
 
     private val properties: Map<KProperty1<T, *>, PropertyLayoutBuilder<T, out Any>> by lazy {
@@ -133,11 +149,11 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         ).takeIf {
             storedVersion?.layout != it
         }?.let {
-            ClassLayoutVersion(UUID.randomUUID(), it, storedVersion)
+            ClassLayoutVersion(id, it, storedVersion)
         }
 
         return ClassLayout(
-            newStoredVersion?.id ?: id,
+            id,
             kClass,
             typeKind,
             isSequence,

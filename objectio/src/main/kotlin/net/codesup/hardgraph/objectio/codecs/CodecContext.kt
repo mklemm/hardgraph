@@ -25,6 +25,8 @@ class CodecContext internal constructor(
     val partition: StorePartition = StorePartition.Objects,
 ) {
 
+    internal val pendingLayoutVersions = mutableMapOf<UUID, ClassLayoutVersion>()
+
     private val referenceTracker = IdentityHashMap<Any, UUID>()
 
     private class LoadTracker {
@@ -66,12 +68,27 @@ class CodecContext internal constructor(
         }
         storeSession.store(objectId, type, bytes.toByteArray(), partition)
         referenceTracker[value] = objectId
-        if(metadataTracker.recordClass(codec.supportedClassLayout)) {
-            metaContext.store(requireNotNull(codec.supportedClassLayout.updatedVersion) {
-                "There is no updated version for ${codec.supportedClassLayout}"
-            })
+        if (partition == StorePartition.Objects) {
+            storeLayoutVersion(codec.supportedClassLayout)
         }
         return objectId
+    }
+
+    internal fun storeLayoutVersion(layout: ClassLayout<*>) {
+        if (partition != StorePartition.Objects) return
+        val version = layout.updatedVersion ?: return
+        try {
+            storeSession.load(version.id, StorePartition.Meta)
+            return
+        } catch (_: NoSuchElementException) {
+            metaContext.store(version)
+            pendingLayoutVersions[version.id] = version
+        }
+        for (property in layout.propertyLayouts) {
+            for (ref in listOfNotNull(property.typeRef, property.elementTypeRef, property.mapKeyTypeRef)) {
+                if (ref.typeKind != TypeKind.Primitive) storeLayoutVersion(classRegistry.layoutFor(ref))
+            }
+        }
     }
 
     fun <T : Any> storeOrReference(value: T, codec: Codec<T>): UUID {
@@ -130,7 +147,7 @@ class CodecContext internal constructor(
 
     fun <T : Any> findAll(type: StoredType): List<Pair<UUID,T>> {
         return storeSession.loadAll(type, partition).map { (id, obj) ->
-            val codec = getCodecForQueriedObject<T>(id, type)
+            val codec = getCodecForQueriedObject<T>(id, obj.type)
             val decoded = codec.decode(this, id, ByteBufferDataSource(ByteBuffer.wrap(obj.bytes)) )
             Pair(id,decoded)
         }

@@ -41,5 +41,6 @@ internal fun <T : Any> Codec<T>.checkedValue(value: Any): T =
     supportedClassLayout.kClass.cast(value)
 
 internal fun <T : Any> Codec<T>.encodeChecked(context: CodecContext, value: Any, sink: DataSink) {
+    context.storeLayoutVersion(supportedClassLayout)
     encode(context, checkedValue(value), sink)
 }

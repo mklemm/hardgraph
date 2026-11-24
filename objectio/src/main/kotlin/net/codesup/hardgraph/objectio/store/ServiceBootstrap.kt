@@ -17,11 +17,9 @@ import kotlin.reflect.KClass
  */
 
 internal fun ClassRegistryBuilder.metaConfig() {
-    valueClass<StoredPropertyLayout>()
-    valueClass<StoredClassLayout>()
-    valueClass<ArrayList<StoredPropertyLayout>>()
     referenceClass<ClassLayoutVersion>(fixedClassRegistryMetaId) {
         identityManager(IdentifiableIdentityManager())
+        setCodecFactory(layoutVersionCodecFactory)
     }
 }
 

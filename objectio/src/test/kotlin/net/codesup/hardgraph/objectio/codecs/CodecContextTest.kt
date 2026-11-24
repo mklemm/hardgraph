@@ -21,7 +21,7 @@ class CodecContextTest {
         }
         assertEquals(listOf("name"), registry.layoutFor(HasIndex::class).propertyLayouts.map { it.prop.name })
         assertEquals(
-            setOf("classes", "identityStrategy", "objectBuilderStrategy"),
+            setOf("classes"),
             registry.layoutFor(ClassRegistry::class).propertyLayouts.map { it.prop.name }.toSet(),
         )
     }
@@ -46,7 +46,7 @@ class CodecContextTest {
         assertEquals(input.inline.entries.toList(), result.inline.entries.toList())
         assertEquals(input.stored.entries.toList(), result.stored.entries.toList())
 
-        val storedId = classRegistry.identityStrategy.obtainId(input.stored)
+        val storedId = classRegistry.layoutFor(LinkedHashMap::class).identityManager.obtainId(input.stored)
         val record = store.storeSession.load(storedId)
         assertEquals(
             StoredTypeRef(checkNotNull(PrimitiveCodecs.idFor(String::class)), false, TypeKind.Primitive),
@@ -129,7 +129,7 @@ class CodecContextTest {
 
         val leaf = Leaf(UInt.MAX_VALUE, 42)
         val holderId = context.store(Holder(leaf, leaf))
-        val leafId = registry.identityStrategy.obtainId(leaf)
+        val leafId = registry.layoutFor(Leaf::class).identityManager.obtainId(leaf)
         val holderRecord = store.load(holderId)
         assertEquals(holderLayout.id, holderRecord.type.typeId)
         assertEquals(Byte.SIZE_BYTES + 4 * Long.SIZE_BYTES, holderRecord.bytes.size)

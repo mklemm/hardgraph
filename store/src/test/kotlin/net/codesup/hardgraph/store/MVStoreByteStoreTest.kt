@@ -326,23 +326,21 @@ class MVStoreByteStoreTest {
         val file = directory.resolve("metadata.mv")
         val message = Message("Grüße")
         val original = Envelope(message, message)
-        val (id, layoutIds, metadata) = MVStoreByteStore(file).use { store ->
+        val (id, layoutIds) = MVStoreByteStore(file).use { store ->
             val server = store.objectStore { referenceClasses(Envelope::class, Message::class) }
             val id = server.session().use { session ->
                 session.put(original).also { session.commit() }
             }
-            Triple(
-                id,
-                server.classRegistry.classes.associate { it.kClass to it.id },
-                server.metadataTracker.getUpdated(server.classRegistry),
-            )
+            id to server.classRegistry.classes
+                .filter { it.kClass == Envelope::class || it.kClass == Message::class }
+                .associate { it.kClass to it.id }
         }
 
         MVStoreByteStore(file).use { store ->
             val server = store.objectStore { referenceClasses(Message::class, Envelope::class) }
             val registry = server.classRegistry
-            assertEquals(layoutIds, registry.classes.associate { it.kClass to it.id })
-            assertEquals(metadata.classLayouts.toSet(), server.metadataTracker.storedTypes.values.toSet())
+            assertEquals(layoutIds, registry.classes.filter { it.kClass in layoutIds }.associate { it.kClass to it.id })
+            assertEquals(layoutIds.values.toSet(), server.metadataTracker.storedTypes)
             val envelopeTypeId = registry.layoutFor(Envelope::class).id
             val messageTypeId = registry.layoutFor(Message::class).id
             assertNotEquals(envelopeTypeId, messageTypeId)
@@ -352,7 +350,7 @@ class MVStoreByteStoreTest {
                 val restored = session.get(id, Envelope::class)
                 assertEquals(original, restored)
                 assertSame(restored.first, restored.second)
-                val messageId = registry.identityStrategy.obtainId(restored.first)
+                val messageId = registry.layoutFor(Message::class).identityManager.obtainId(restored.first)
                 assertEquals(messageTypeId, session.storeSession.load(messageId).type.typeId)
             }
         }
@@ -369,12 +367,12 @@ class MVStoreByteStoreTest {
             val id = server.session().use { session ->
                 session.put(message).also { session.commit() }
             }
-            id to server.classRegistry.classes.associate { it.kClass to it.id }
+            id to server.classRegistry.classes.filter { it.kClass == Message::class || it.kClass == Receipt::class }.associate { it.kClass to it.id }
         }
 
         val (receiptId, receiptLayoutId) = MVStoreByteStore(file).use { store ->
             val server = store.objectStore { referenceClass(Receipt::class) }
-            val layoutIds = server.classRegistry.classes.associate { it.kClass to it.id }
+            val layoutIds = server.classRegistry.classes.filter { it.kClass == Message::class || it.kClass == Receipt::class }.associate { it.kClass to it.id }
             val newLayoutId = layoutIds.getValue(Receipt::class)
             assertEquals(originalLayoutIds, layoutIds - Receipt::class)
             assertFalse(newLayoutId in originalLayoutIds.values)
@@ -386,7 +384,7 @@ class MVStoreByteStoreTest {
 
         MVStoreByteStore(file).use { store ->
             val server = store.objectStore()
-            val layoutIds = server.classRegistry.classes.associate { it.kClass to it.id }
+            val layoutIds = server.classRegistry.classes.filter { it.kClass == Message::class || it.kClass == Receipt::class }.associate { it.kClass to it.id }
             assertEquals(originalLayoutIds + (Receipt::class to receiptLayoutId), layoutIds)
             server.session().use { session ->
                 assertEquals(message, session.get(messageId, Message::class))
@@ -412,14 +410,14 @@ class MVStoreByteStoreTest {
 
                     writer.commit()
                     other.rollback()
-                    Triple(messageId, receiptId, committingServer.classRegistry.classes.associate { it.kClass to it.id })
+                    Triple(messageId, receiptId, committingServer.classRegistry.classes.filter { it.kClass == Message::class }.associate { it.kClass to it.id })
                 }
             }
         }
 
         MVStoreByteStore(file).use { store ->
             val server = store.objectStore()
-            val layoutIds = server.classRegistry.classes.associate { it.kClass to it.id }
+            val layoutIds = server.classRegistry.classes.filter { it.kClass == Message::class || it.kClass == Receipt::class }.associate { it.kClass to it.id }
             assertEquals(committedLayoutIds, layoutIds)
             assertFalse(Receipt::class in layoutIds)
             server.session().use { session ->
@@ -471,7 +469,11 @@ class MVStoreByteStoreTest {
         val secondReceipt = Receipt(43)
         val layoutId = MVStoreByteStore(file).use { store ->
             val server = store.objectStore { referenceClass(Receipt::class) }
-            server.session().use { it.commit() }
+            server.session().use { session ->
+                val id = session.put(Receipt(0))
+                session.delete(id)
+                session.commit()
+            }
             server.classRegistry.layoutFor(Receipt::class).id
         }
 
@@ -510,7 +512,11 @@ class MVStoreByteStoreTest {
         val discarded = Receipt(43)
         val layoutId = MVStoreByteStore(file).use { store ->
             val server = store.objectStore { referenceClass(Receipt::class) }
-            server.session().use { it.commit() }
+            server.session().use { session ->
+                val id = session.put(Receipt(0))
+                session.delete(id)
+                session.commit()
+            }
             server.classRegistry.layoutFor(Receipt::class).id
         }
 
@@ -572,10 +578,7 @@ class MVStoreByteStoreTest {
         val retriedId = MVStoreByteStore(file).use { store ->
             val server = store.objectStore()
             assertEquals(committedLayoutId, server.classRegistry.layoutFor(Receipt::class).id)
-            val receiptLayouts = server.metadataTracker.storedTypes.values.filter {
-                it.layout.className == Receipt::class.java.name
-            }
-            assertEquals(committedLayoutId, receiptLayouts.single().id)
+            assertEquals(setOf(committedLayoutId), server.metadataTracker.storedTypes)
             server.session().use { session ->
                 assertEquals(committedLayoutId, session.storeSession.load(committedId).type.typeId)
                 assertEquals(committed, session.get(committedId, Receipt::class))
@@ -610,7 +613,7 @@ class MVStoreByteStoreTest {
             val id = server.session().use { session ->
                 session.put(message).also { session.commit() }
             }
-            id to server.classRegistry.classes.associate { it.kClass to it.id }
+            id to server.classRegistry.classes.filter { it.kClass == Message::class || it.kClass == Receipt::class }.associate { it.kClass to it.id }
         }
 
         val (receiptId, receiptLayoutId) = MVStoreByteStore(file).use { store ->
@@ -628,7 +631,7 @@ class MVStoreByteStoreTest {
 
         MVStoreByteStore(file).use { store ->
             val server = store.objectStore()
-            val layoutIds = server.classRegistry.classes.associate { it.kClass to it.id }
+            val layoutIds = server.classRegistry.classes.filter { it.kClass == Message::class || it.kClass == Receipt::class }.associate { it.kClass to it.id }
             assertFalse(Receipt::class in layoutIds)
             assertFalse(receiptLayoutId in layoutIds.values)
             assertEquals(originalLayoutIds, layoutIds)
@@ -649,7 +652,7 @@ class MVStoreByteStoreTest {
                 referenceClasses(Envelope::class, Message::class)
             }.use { fixture ->
                 val firstId = fixture.session.put(original)
-                val messageId = fixture.classRegistry.identityStrategy.obtainId(message)
+                val messageId = fixture.classRegistry.layoutFor(Message::class).identityManager.obtainId(message)
                 assertEquals(original, fixture.session.get(firstId, Envelope::class))
                 fixture.session.rollback()
                 Triple(firstId, messageId, fixture.classRegistry)

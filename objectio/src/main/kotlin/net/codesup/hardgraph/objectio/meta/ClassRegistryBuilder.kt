@@ -18,7 +18,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
     internal companion object {
         fun fromStored(history: StoredClassRegistry) = ClassRegistryBuilder(history).apply {
             // Pre-populate builder with persistent data
-            history.classLayouts.forEach { version ->
+            history.currentLayouts().values.forEach { version ->
                     /* Currently, matching with procedural configuration of a class layout can only happen
                                         by class name. So, class renames are not yet supported.
                                         Later, we could introduce a declarative upgrade mechanism, where the DSL builder code
@@ -37,15 +37,12 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
     internal var objectBuilderStrategy: ObjectBuilderStrategy = ValueConstructorObjectBuilderStrategy()
     internal var codecStrategy: CodecStrategy = DefaultClassValueCodecStrategy()
 
-    internal fun <T : Any> classLayoutBuilder(kClass: KClass<T>, fixedId: UUID?): ClassLayoutBuilder<T> {
-        val builder = classes.getOrPut(kClass) { createClassLayoutBuilder(kClass, fixedId) }
+    internal fun <T : Any> classLayoutBuilder(kClass: KClass<T>, fixedId: UUID? = null): ClassLayoutBuilder<T> {
+        val builder = classes.getOrPut(kClass) { ClassLayoutBuilder(this, UUID.randomUUID(), kClass) }
+        fixedId?.let(builder::useFixedId)
         check(builder.kClass == kClass)
         @Suppress("UNCHECKED_CAST")
         return builder as ClassLayoutBuilder<T>
-    }
-
-    private fun <T : Any> createClassLayoutBuilder(kClass: KClass<T>, fixedId: UUID?): ClassLayoutBuilder<T> {
-        return ClassLayoutBuilder(this, fixedId ?: UUID.randomUUID(), kClass)
     }
 
     fun identityManagerFactory(identityManagerFactory: IdentityManagerFactory): ClassRegistryBuilder {
@@ -115,13 +112,20 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
     }
 
     fun build(): ClassRegistry {
-        val layouts = mutableListOf<ClassLayout<*>>()
-        while (layouts.size < classes.size) {
-            // Building a layout can register additional classes through its properties or supertypes.
-            val pending = classes.values.drop(layouts.size)
-            pending.mapTo(layouts) { it.build() }
+        while (true) {
+            val layouts = mutableListOf<ClassLayout<*>>()
+            while (layouts.size < classes.size) {
+                // Properties can register additional layouts while the graph is being built.
+                classes.values.drop(layouts.size).mapTo(layouts) { it.build() }
+            }
+            // A changed ID can also change the stored shape of any layout that refers to it.
+            // Each restored layout can advance only once, so cyclic references still converge.
+            var changed = false
+            for (layout in layouts) {
+                if (classes.getValue(layout.kClass).advanceVersion(layout)) changed = true
+            }
+            if (!changed) return ClassRegistry(layouts)
         }
-        return ClassRegistry(layouts)
     }
 
 }
