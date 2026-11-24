@@ -4,6 +4,7 @@ import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.store.ByteStoreSession
+import net.codesup.hardgraph.objectio.store.StorePartition
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StoredType
 import net.codesup.hardgraph.objectio.store.StoredTypeRef
@@ -20,10 +21,18 @@ import java.util.UUID
 class MVSession internal constructor(
     private val database: MVStore,
     private val transaction: Transaction,
-    private val objects: TransactionMap<Any, ByteArray>,
+    private val objects: TransactionMap<UUID, ByteArray>,
+    private val types: TransactionMap<UUID, ByteArray>,
     private val onEnd: (MVSession) -> Unit,
 ) : ByteStoreSession, AutoCloseable {
-    override fun store(id: UUID, type: StoredType, value: ByteArray) {
+
+    private fun partition(partition: StorePartition) = when (partition) {
+        StorePartition.Objects -> objects
+        StorePartition.Meta -> types
+        else -> throw IllegalArgumentException("Unknown partition ${partition.name}")
+    }
+
+    override fun store(id: UUID, type: StoredType, value: ByteArray, partition: StorePartition) {
         checkOpen()
         val record = ByteArrayOutputStream()
         StreamDataSink(record).use { sink ->
@@ -33,12 +42,13 @@ class MVSession internal constructor(
             sink.putTypeRef(type.mapKeyType)
             sink.putBytes(value)
         }
-        objects[id] = record.toByteArray()
+        partition(partition)[id] = record.toByteArray()
     }
 
-    override fun load(id: UUID): StoredObject {
+
+    override fun load(id: UUID, partition: StorePartition): StoredObject {
         checkOpen()
-        val record = objects[id] ?: throw NoSuchElementException("No stored object for ID $id")
+        val record = partition(partition)[id] ?: throw NoSuchElementException("No stored object for ID $id")
         val input = ByteArrayInputStream(record)
         return StreamDataSource(input).use { source ->
             val version = source.getByte()
@@ -48,10 +58,39 @@ class MVSession internal constructor(
         }
     }
 
-    override fun delete(id: UUID):ByteArray? {
+    override fun queryBytes(partition: StorePartition, predicate:(StoredType,UUID,ByteArray) -> Boolean): List<Pair<UUID,StoredObject>> {
         checkOpen()
-        return objects.remove(id)
+        return partition(partition).entries.map { (objectId, byteArray) ->
+            val input = ByteArrayInputStream(byteArray)
+            StreamDataSource(input).use { source ->
+                val version = source.getByte()
+                val type = StoredType(source.getUuid(), source.getTypeRef(), source.getTypeRef())
+                objectId to StoredObject(type, input.readAllBytes())
+            }
+        }.filter { (objectId, storedObject) ->
+            predicate(storedObject.type, objectId, storedObject.bytes)
+        }
     }
+
+    override fun loadAll(storedType: StoredType, partition: StorePartition): List<Pair<UUID,StoredObject>> {
+        checkOpen()
+        return partition(partition).entries.map { (objectId, byteArray) ->
+            val input = ByteArrayInputStream(byteArray)
+            StreamDataSource(input).use { source ->
+                val version = source.getByte()
+                val type = StoredType(source.getUuid(), source.getTypeRef(), source.getTypeRef())
+                objectId to StoredObject(type, input.readAllBytes())
+            }
+        }.filter { (objectId, storedObject) ->
+            storedObject.type.typeId == storedType.typeId
+        }
+    }
+
+    override fun delete(id: UUID, partition: StorePartition):ByteArray? {
+        checkOpen()
+        return partition(partition).remove(id)
+    }
+
 
     override fun commit() = finish {
         transaction.commit()

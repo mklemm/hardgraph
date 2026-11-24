@@ -1,13 +1,17 @@
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
 import net.codesup.hardgraph.objectio.meta.*
 import net.codesup.hardgraph.objectio.store.ByteStoreSession
+import net.codesup.hardgraph.objectio.store.StorePartition
+import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StoredType
 import net.codesup.hardgraph.objectio.store.StoredTypeRef
 import net.codesup.hardgraph.objectio.stream.StreamDataSink
 import net.codesup.hardgraph.objectio.stream.StreamDataSource
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 import java.util.*
 import kotlin.reflect.KClass
 
@@ -18,6 +22,7 @@ class CodecContext internal constructor(
     private val metadataTracker: MetadataTracker,
     private val runtimeCodecBuilder: CodecRegistryBuilder,
     val storeSession: ByteStoreSession,
+    val partition: StorePartition = StorePartition.Objects,
 ) {
 
     private val referenceTracker = IdentityHashMap<Any, UUID>()
@@ -28,6 +33,14 @@ class CodecContext internal constructor(
     }
 
     private var loadTracker: LoadTracker? = null
+
+    fun forPartition(partition: StorePartition): CodecContext {
+        return CodecContext(classRegistry, metadataTracker, runtimeCodecBuilder, storeSession, partition)
+    }
+
+    private val metaContext:CodecContext by lazy {
+        forPartition(StorePartition.Meta)
+    }
 
     fun <T : Any> getCodecByClass(kClass: KClass<T>): Codec<T> =
         runtimeCodecBuilder.getOrCreateCodec(classRegistry.layoutFor(kClass))
@@ -46,14 +59,18 @@ class CodecContext internal constructor(
         require(!codec.supportedClassLayout.isSequence || type.elementType != null) {
             "Storing a sequence requires an element type"
         }
-        val objectId = classRegistry.identityStrategy.getId(value)
+        val objectId = codec.supportedClassLayout.identityManager.obtainId(value)
         val bytes = ByteArrayOutputStream()
         StreamDataSink(bytes).use { sink ->
-            codec.encode(this@CodecContext, value, sink)
+            codec.encode(this, value, sink)
         }
-        storeSession.store(objectId, type, bytes.toByteArray())
+        storeSession.store(objectId, type, bytes.toByteArray(), partition)
         referenceTracker[value] = objectId
-        metadataTracker.recordClass(codec.supportedClassLayout)
+        if(metadataTracker.recordClass(codec.supportedClassLayout)) {
+            metaContext.store(requireNotNull(codec.supportedClassLayout.updatedVersion) {
+                "There is no updated version for ${codec.supportedClassLayout}"
+            })
+        }
         return objectId
     }
 
@@ -61,7 +78,7 @@ class CodecContext internal constructor(
         val id = referenceTracker[value] ?: return store(value, codec)
         // The store may have rolled back a previously written reference.
         val type = try {
-            storeSession.load(id).type
+            storeSession.load(id, partition).type
         } catch (_: NoSuchElementException) {
             return store(value, codec)
         }
@@ -97,6 +114,51 @@ class CodecContext internal constructor(
         }
     }
 
+    fun <T : Any> query(predicate: (StoredType,UUID,T) -> Boolean): List<Pair<UUID,T>> {
+        val potentialResults = mutableListOf<Pair<UUID, T>>()
+        val rawResults = storeSession.queryBytes(partition) { type, objectId, bytes ->
+            val codec = getCodecForQueriedObject<T>(objectId, type)
+            val decoded = codec.decode(this, objectId, ByteBufferDataSource(ByteBuffer.wrap(bytes)) )
+            potentialResults.add(Pair(objectId,decoded))
+            predicate(type, objectId, decoded)
+        }
+        return potentialResults.filter { pr ->
+            rawResults.any { pr.first == it.first }
+        }    }
+
+    fun <T : Any> findAll(kClass: KClass<T>): List<Pair<UUID,T>>  = findAll(StoredType(classRegistry.layoutFor(kClass).id))
+
+    fun <T : Any> findAll(type: StoredType): List<Pair<UUID,T>> {
+        return storeSession.loadAll(type, partition).map { (id, obj) ->
+            val codec = getCodecForQueriedObject<T>(id, type)
+            val decoded = codec.decode(this, id, ByteBufferDataSource(ByteBuffer.wrap(obj.bytes)) )
+            Pair(id,decoded)
+        }
+    }
+
+    fun <T : Any> getCodecForQueriedObject(id: UUID, type: StoredType): Codec<T> {
+        val layout = classRegistry.byId[type.typeId] as ClassLayout<T>
+        return if (type.mapKeyType != null) {
+            val key = type.mapKeyType
+            val value = requireNotNull(type.elementType) { "Stored map $id has no value type metadata" }
+            runtimeCodecBuilder.createMapCodec(
+                layout,
+                classRegistry.elementTypeFor(key.typeId, key.isNullable, key.kind),
+                classRegistry.elementTypeFor(value.typeId, value.isNullable, value.kind),
+            )
+        } else if (type.elementType == null) {
+            require(!layout.isSequence) { "Stored sequence $id has no element type metadata" }
+            runtimeCodecBuilder.getOrCreateCodec(layout)
+        } else {
+            val elementType = classRegistry.elementTypeFor(
+                type.elementType.typeId,
+                type.elementType.isNullable,
+                type.elementType.kind
+            )
+            runtimeCodecBuilder.createSequenceCodec(layout, elementType)
+
+        }
+    }
 
 
     fun <T : Any> load(id: UUID, codec: Codec<T>): T = loadStored(id) { codec }
@@ -112,7 +174,7 @@ class CodecContext internal constructor(
         } else {
             check(session.reading.add(id)) { "Cannot construct cyclic reference to object $id" }
             try {
-                val record = storeSession.load(id)
+                val record = storeSession.load(id, partition)
                 val codec = checkedCodec(id, record.type, codecFor)
                 val value = StreamDataSource(ByteArrayInputStream(record.bytes)).use {
                     codec.decode(this@CodecContext, id, it)

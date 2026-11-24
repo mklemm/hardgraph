@@ -1,12 +1,14 @@
 package net.codesup.hardgraph.objectio.meta
 
-import net.codesup.hardgraph.objectio.IdentityStrategy
+import net.codesup.hardgraph.objectio.IdentityManager
+import net.codesup.hardgraph.objectio.IdentityManagerFactory
 import net.codesup.hardgraph.objectio.codecs.CodecStrategy
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.codecs.SimpleCodecAdapterFactory
 import net.codesup.hardgraph.objectio.codecs.SimpleCodecRegistry
 import net.codesup.hardgraph.objectio.codecs.impl.DefaultClassValueCodecStrategy
-import net.codesup.hardgraph.objectio.codecs.impl.ReferenceTableIdentityStrategy
+import net.codesup.hardgraph.objectio.codecs.impl.ReferenceTableIdentityManager
+import net.codesup.hardgraph.objectio.codecs.impl.ReferenceTableIdentityManagerFactory
 import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderStrategy
 import java.util.*
 import kotlin.reflect.KClass
@@ -31,23 +33,23 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
 
     private val classes = mutableMapOf<KClass<*>, ClassLayoutBuilder<*>>()
 
-    private var identityStrategy: IdentityStrategy = ReferenceTableIdentityStrategy()
+    internal var identityManagerFactory: IdentityManagerFactory = ReferenceTableIdentityManagerFactory()
     internal var objectBuilderStrategy: ObjectBuilderStrategy = ValueConstructorObjectBuilderStrategy()
     internal var codecStrategy: CodecStrategy = DefaultClassValueCodecStrategy()
 
-    internal fun <T : Any> classLayoutBuilder(kClass: KClass<T>): ClassLayoutBuilder<T> {
-        val builder = classes.getOrPut(kClass) { createClassLayoutBuilder(kClass) }
+    internal fun <T : Any> classLayoutBuilder(kClass: KClass<T>, fixedId: UUID?): ClassLayoutBuilder<T> {
+        val builder = classes.getOrPut(kClass) { createClassLayoutBuilder(kClass, fixedId) }
         check(builder.kClass == kClass)
         @Suppress("UNCHECKED_CAST")
         return builder as ClassLayoutBuilder<T>
     }
 
-    private fun <T : Any> createClassLayoutBuilder(kClass: KClass<T>): ClassLayoutBuilder<T> {
-        return ClassLayoutBuilder(this, UUID.randomUUID(), kClass)
+    private fun <T : Any> createClassLayoutBuilder(kClass: KClass<T>, fixedId: UUID?): ClassLayoutBuilder<T> {
+        return ClassLayoutBuilder(this, fixedId ?: UUID.randomUUID(), kClass)
     }
 
-    fun identityStrategy(identityStrategy: IdentityStrategy): ClassRegistryBuilder {
-        this.identityStrategy = identityStrategy
+    fun identityManagerFactory(identityManagerFactory: IdentityManagerFactory): ClassRegistryBuilder {
+        this.identityManagerFactory = identityManagerFactory
         return this
     }
 
@@ -61,18 +63,18 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         return this
     }
 
-    fun <T : Any> referenceClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
-        classLayoutBuilder(kClass).kind(TypeKind.ReferenceType).apply(block)
+    fun <T : Any> referenceClass(kClass: KClass<T>, fixedId:UUID? = null, block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
+        classLayoutBuilder(kClass, fixedId).kind(TypeKind.ReferenceType).apply(block)
 
-    inline fun <reified T : Any> referenceClass(noinline block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
-        referenceClass(T::class, block)
+    inline fun <reified T : Any> referenceClass(fixedId: UUID? = null, noinline block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
+        referenceClass(T::class, fixedId, block)
 
     fun referenceClasses(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit = {}): Unit {
-        kClasses.forEach { kClass -> referenceClass(kClass, block) }
+        kClasses.forEach { kClass -> referenceClass(kClass, null, block) }
     }
 
     fun <T : Any> valueClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
-        classLayoutBuilder(kClass).kind(TypeKind.ValueType).apply(block)
+        classLayoutBuilder(kClass, null).kind(TypeKind.ValueType).apply(block)
 
     inline fun <reified T : Any> valueClass(noinline block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
         valueClass(T::class, block)
@@ -97,13 +99,13 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
     }
 
     private fun <T : Any> registerSimpleCodec(codec: SimpleCodecRegistry.SimpleCodec<T>, kind: TypeKind) {
-        classLayoutBuilder(codec.type)
+        classLayoutBuilder(codec.type, null)
             .kind(kind)
             .setCodecFactory(SimpleCodecAdapterFactory(codec))
     }
 
     fun <T : Any> type(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
-        classLayoutBuilder(kClass).apply(block)
+        classLayoutBuilder(kClass, null).apply(block)
 
     inline fun <reified T : Any> type(noinline block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
         type(T::class, block)
@@ -119,7 +121,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
             val pending = classes.values.drop(layouts.size)
             pending.mapTo(layouts) { it.build() }
         }
-        return ClassRegistry(identityStrategy, objectBuilderStrategy, layouts)
+        return ClassRegistry(layouts)
     }
 
 }

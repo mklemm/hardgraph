@@ -1,7 +1,7 @@
 package net.codesup.hardgraph.objectio.store
 
 import net.codesup.hardgraph.objectio.codecs.CodecRegistryBuilder
-import net.codesup.hardgraph.objectio.codecs.MetadataTracker
+import net.codesup.hardgraph.objectio.meta.MetadataTracker
 import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.meta.*
 import java.math.BigDecimal
@@ -15,7 +15,18 @@ import kotlin.reflect.KClass
  * @author Mirko Klemm 2026-11-23
  *
  */
+
+internal fun ClassRegistryBuilder.metaConfig() {
+    valueClass<StoredPropertyLayout>()
+    valueClass<StoredClassLayout>()
+    valueClass<ArrayList<StoredPropertyLayout>>()
+    referenceClass<ClassLayoutVersion>(fixedClassRegistryMetaId) {
+        identityManager(IdentifiableIdentityManager())
+    }
+}
+
 fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Unit): ClassRegistryBuilder {
+
     valueClasses(
         CharArray::class,
         ByteArray::class,
@@ -38,6 +49,8 @@ fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Uni
         sequence(true)
         setObjectBuilderFactory(InlineSequenceObjectBuilderStrategy.factory(kClass))
     }
+
+    metaConfig()
 
     simpleValueClasses {
         codec<BigDecimal>(
@@ -143,7 +156,6 @@ fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Uni
         codec<java.sql.Date>({ putLong(it.time) }, { java.sql.Date(getLong()) })
 
         codec<KClass<*>>(
-            allowSubclasses = true,
             { value -> putString(value.qualifiedName!!) },
             { Class.forName(getString()).kotlin })
     }
@@ -158,10 +170,10 @@ private fun createDefaultRegistry(metadata: StoredClassRegistry, configure: Clas
 
 
 fun ByteStore.objectStore(block: ClassRegistryBuilder.() -> Unit = {}): ObjectStore {
-    val metadata = session().use { RegistryMetadata.load(it) }
+    val metadata = RegistryMetadata(this).load()
     val layoutRegistry = createDefaultRegistry(metadata, block)
     val codecRegistry = layoutRegistry.createCodecs()
     val runtimeCodecRegistryBuilder = CodecRegistryBuilder(layoutRegistry, codecRegistry)
-    return ObjectStore(this, layoutRegistry, codecRegistry, MetadataTracker(metadata), runtimeCodecRegistryBuilder)
+    return ObjectStore(this, layoutRegistry, MetadataTracker(metadata), runtimeCodecRegistryBuilder)
 }
 

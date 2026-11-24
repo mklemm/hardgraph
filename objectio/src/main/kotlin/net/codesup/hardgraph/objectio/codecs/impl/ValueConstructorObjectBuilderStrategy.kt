@@ -33,7 +33,7 @@ class ValueConstructorObjectBuilderFactory<T : Any>(private val kClass: KClass<T
     }
 
     override fun objectBuilder(classLayout: ClassLayout<T>, codecContext: CodecContext, id: UUID): ObjectBuilder<T> {
-        return ValueConstructorObjectBuilder(classLayout, codecContext, id, constructor)
+        return ValueConstructorObjectBuilder(classLayout, id, constructor)
     }
 
     override fun resolveProperties(): Set<KProperty1<T, *>> {
@@ -46,7 +46,6 @@ class ValueConstructorObjectBuilderFactory<T : Any>(private val kClass: KClass<T
 
 class ValueConstructorObjectBuilder<P : Any>(
     val classLayout: ClassLayout<P>,
-    val codecContext: CodecContext,
     val id: UUID,
     val constructor: KFunction<P>
 ) : ObjectBuilder<P> {
@@ -68,7 +67,7 @@ class ValueConstructorObjectBuilder<P : Any>(
 
     override fun build(): P {
         val result = constructor.callBy(propertyValues)
-        codecContext.classRegistry.identityStrategy.setId(result, id)
+        classLayout.identityManager.assignId(result, id)
         return result
     }
 

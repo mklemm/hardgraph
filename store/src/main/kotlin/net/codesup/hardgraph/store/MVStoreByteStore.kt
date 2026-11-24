@@ -1,18 +1,18 @@
 package net.codesup.hardgraph.store
 
 import net.codesup.hardgraph.objectio.store.ByteStore
+import net.codesup.hardgraph.objectio.store.StorePartition
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StoredType
-import org.h2.mvstore.MVMap
 import org.h2.mvstore.MVStore
 import org.h2.mvstore.tx.Transaction
 import org.h2.mvstore.tx.TransactionMap
 import org.h2.mvstore.tx.TransactionStore
+import org.h2.mvstore.type.BasicDataType
 import org.h2.mvstore.type.ByteArrayDataType
 import org.h2.mvstore.type.ObjectDataType
-import org.h2.mvstore.type.StringDataType
 import java.nio.file.Path
-import java.util.UUID
+import java.util.*
 
 /** Owns the MVStore file at [path]. Closing the store rolls back all open sessions. */
 class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
@@ -26,7 +26,6 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
         TransactionStore(database).also {
             it.init()
             it.endLeftoverTransactions()
-            migrateLegacyMaps(it)
         }
     } catch (failure: Throwable) {
         database.closeImmediately()
@@ -38,11 +37,11 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
     private val defaultSessionLock = Any()
     private var defaultSession: MVSession? = null
 
-    override fun session(): MVSession {
+    override fun session(partition: StorePartition): MVSession {
         check(!closed) { "Object store is closed" }
         val transaction = transactions.begin()
         return try {
-            MVSession(database, transaction, transaction.openObjectMap(), ::removeSession)
+            MVSession(database, transaction, transaction.openObjectMap(), transaction.openTypeMap(), ::removeSession)
                 .also { sessions.add(it) }
         } catch (failure: Throwable) {
             try {
@@ -55,16 +54,30 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
     }
 
     // ObjectStore still extends StoreSession. Route its methods through a default session.
-    override fun store(id: UUID, type: StoredType, value: ByteArray) = synchronized(defaultSessionLock) {
-        defaultSession().store(id, type, value)
+    override fun store(id: UUID, type: StoredType, value: ByteArray, partition: StorePartition) = synchronized(defaultSessionLock) {
+        defaultSession().store(id, type, value, partition)
     }
 
-    override fun load(id: UUID): StoredObject = synchronized(defaultSessionLock) {
-        defaultSession().load(id)
+    override fun load(id: UUID, partition: StorePartition): StoredObject = synchronized(defaultSessionLock) {
+        defaultSession().load(id, partition)
     }
 
-    override fun delete(id: UUID):ByteArray? {
-        return defaultSession().delete(id)
+    override fun queryBytes(
+        partition: StorePartition,
+        predicate: (StoredType, UUID, ByteArray) -> Boolean
+    ): List<Pair<UUID, StoredObject>> {
+        return defaultSession().queryBytes(partition, predicate)
+    }
+
+    override fun loadAll(
+        storedType: StoredType,
+        partition: StorePartition
+    ): List<Pair<UUID, StoredObject>> {
+        return defaultSession().loadAll(storedType, partition)
+    }
+
+    override fun delete(id: UUID, partition: StorePartition):ByteArray? {
+        return defaultSession().delete(id, partition)
     }
 
     override fun commit() = finishDefaultSession(MVSession::commit)
@@ -105,51 +118,14 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
         }
     }
 
-    private fun migrateLegacyMaps(transactions: TransactionStore) {
-        val hasUuidMap = database.hasMap(LEGACY_UUID_MAP_NAME)
-        val hasStringMap = database.hasMap(LEGACY_STRING_MAP_NAME)
-        if (!hasUuidMap && !hasStringMap) return
+    private fun Transaction.openObjectMap(): TransactionMap<UUID, ByteArray> =
+        openMap(TRANSACTIONAL_MAP_NAME, ObjectDataType(), ByteArrayDataType.INSTANCE) as TransactionMap<UUID, ByteArray>
 
-        val transaction = transactions.begin()
-        val destination = transaction.openObjectMap()
-        if (hasUuidMap) {
-            val legacy = database.openMap(
-                LEGACY_UUID_MAP_NAME,
-                MVMap.Builder<UUID, ByteArray>()
-                    .keyType(ObjectDataType())
-                    .valueType(ByteArrayDataType.INSTANCE),
-            )
-            for ((id, record) in legacy) {
-                destination.putIfAbsent(id, record)
-            }
-        }
-        if (hasStringMap) {
-            val legacy = database.openMap(
-                LEGACY_STRING_MAP_NAME,
-                MVMap.Builder<String, ByteArray>()
-                    .keyType(StringDataType.INSTANCE)
-                    .valueType(ByteArrayDataType.INSTANCE),
-            )
-            for ((id, record) in legacy) {
-                destination.putIfAbsent(UUID.fromString(id), record)
-            }
-        }
-        // Persist the migrated records before removing their original maps.
-        transaction.commit()
-        database.commit()
-        database.sync()
-        if (hasUuidMap) database.removeMap(LEGACY_UUID_MAP_NAME)
-        if (hasStringMap) database.removeMap(LEGACY_STRING_MAP_NAME)
-        database.commit()
-        database.sync()
-    }
-
-    private fun Transaction.openObjectMap(): TransactionMap<Any, ByteArray> =
-        openMap(TRANSACTIONAL_MAP_NAME, ObjectDataType(), ByteArrayDataType.INSTANCE)
+    private fun Transaction.openTypeMap(): TransactionMap<UUID, ByteArray> =
+        openMap(TRANSACTIONAL_TYPE_MAP_NAME, ObjectDataType(), ByteArrayDataType.INSTANCE) as TransactionMap<UUID, ByteArray>
 
     private companion object {
-        const val LEGACY_STRING_MAP_NAME = "hardgraph.objects"
-        const val LEGACY_UUID_MAP_NAME = "hardgraph.objects.uuid"
         const val TRANSACTIONAL_MAP_NAME = "hardgraph.objects.tx"
+        const val TRANSACTIONAL_TYPE_MAP_NAME = "hardgraph.types.tx"
     }
 }

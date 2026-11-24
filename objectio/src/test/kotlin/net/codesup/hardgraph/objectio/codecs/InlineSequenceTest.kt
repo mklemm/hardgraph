@@ -146,7 +146,7 @@ class InlineSequenceTest {
         val store = session.storeSession
         val list = arrayListOf("é", null)
         val holderId = writer.store(StoredSequences(list, list))
-        val listId = registry.identityStrategy.getId(list)
+        val listId = registry.identityStrategy.obtainId(list)
         val record = store.load(listId)
 
         assertEquals(StoredType(
@@ -217,8 +217,8 @@ class InlineSequenceTest {
 
         val entityType = registry.layoutFor(Entity::class).id
         val containerType = registry.layoutFor(ArrayList::class).id
-        val inlineRecord = store.load(registry.identityStrategy.getId(input.inlineValues))
-        val referenceRecord = store.load(registry.identityStrategy.getId(input.references))
+        val inlineRecord = store.load(registry.identityStrategy.obtainId(input.inlineValues))
+        val referenceRecord = store.load(registry.identityStrategy.obtainId(input.references))
         assertEquals(StoredType(containerType, StoredTypeRef(entityType, true, TypeKind.ValueType)), inlineRecord.type)
         assertEquals(StoredType(containerType, StoredTypeRef(entityType, true, TypeKind.ReferenceType)), referenceRecord.type)
         assertEquals(Int.SIZE_BYTES * 2 + Byte.SIZE_BYTES * 2, inlineRecord.bytes.size)
@@ -249,7 +249,7 @@ class InlineSequenceTest {
         val id = writer.store(input)
 
         assertEquals(2, fixture.recordCount)
-        val storedListId = registry.identityStrategy.getId(input.storedList)
+        val storedListId = registry.identityStrategy.obtainId(input.storedList)
         val record = store.load(storedListId)
         assertEquals(StoredTypeRef(registry.layoutFor(Entity::class).id, false, TypeKind.ValueType), record.type.elementType)
 

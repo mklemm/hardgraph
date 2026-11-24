@@ -352,7 +352,7 @@ class MVStoreByteStoreTest {
                 val restored = session.get(id, Envelope::class)
                 assertEquals(original, restored)
                 assertSame(restored.first, restored.second)
-                val messageId = registry.identityStrategy.getId(restored.first)
+                val messageId = registry.identityStrategy.obtainId(restored.first)
                 assertEquals(messageTypeId, session.storeSession.load(messageId).type.typeId)
             }
         }
@@ -649,7 +649,7 @@ class MVStoreByteStoreTest {
                 referenceClasses(Envelope::class, Message::class)
             }.use { fixture ->
                 val firstId = fixture.session.put(original)
-                val messageId = fixture.classRegistry.identityStrategy.getId(message)
+                val messageId = fixture.classRegistry.identityStrategy.obtainId(message)
                 assertEquals(original, fixture.session.get(firstId, Envelope::class))
                 fixture.session.rollback()
                 Triple(firstId, messageId, fixture.classRegistry)

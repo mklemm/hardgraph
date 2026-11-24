@@ -1,18 +1,13 @@
 package net.codesup.hardgraph.objectio.meta
 
-import net.codesup.hardgraph.objectio.IdentityStrategy
 import net.codesup.hardgraph.objectio.codecs.CodecRegistry
 import net.codesup.hardgraph.objectio.codecs.CodecRegistryBuilder
-import net.codesup.hardgraph.objectio.codecs.ObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.full.isSubclassOf
-import kotlin.reflect.full.primaryConstructor
 
 class ClassRegistry internal constructor(
-    val identityStrategy: IdentityStrategy,
-    val objectBuilderStrategy: ObjectBuilderStrategy,
     val classes: List<ClassLayout<*>>,
 ) {
     companion object {
@@ -23,7 +18,7 @@ class ClassRegistry internal constructor(
             return ClassRegistryBuilder.fromStored(stored).apply(block).build()
         }
     }
-    private val byId = classes.associateBy { it.id }
+    internal val byId = classes.associateBy { it.id }
     private val byClass = classes.associateBy { it.kClass }
 
     internal fun hasLayoutFor(kClass: KClass<out Any>): Boolean = byClass.containsKey(kClass)

@@ -10,10 +10,13 @@ import java.util.UUID
  *
  */
 interface ByteStoreSession: AutoCloseable {
-    fun store(id: UUID, type:StoredType, value: ByteArray)
+    fun store(id: UUID, type:StoredType, value: ByteArray, partition: StorePartition = StorePartition.Objects)
 
     /** Returns the current record, or throws [NoSuchElementException] if the ID is absent. */
-    fun load(id: UUID): StoredObject
+    fun load(id: UUID, partition: StorePartition = StorePartition.Objects): StoredObject
+
+    fun queryBytes(partition: StorePartition = StorePartition.Objects, predicate: (StoredType, UUID, ByteArray) -> Boolean): List<Pair<UUID,StoredObject>>
+    fun loadAll(storedType: StoredType, partition: StorePartition = StorePartition.Objects): List<Pair<UUID,StoredObject>>
 
     /** Persists all pending writes as a single transaction. */
     fun commit()
@@ -21,5 +24,5 @@ interface ByteStoreSession: AutoCloseable {
     /** Discards all pending writes and restores the last committed state. */
     fun rollback()
 
-    fun delete(id: UUID): ByteArray?
+    fun delete(id: UUID, partition: StorePartition = StorePartition.Objects): ByteArray?
 }

@@ -2,10 +2,10 @@ package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
+import net.codesup.hardgraph.objectio.IdentityManager
 import net.codesup.hardgraph.objectio.codecs.*
 import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
 import java.util.*
-import kotlin.lazy
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
 import kotlin.reflect.full.isSubclassOf
@@ -23,7 +23,11 @@ class ClassLayoutBuilder<T : Any> internal constructor(
 
 
     internal companion object {
-        fun <T : Any> fromStored(registryBuilder: ClassRegistryBuilder, kClass: KClass<T>, classLayoutVersion: ClassLayoutVersion) =
+        fun <T : Any> fromStored(
+            registryBuilder: ClassRegistryBuilder,
+            kClass: KClass<T>,
+            classLayoutVersion: ClassLayoutVersion
+        ) =
             ClassLayoutBuilder(
                 registryBuilder,
                 classLayoutVersion.id,
@@ -43,6 +47,8 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     private var customDecoder: Decoder<T>? = null
     internal var isSequence: Boolean = builtInSequence || kClass.isSubclassOf(Iterable::class)
         private set
+    private var fixedId:UUID? = null
+    internal var identityManager: IdentityManager<T>? = null
 
     private val properties: Map<KProperty1<T, *>, PropertyLayoutBuilder<T, out Any>> by lazy {
         val storedProperties = storedVersion?.layout?.propertyLayouts.orEmpty().associateBy { it.name }
@@ -92,6 +98,10 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         customDecoder = block
     }
 
+    fun identityManager(identityManager: IdentityManager<T>): ClassLayoutBuilder<T> {
+        this.identityManager = identityManager
+        return this
+    }
 
     internal fun build(): ClassLayout<T> {
         val builderFactory = objectBuilderFactory ?: if (builtInSequence) {
@@ -114,15 +124,28 @@ class ClassLayoutBuilder<T : Any> internal constructor(
             customEncoder,
             customDecoder
         )
+
+        val newStoredVersion = StoredClassLayout(
+            kClass.java.name,
+            propertyLayouts.map {
+                it.toStoreVersion()
+            }
+        ).takeIf {
+            storedVersion?.layout != it
+        }?.let {
+            ClassLayoutVersion(UUID.randomUUID(), it, storedVersion)
+        }
+
         return ClassLayout(
-            id,
+            newStoredVersion?.id ?: id,
             kClass,
             typeKind,
             isSequence,
             propertyLayouts,
             codecFactory,
             builderFactory,
-            storedVersion
+            identityManager ?: registryBuilder.identityManagerFactory.identityManager(),
+            newStoredVersion
         )
     }
 }

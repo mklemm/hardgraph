@@ -1,5 +1,6 @@
 package net.codesup.hardgraph.objectio.meta
 
+import net.codesup.hardgraph.objectio.IdentityManager
 import net.codesup.hardgraph.objectio.codecs.Codec
 import net.codesup.hardgraph.objectio.codecs.CodecRegistryBuilder
 import net.codesup.hardgraph.objectio.codecs.CodecFactory
@@ -19,7 +20,8 @@ class ClassLayout<T : Any>(
     val propertyLayouts: List<PropertyLayout<T, *>>,
     val codecFactory: CodecFactory<T>,
     val objectBuilderFactory: ObjectBuilderFactory<T>,
-    val storedVersion: ClassLayoutVersion?
+    val identityManager: IdentityManager<T>,
+    val updatedVersion: ClassLayoutVersion?
 ) {
     val isNotFinal: Boolean = !kClass.isFinal
 
@@ -34,13 +36,5 @@ class ClassLayout<T : Any>(
         return codecFactory.createSequenceCodec(codecRegistryBuilder, this, elementLayout)
     }
 
-    internal fun toStoredVersion() = ClassLayoutVersion(id, storedLayout())
-
-    private fun storedLayout() = StoredClassLayout(
-        kClass.java.name,
-        propertyLayouts.map {
-            it.toStoreVersion()
-        }
-    )
 
 }

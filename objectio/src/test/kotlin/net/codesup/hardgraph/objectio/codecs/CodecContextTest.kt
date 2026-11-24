@@ -46,7 +46,7 @@ class CodecContextTest {
         assertEquals(input.inline.entries.toList(), result.inline.entries.toList())
         assertEquals(input.stored.entries.toList(), result.stored.entries.toList())
 
-        val storedId = classRegistry.identityStrategy.getId(input.stored)
+        val storedId = classRegistry.identityStrategy.obtainId(input.stored)
         val record = store.storeSession.load(storedId)
         assertEquals(
             StoredTypeRef(checkNotNull(PrimitiveCodecs.idFor(String::class)), false, TypeKind.Primitive),
@@ -129,7 +129,7 @@ class CodecContextTest {
 
         val leaf = Leaf(UInt.MAX_VALUE, 42)
         val holderId = context.store(Holder(leaf, leaf))
-        val leafId = registry.identityStrategy.getId(leaf)
+        val leafId = registry.identityStrategy.obtainId(leaf)
         val holderRecord = store.load(holderId)
         assertEquals(holderLayout.id, holderRecord.type.typeId)
         assertEquals(Byte.SIZE_BYTES + 4 * Long.SIZE_BYTES, holderRecord.bytes.size)
