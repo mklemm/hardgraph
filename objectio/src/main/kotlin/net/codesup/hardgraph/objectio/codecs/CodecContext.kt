@@ -154,25 +154,27 @@ class CodecContext internal constructor(
     }
 
     fun <T : Any> getCodecForQueriedObject(id: UUID, type: StoredType): Codec<T> {
-        val layout = classRegistry.byId[type.typeId] as ClassLayout<T>
+        val layout = requireNotNull(classRegistry.layoutById(type.typeId)) { "Unknown encoded type ID ${type.typeId}" }
+        @Suppress("UNCHECKED_CAST")
+        val typedLayout = layout as ClassLayout<T>
         return if (type.mapKeyType != null) {
             val key = type.mapKeyType
             val value = requireNotNull(type.elementType) { "Stored map $id has no value type metadata" }
             runtimeCodecBuilder.createMapCodec(
-                layout,
+                typedLayout,
                 classRegistry.elementTypeFor(key.typeId, key.isNullable, key.kind),
                 classRegistry.elementTypeFor(value.typeId, value.isNullable, value.kind),
             )
         } else if (type.elementType == null) {
             require(!layout.isSequence) { "Stored sequence $id has no element type metadata" }
-            runtimeCodecBuilder.getOrCreateCodec(layout)
+            runtimeCodecBuilder.getOrCreateCodec(typedLayout)
         } else {
             val elementType = classRegistry.elementTypeFor(
                 type.elementType.typeId,
                 type.elementType.isNullable,
                 type.elementType.kind
             )
-            runtimeCodecBuilder.createSequenceCodec(layout, elementType)
+            runtimeCodecBuilder.createSequenceCodec(typedLayout, elementType)
 
         }
     }

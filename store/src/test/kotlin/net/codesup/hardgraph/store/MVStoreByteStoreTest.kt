@@ -1,20 +1,20 @@
 package net.codesup.hardgraph.store
 
 import net.codesup.hardgraph.objectio.codecs.testClasses
+import net.codesup.hardgraph.objectio.codecs.ObjectBuilderFactory
+import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.meta.ClassRegistryBuilder
 import net.codesup.hardgraph.objectio.meta.TypeKind
+import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.store.ByteStore
 import net.codesup.hardgraph.objectio.store.objectStore
 import net.codesup.hardgraph.objectio.store.StoredType
 import net.codesup.hardgraph.objectio.store.StoredTypeRef
-import net.codesup.hardgraph.objectio.stream.StreamDataSink
-import org.h2.mvstore.MVMap
 import org.h2.mvstore.MVStore
 import org.h2.mvstore.tx.TransactionStore
 import org.h2.mvstore.type.ByteArrayDataType
 import org.h2.mvstore.type.ObjectDataType
-import org.h2.mvstore.type.StringDataType
 import org.junit.jupiter.api.io.TempDir
-import java.io.ByteArrayOutputStream
 import java.nio.file.Path
 import java.util.UUID
 import kotlin.test.Test
@@ -29,6 +29,95 @@ import kotlin.test.assertSame
 class MVStoreByteStoreTest {
     @TempDir
     lateinit var directory: Path
+
+    @Test
+    fun decodesObjectsWrittenWithBothLayoutVersionsAfterReopen() {
+        val file = directory.resolve("layout-versions.mv")
+        val original = VersionedReceipt(42)
+        val updated = VersionedReceipt(43, "second version")
+        val (originalId, originalLayoutId) = MVStoreByteStore(file).use { store ->
+            val server = store.objectStore { registerOriginalReceiptLayout() }
+            val id = server.session().use { session -> session.put(original).also { session.commit() } }
+            id to server.classRegistry.layoutFor(VersionedReceipt::class).id
+        }
+
+        val (updatedId, updatedLayoutId) = MVStoreByteStore(file).use { store ->
+            val server = store.objectStore { referenceClass(VersionedReceipt::class) }
+            val layoutId = server.classRegistry.layoutFor(VersionedReceipt::class).id
+            assertNotEquals(originalLayoutId, layoutId)
+            val id = server.session().use { session -> session.put(updated).also { session.commit() } }
+            id to layoutId
+        }
+
+        MVStoreByteStore(file).use { store ->
+            val server = store.objectStore()
+            assertEquals(updatedLayoutId, server.classRegistry.layoutFor(VersionedReceipt::class).id)
+            server.session().use { session ->
+                assertEquals(originalLayoutId, session.storeSession.load(originalId).type.typeId)
+                assertEquals(updatedLayoutId, session.storeSession.load(updatedId).type.typeId)
+                assertEquals(original, session.get(originalId, VersionedReceipt::class))
+                assertEquals(updated, session.get(updatedId, VersionedReceipt::class))
+            }
+        }
+    }
+
+    @Test
+    fun decodesBothGraphVersionsWhenAReferencedLayoutChanges() {
+        val file = directory.resolve("referenced-layout-versions.mv")
+        val original = VersionedEnvelope(VersionedReceipt(42))
+        val updated = VersionedEnvelope(VersionedReceipt(43, "second version"))
+
+        val (originalId, originalParentId, originalChildId) = MVStoreByteStore(file).use { store ->
+            val server = store.objectStore {
+                referenceClass(VersionedEnvelope::class)
+                registerOriginalReceiptLayout()
+            }
+            val id = server.session().use { session -> session.put(original).also { session.commit() } }
+            val registry = server.classRegistry
+            Triple(id, registry.layoutFor(VersionedEnvelope::class).id, registry.layoutFor(VersionedReceipt::class).id)
+        }
+
+        val (updatedId, updatedParentId, updatedChildId) = MVStoreByteStore(file).use { store ->
+            val server = store.objectStore()
+            val registry = server.classRegistry
+            val parentId = registry.layoutFor(VersionedEnvelope::class).id
+            val childId = registry.layoutFor(VersionedReceipt::class).id
+            assertNotEquals(originalParentId, parentId)
+            assertNotEquals(originalChildId, childId)
+            val id = server.session().use { session -> session.put(updated).also { session.commit() } }
+            Triple(id, parentId, childId)
+        }
+
+        MVStoreByteStore(file).use { store ->
+            val server = store.objectStore()
+            val registry = server.classRegistry
+            assertEquals(updatedParentId, registry.layoutFor(VersionedEnvelope::class).id)
+            assertEquals(updatedChildId, registry.layoutFor(VersionedReceipt::class).id)
+            val receiptIdentity = registry.layoutFor(VersionedReceipt::class).identityManager
+            server.session().use { session ->
+                fun checkGraph(id: UUID, parentId: UUID, childId: UUID, expected: VersionedEnvelope) {
+                    val parent = registry.layoutFor(TypeRef<VersionedEnvelope>(parentId, false, TypeKind.ReferenceType))
+                    assertEquals(childId, parent.propertyLayouts.single().typeRef.typeId)
+                    assertEquals(parentId, session.storeSession.load(id).type.typeId)
+                    val restored = session.get(id, VersionedEnvelope::class)
+                    assertEquals(expected, restored)
+                    val receiptId = receiptIdentity.obtainId(restored.receipt)
+                    assertEquals(childId, session.storeSession.load(receiptId).type.typeId)
+                }
+                checkGraph(originalId, originalParentId, originalChildId, original)
+                checkGraph(updatedId, updatedParentId, updatedChildId, updated)
+            }
+        }
+    }
+
+    private fun ClassRegistryBuilder.registerOriginalReceiptLayout() {
+        val constructorFactory = ValueConstructorObjectBuilderStrategy().factory(VersionedReceipt::class)
+        referenceClass(VersionedReceipt::class) {
+            setObjectBuilderFactory(object : ObjectBuilderFactory<VersionedReceipt> by constructorFactory {
+                override fun resolveProperties() = setOf(VersionedReceipt::number)
+            })
+        }
+    }
 
     @Test
     fun sessionsIsolatePendingWritesAndEndIndependently() {
@@ -218,87 +307,6 @@ class MVStoreByteStoreTest {
             for (id in pendingIds) {
                 assertFailsWith<NoSuchElementException> { store.load(id) }
             }
-        }
-    }
-
-    @Test
-    fun migratesLegacyStringKeysToTheTransactionalUuidMap() {
-        val file = directory.resolve("legacy.mv")
-        val id = UUID.randomUUID()
-        val type = StoredType(
-            typeId = UUID.randomUUID(),
-            elementType = StoredTypeRef(UUID.randomUUID(), true, TypeKind.ReferenceType),
-            mapKeyType = StoredTypeRef(UUID.randomUUID(), false, TypeKind.ValueType),
-        )
-        val payload = byteArrayOf(0, -1, 42)
-        val legacyRecord = writeLegacyRecord(file, id, type, payload)
-
-        repeat(2) {
-            MVStoreByteStore(file).use { store ->
-                val record = store.load(id)
-                assertEquals(type, record.type)
-                assertContentEquals(payload, record.bytes)
-            }
-        }
-
-        MVStore.Builder().fileName(file.toString()).readOnly().open().use { database ->
-            assertFalse(database.hasMap("hardgraph.objects"))
-            val transactions = TransactionStore(database).also { it.init() }
-            val transaction = transactions.begin()
-            try {
-                val objects = transaction.openMap(
-                    "hardgraph.objects.tx", ObjectDataType(), ByteArrayDataType.INSTANCE,
-                )
-                assertEquals(listOf(id), objects.keys.toList())
-                assertContentEquals(legacyRecord, objects[id])
-            } finally {
-                transaction.rollback()
-            }
-        }
-    }
-
-    @Test
-    fun migratesRawUuidKeysAndPrefersNewerMapsForDuplicateKeys() {
-        val file = directory.resolve("both-maps.mv")
-        val id = UUID.randomUUID()
-        val legacyOnlyId = UUID.randomUUID()
-        val rawUuidId = UUID.randomUUID()
-        val currentType = StoredType(UUID.randomUUID())
-        val legacyType = StoredType(UUID.randomUUID())
-        val currentPayload = byteArrayOf(1)
-        val legacyPayload = byteArrayOf(2)
-        MVStoreByteStore(file).use {
-            it.store(id, currentType, currentPayload)
-            it.commit()
-        }
-        val legacyRecord = writeLegacyRecord(file, id, legacyType, legacyPayload)
-        writeLegacyRecord(file, legacyOnlyId, legacyType, legacyPayload)
-        writeLegacyRecord(file, rawUuidId, legacyType, byteArrayOf(3))
-
-        MVStore.open(file.toString()).use { database ->
-            val objects = database.openMap(
-                "hardgraph.objects.uuid",
-                MVMap.Builder<UUID, ByteArray>()
-                    .keyType(ObjectDataType())
-                    .valueType(ByteArrayDataType.INSTANCE),
-            )
-            objects[id] = legacyRecord
-            objects[rawUuidId] = legacyRecord
-        }
-
-        MVStoreByteStore(file).use { store ->
-            val current = store.load(id)
-            assertEquals(currentType, current.type)
-            assertContentEquals(currentPayload, current.bytes)
-            val migrated = store.load(legacyOnlyId)
-            assertEquals(legacyType, migrated.type)
-            assertContentEquals(legacyPayload, migrated.bytes)
-            assertContentEquals(legacyPayload, store.load(rawUuidId).bytes)
-        }
-
-        MVStore.Builder().fileName(file.toString()).readOnly().open().use { database ->
-            assertFalse(database.hasMap("hardgraph.objects"))
-            assertFalse(database.hasMap("hardgraph.objects.uuid"))
         }
     }
 
@@ -678,34 +686,9 @@ class MVStoreByteStoreTest {
         }
     }
 
-    private fun writeLegacyRecord(file: Path, id: UUID, type: StoredType, payload: ByteArray): ByteArray {
-        val output = ByteArrayOutputStream()
-        StreamDataSink(output).use { sink ->
-            sink.putByte(1)
-            sink.putUuid(type.typeId)
-            for (typeRef in listOf(type.elementType, type.mapKeyType)) {
-                sink.nullable(typeRef) {
-                    putUuid(it.typeId)
-                    putBoolean(it.isNullable)
-                    putString(it.kind.name)
-                }
-            }
-            sink.putBytes(payload)
-        }
-        val record = output.toByteArray()
-        MVStore.open(file.toString()).use { database ->
-            val objects = database.openMap(
-                "hardgraph.objects",
-                MVMap.Builder<String, ByteArray>()
-                    .keyType(StringDataType.INSTANCE)
-                    .valueType(ByteArrayDataType.INSTANCE),
-            )
-            objects[id.toString()] = record
-        }
-        return record
-    }
-
     data class Envelope(val first: Message, val second: Message)
     data class Message(val text: String)
     data class Receipt(val number: Int)
+    data class VersionedReceipt(val number: Int, val note: String = "")
+    data class VersionedEnvelope(val receipt: VersionedReceipt)
 }

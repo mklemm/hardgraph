@@ -124,7 +124,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
             for (layout in layouts) {
                 if (classes.getValue(layout.kClass).advanceVersion(layout)) changed = true
             }
-            if (!changed) return ClassRegistry(layouts)
+            if (!changed) return ClassRegistry(layouts, history)
         }
     }
 
