@@ -48,13 +48,13 @@ class SimpleCodecRegistry() {
         fun build(): SimpleCodec<T> = SimpleCodec(type, putFunc, getFunc, allowSubclasses)
     }
 
-    inline fun <reified T : Any> ser(allowSubclasses: Boolean, noinline writer: SimpleEncoder<T>, noinline reader: SimpleDecoder<T>) =
+    inline fun <reified T : Any> codec(allowSubclasses: Boolean, noinline writer: SimpleEncoder<T>, noinline reader: SimpleDecoder<T>) =
         SimpleCodec(T::class, writer, reader, allowSubclasses).also { codecs[T::class] = it }
 
-    inline fun <reified T : Any> ser(noinline writer: SimpleEncoder<T>, noinline reader: SimpleDecoder<T>) =
+    inline fun <reified T : Any> codec(noinline writer: SimpleEncoder<T>, noinline reader: SimpleDecoder<T>) =
         SimpleCodec(T::class, writer, reader, false).also { codecs[T::class] = it }
 
-    inline fun <reified T : Any> ser(noinline block: SimpleCodecBuilder<T>.() -> Unit) =
+    inline fun <reified T : Any> codec(noinline block: SimpleCodecBuilder<T>.() -> Unit) =
         SimpleCodecBuilder(T::class).apply(block).build().also { codecs[T::class] = it }
 
 

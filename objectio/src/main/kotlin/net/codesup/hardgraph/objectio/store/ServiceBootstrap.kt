@@ -40,26 +40,26 @@ fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Uni
     }
 
     simpleValueClasses {
-        ser<BigDecimal>(
+        codec<BigDecimal>(
             { value -> putByteArray(value.unscaledValue().toByteArray()).putInt(value.scale()) },
             { BigDecimal(BigInteger(getByteArray()), getInt()) },
         )
-        ser<BigInteger>(
+        codec<BigInteger>(
             { value -> putByteArray(value.toByteArray()) },
             { BigInteger(getByteArray()) },
         )
-        ser<Duration>({ value ->
+        codec<Duration>({ value ->
             putLong(value.seconds)
             putInt(value.nano)
         }, {
             Duration.ofSeconds(getLong(), getInt().toLong())
         })
-        ser<LocalDate>({ value ->
+        codec<LocalDate>({ value ->
             putInt(value.year)
             putByte(value.monthValue.toByte())
             putByte(value.dayOfMonth.toByte())
         }, { LocalDate.of(getInt(), getByte().toInt(), getByte().toInt()) })
-        ser<Instant>({ instant ->
+        codec<Instant>({ instant ->
             putLong(instant.epochSecond)
             putInt(instant.nano)
         }, {
@@ -67,7 +67,7 @@ fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Uni
             val nanos = getInt()
             Instant.ofEpochSecond(seconds, nanos.toLong())
         })
-        ser<LocalTime>({ value ->
+        codec<LocalTime>({ value ->
             when {
                 value.nano != 0 -> putByte(value.hour.toByte()).putByte(value.minute.toByte())
                     .putByte(value.second.toByte()).putInt(value.nano)
@@ -87,8 +87,8 @@ fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Uni
             if (second < 0) return@reader LocalTime.of(hour, minute, second.inv())
             LocalTime.of(hour, minute, second, getInt())
         })
-        ser<ZoneId>({ value -> putString(value.id) }, { ZoneId.of(getString()) })
-        ser<ZoneOffset>({ value ->
+        codec<ZoneId>({ value -> putString(value.id) }, { ZoneId.of(getString()) })
+        codec<ZoneOffset>({ value ->
             val seconds = value.totalSeconds
             if (seconds % 900 == 0) {
                 putByte((seconds / 900).toByte())
@@ -100,13 +100,13 @@ fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Uni
             val offset = getByte().toInt()
             ZoneOffset.ofTotalSeconds(if (offset == 127) getInt() else offset * 900)
         })
-        ser<LocalDateTime> {
+        codec<LocalDateTime> {
             encoder {
                 encode(it.toLocalDate()).encode(it.toLocalTime())
             }
             decoder { LocalDateTime.of(decode<LocalDate>(), decode<LocalTime>()) }
         }
-        ser<OffsetTime> {
+        codec<OffsetTime> {
             encoder {
                 encode(it.toLocalTime()).encode(it.offset)
             }
@@ -114,7 +114,7 @@ fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Uni
                 OffsetTime.of(decode<LocalTime>(), decode<ZoneOffset>())
             }
         }
-        ser<OffsetDateTime> {
+        codec<OffsetDateTime> {
             encoder {
                 encode(it.toLocalDate()).encode(it.toLocalTime()).encode(it.offset)
             }
@@ -122,7 +122,7 @@ fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Uni
                 OffsetDateTime.of(decode<LocalDate>(), decode<LocalTime>(), decode<ZoneOffset>())
             }
         }
-        ser<ZonedDateTime> {
+        codec<ZonedDateTime> {
             encoder {
                 encode(it.toInstant()).encode(it.zone)
             }
@@ -130,19 +130,19 @@ fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Uni
                 ZonedDateTime.ofInstant(decode<Instant>(), decode<ZoneId>())
             }
         }
-        ser<Year>({ putInt(it.value) }, { Year.of(getInt()) })
-        ser<YearMonth>(
+        codec<Year>({ putInt(it.value) }, { Year.of(getInt()) })
+        codec<YearMonth>(
             { putInt(it.year).putByte(it.monthValue.toByte()) },
             { YearMonth.of(getInt(), getByte().toInt()) })
-        ser<MonthDay>(
+        codec<MonthDay>(
             { putByte(it.monthValue.toByte()).putByte(it.dayOfMonth.toByte()) },
             { MonthDay.of(getByte().toInt(), getByte().toInt()) })
-        ser<Period>({ putInt(it.years).putInt(it.months).putInt(it.days) }, { Period.of(getInt(), getInt(), getInt()) })
-        ser<Date>({ putLong(it.time) }, { Date(getLong()) })
-        ser<Timestamp>({ putLong(it.time).putInt(it.nanos) }, { Timestamp(getLong()).apply { nanos = getInt() } })
-        ser<java.sql.Date>({ putLong(it.time) }, { java.sql.Date(getLong()) })
+        codec<Period>({ putInt(it.years).putInt(it.months).putInt(it.days) }, { Period.of(getInt(), getInt(), getInt()) })
+        codec<Date>({ putLong(it.time) }, { Date(getLong()) })
+        codec<Timestamp>({ putLong(it.time).putInt(it.nanos) }, { Timestamp(getLong()).apply { nanos = getInt() } })
+        codec<java.sql.Date>({ putLong(it.time) }, { java.sql.Date(getLong()) })
 
-        ser<KClass<*>>(
+        codec<KClass<*>>(
             allowSubclasses = true,
             { value -> putString(value.qualifiedName!!) },
             { Class.forName(getString()).kotlin })
