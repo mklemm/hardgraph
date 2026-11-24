@@ -1,0 +1,122 @@
+package net.codesup.hardgraph.jta
+
+import com.arjuna.ats.internal.jta.transaction.arjunacore.TransactionSynchronizationRegistryImple
+import jakarta.transaction.Status
+import jakarta.transaction.RollbackException
+import net.codesup.hardgraph.objectio.store.service
+import net.codesup.hardgraph.store.MVStoreObjectStore
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
+
+class JtaObjectStoreTest {
+    @TempDir
+    lateinit var directory: Path
+
+    private val manager = com.arjuna.ats.jta.TransactionManager.transactionManager()
+    private val registry = TransactionSynchronizationRegistryImple()
+
+    @AfterTest
+    fun endUnfinishedTransaction() {
+        if (manager.status != Status.STATUS_NO_TRANSACTION) manager.rollback()
+    }
+
+    @Test
+    fun coordinatorCommitsObjectAndLayoutTogether() {
+        val file = directory.resolve("committed.mv")
+        val receipt = Receipt(42)
+        val (id, layoutId) = MVStoreObjectStore(file).use { store ->
+            val service = store.service { referenceClass(Receipt::class) }
+            val jta = JtaObjectStore(service, manager, registry)
+            assertFailsWith<IllegalStateException> { jta.currentSession() }
+            manager.begin()
+            val session = jta.currentSession()
+            assertSame(session, JtaObjectStore(service, manager, registry).currentSession())
+            val id = session.put(receipt)
+            assertEquals(receipt, session.get(id, Receipt::class))
+            manager.commit()
+            assertFailsWith<IllegalStateException> { session.get(id, Receipt::class) }
+            id to service.classRegistry.layoutFor(Receipt::class).id
+        }
+
+        MVStoreObjectStore(file).use { store ->
+            val service = store.service()
+            assertEquals(layoutId, service.classRegistry.layoutFor(Receipt::class).id)
+            service.session().use { assertEquals(receipt, it.get(id, Receipt::class)) }
+        }
+    }
+
+    @Test
+    fun reusableSessionResourceResolvesTheTransactionForEachCall() {
+        MVStoreObjectStore(directory.resolve("injected.mv")).use { store ->
+            val service = store.service { referenceClass(Receipt::class) }
+            val session = JtaObjectStore(service, manager, registry).sessionResource()
+            assertFailsWith<IllegalStateException> { session.put(Receipt(0)) }
+            manager.begin()
+            val firstId = session.put(Receipt(1))
+            manager.commit()
+
+            manager.begin()
+            assertEquals(Receipt(1), session.get(firstId, Receipt::class))
+            val secondId = session.put(Receipt(2))
+            manager.rollback()
+
+            manager.begin()
+            assertEquals(Receipt(1), session.get(firstId, Receipt::class))
+            assertFailsWith<NoSuchElementException> { session.get(secondId, Receipt::class) }
+            manager.rollback()
+        }
+    }
+
+    @Test
+    fun coordinatorRollsBackWhenTwoResourcesRequirePrepare() {
+        val firstFile = directory.resolve("first.mv")
+        val secondFile = directory.resolve("second.mv")
+        val (firstId, secondId) = MVStoreObjectStore(firstFile).use { first ->
+            MVStoreObjectStore(secondFile).use { second ->
+                val firstJta = JtaObjectStore(first.service { referenceClass(Receipt::class) }, manager, registry)
+                val secondJta = JtaObjectStore(second.service { referenceClass(Receipt::class) }, manager, registry)
+                manager.begin()
+                val firstId = firstJta.currentSession().put(Receipt(1))
+                val secondId = secondJta.currentSession().put(Receipt(2))
+                assertFailsWith<RollbackException> { manager.commit() }
+                firstId to secondId
+            }
+        }
+        for ((file, id) in listOf(firstFile to firstId, secondFile to secondId)) {
+            MVStoreObjectStore(file).use { store ->
+                store.session().use { assertFailsWith<NoSuchElementException> { it.load(id) } }
+            }
+        }
+    }
+
+    @Test
+    fun coordinatorRollsBackObjectAndLayoutTogether() {
+        val file = directory.resolve("rolled-back.mv")
+        val receipt = Receipt(43)
+        val id = MVStoreObjectStore(file).use { store ->
+            val jta = JtaObjectStore(store.service { referenceClass(Receipt::class) }, manager, registry)
+            manager.begin()
+            val session = jta.currentSession()
+            val id = session.put(receipt)
+            assertEquals(receipt, session.get(id, Receipt::class))
+            manager.rollback()
+            assertFailsWith<IllegalStateException> { session.get(id, Receipt::class) }
+            id
+        }
+
+        MVStoreObjectStore(file).use { store ->
+            val service = store.service()
+            assertFailsWith<IllegalArgumentException> { service.classRegistry.layoutFor(Receipt::class) }
+            service.session().use { session ->
+                assertFailsWith<NoSuchElementException> { session.storeSession.load(id) }
+            }
+        }
+    }
+
+    data class Receipt(val number: Int)
+}
