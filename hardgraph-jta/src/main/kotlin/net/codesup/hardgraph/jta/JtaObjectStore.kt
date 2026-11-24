@@ -5,7 +5,7 @@ import jakarta.transaction.Synchronization
 import jakarta.transaction.Transaction
 import jakarta.transaction.TransactionManager
 import jakarta.transaction.TransactionSynchronizationRegistry
-import net.codesup.hardgraph.objectio.store.ObjectStoreService
+import net.codesup.hardgraph.objectio.store.ObjectStore
 import net.codesup.hardgraph.objectio.store.ServerSession
 import java.util.UUID
 import kotlin.reflect.KClass
@@ -15,12 +15,12 @@ import kotlin.reflect.KClass
  * single enlisted resource with a transaction manager that supports one-phase commit.
  */
 class JtaObjectStore(
-    private val service: ObjectStoreService,
+    private val service: ObjectStore,
     private val transactionManager: TransactionManager,
     private val transactionRegistry: TransactionSynchronizationRegistry,
 ) {
     private data class SessionKey(val store: Any)
-    private val sessionKey = SessionKey(service.store)
+    private val sessionKey = SessionKey(service.byteStore)
 
     /** A reusable facade suitable for a CDI producer. Each operation uses the caller's transaction. */
     fun sessionResource(): JtaSession = object : JtaSession {
@@ -41,7 +41,7 @@ class JtaObjectStore(
         val transactionKey = checkNotNull(transactionRegistry.transactionKey)
         (transactionRegistry.getResource(sessionKey) as JtaSession?)?.let { return it }
 
-        val resource = OnePhaseResource(service.store, service.session())
+        val resource = OnePhaseResource(service.byteStore, service.session())
         val managed = object : JtaSession {
             override fun <T : Any> put(value: T): UUID = access { it.put(value) }
             override fun <T : Any> get(id: UUID, type: KClass<T>): T = access { it.get(id, type) }

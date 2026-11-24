@@ -9,5 +9,6 @@ dependencies {
 
     testImplementation(project(":store"))
     testImplementation(libs.narayanaJta)
+    testImplementation(libs.weldSe)
     testImplementation(kotlin("test"))
 }

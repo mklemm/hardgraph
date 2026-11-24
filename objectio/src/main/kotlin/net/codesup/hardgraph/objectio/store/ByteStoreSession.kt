@@ -9,7 +9,7 @@ import java.util.UUID
  * @author Mirko Klemm 2026-11-21
  *
  */
-interface StoreSession: AutoCloseable {
+interface ByteStoreSession: AutoCloseable {
     fun store(id: UUID, type:StoredType, value: ByteArray)
 
     /** Returns the current record, or throws [NoSuchElementException] if the ID is absent. */

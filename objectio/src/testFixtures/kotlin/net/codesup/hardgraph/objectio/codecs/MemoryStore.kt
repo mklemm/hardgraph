@@ -1,17 +1,17 @@
 package net.codesup.hardgraph.objectio.codecs
 
-import net.codesup.hardgraph.objectio.store.ObjectStore
-import net.codesup.hardgraph.objectio.store.StoreSession
+import net.codesup.hardgraph.objectio.store.ByteStore
+import net.codesup.hardgraph.objectio.store.ByteStoreSession
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StoredType
 import java.util.UUID
 
 internal class MemoryStore(
     private val committed: MutableMap<UUID, StoredObject> = mutableMapOf(),
-) : ObjectStore, StoreSession by MemorySession(committed) {
-    override fun session(): StoreSession = MemorySession(committed)
+) : ByteStore, ByteStoreSession by MemorySession(committed) {
+    override fun session(): ByteStoreSession = MemorySession(committed)
 
-    internal class MemorySession(private val committed: MutableMap<UUID, StoredObject>) : StoreSession {
+    internal class MemorySession(private val committed: MutableMap<UUID, StoredObject>) : ByteStoreSession {
         private val pending = mutableMapOf<UUID, StoredObject?>()
         val size: Int get() = (committed.keys + pending.keys).count { current(it) != null }
 

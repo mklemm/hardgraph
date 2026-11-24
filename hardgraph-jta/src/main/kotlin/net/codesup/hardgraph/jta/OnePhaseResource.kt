@@ -1,13 +1,13 @@
 package net.codesup.hardgraph.jta
 
-import net.codesup.hardgraph.objectio.store.ObjectStore
+import net.codesup.hardgraph.objectio.store.ByteStore
 import net.codesup.hardgraph.objectio.store.ServerSession
 import javax.transaction.xa.XAException
 import javax.transaction.xa.XAResource
 import javax.transaction.xa.Xid
 
 internal class OnePhaseResource(
-    private val store: ObjectStore,
+    private val store: ByteStore,
     private val session: ServerSession,
 ) : XAResource {
     private enum class State { NEW, ACTIVE, SUSPENDED, ENDED, FAILED, CLOSED }

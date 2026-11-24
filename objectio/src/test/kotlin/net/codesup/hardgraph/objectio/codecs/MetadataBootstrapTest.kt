@@ -5,7 +5,7 @@ import net.codesup.hardgraph.objectio.meta.ClassRegistryBuilder
 import net.codesup.hardgraph.objectio.meta.StoredPropertyLayout
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.store.StoredObject
-import net.codesup.hardgraph.objectio.store.service
+import net.codesup.hardgraph.objectio.store.objectStore
 import java.nio.BufferUnderflowException
 import java.util.UUID
 import kotlin.random.Random
@@ -18,13 +18,13 @@ class MetadataBootstrapTest {
     fun rejectsTruncatedRegistryMetadataOnReopen() {
         val committed = mutableMapOf<UUID, StoredObject>()
         MemoryStore(committed).use { store ->
-            store.service().session().use { it.commit() }
+            store.objectStore().session().use { it.commit() }
         }
         val (id, metadata) = committed.entries.single()
         committed[id] = metadata.copy(bytes = byteArrayOf())
 
         MemoryStore(committed).use { store ->
-            assertFailsWith<BufferUnderflowException> { store.service() }
+            assertFailsWith<BufferUnderflowException> { store.objectStore() }
         }
     }
 
@@ -35,7 +35,7 @@ class MetadataBootstrapTest {
         val notes = List(4) { Note("note-${random.nextInt()}", random.nextBoolean()) }
         val readings = List(4) { Reading(random.nextInt(), random.nextDouble()) }
         val (originalLayouts, noteIds, readingIds) = MemoryStore(committed).use { store ->
-            val server = store.service { registerTestClasses() }
+            val server = store.objectStore { registerTestClasses() }
             val layouts = server.classRegistry.layoutSignatures()
             server.session().use { session ->
                 val noteIds = notes.map { session.put(it) }
@@ -46,7 +46,7 @@ class MetadataBootstrapTest {
         }
 
         MemoryStore(committed).use { store ->
-            val server = store.service { registerTestClasses() }
+            val server = store.objectStore { registerTestClasses() }
             assertEquals(originalLayouts, server.classRegistry.layoutSignatures())
             server.session().use { session ->
                 assertEquals(notes, noteIds.map { session.get(it, Note::class) })

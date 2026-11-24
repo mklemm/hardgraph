@@ -3,7 +3,7 @@ package net.codesup.hardgraph.store
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.TypeKind
-import net.codesup.hardgraph.objectio.store.StoreSession
+import net.codesup.hardgraph.objectio.store.ByteStoreSession
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StoredType
 import net.codesup.hardgraph.objectio.store.StoredTypeRef
@@ -22,7 +22,7 @@ class MVSession internal constructor(
     private val transaction: Transaction,
     private val objects: TransactionMap<Any, ByteArray>,
     private val onEnd: (MVSession) -> Unit,
-) : StoreSession, AutoCloseable {
+) : ByteStoreSession, AutoCloseable {
     override fun store(id: UUID, type: StoredType, value: ByteArray) {
         checkOpen()
         val record = ByteArrayOutputStream()

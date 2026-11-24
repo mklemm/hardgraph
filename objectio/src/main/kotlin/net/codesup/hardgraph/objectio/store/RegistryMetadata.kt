@@ -18,7 +18,7 @@ internal object RegistryMetadata {
     private val id = UUID.nameUUIDFromBytes("Stored Class Registry V1.0".encodeToByteArray())
     private val type = StoredType(UUID.nameUUIDFromBytes("hardgraph.registry-metadata.v1".encodeToByteArray()))
 
-    fun load(session: StoreSession): StoredClassRegistry {
+    fun load(session: ByteStoreSession): StoredClassRegistry {
         val record = try {
             session.load(id)
         } catch (_: NoSuchElementException) {
@@ -39,7 +39,7 @@ internal object RegistryMetadata {
         return StoredClassRegistry(layouts)
     }
 
-    fun mergeAndStore(session: StoreSession, registry: StoredClassRegistry) {
+    fun mergeAndStore(session: ByteStoreSession, registry: StoredClassRegistry) {
         val layouts = load(session).classLayouts.associateByTo(linkedMapOf()) { it.layout.className }
         for (version in registry.classLayouts) {
             val className = version.layout.className
@@ -52,7 +52,7 @@ internal object RegistryMetadata {
         store(session, StoredClassRegistry(layouts.values.toList()))
     }
 
-    private fun store(session: StoreSession, registry: StoredClassRegistry) {
+    private fun store(session: ByteStoreSession, registry: StoredClassRegistry) {
         val output = ByteArrayOutputStream()
         StreamDataSink(output).use { sink ->
             sink.putInt(registry.classLayouts.size)

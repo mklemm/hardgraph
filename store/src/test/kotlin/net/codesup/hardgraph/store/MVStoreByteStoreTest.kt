@@ -2,8 +2,8 @@ package net.codesup.hardgraph.store
 
 import net.codesup.hardgraph.objectio.codecs.testClasses
 import net.codesup.hardgraph.objectio.meta.TypeKind
-import net.codesup.hardgraph.objectio.store.ObjectStore
-import net.codesup.hardgraph.objectio.store.service
+import net.codesup.hardgraph.objectio.store.ByteStore
+import net.codesup.hardgraph.objectio.store.objectStore
 import net.codesup.hardgraph.objectio.store.StoredType
 import net.codesup.hardgraph.objectio.store.StoredTypeRef
 import net.codesup.hardgraph.objectio.stream.StreamDataSink
@@ -26,7 +26,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertSame
 
-class MVStoreObjectStoreTest {
+class MVStoreByteStoreTest {
     @TempDir
     lateinit var directory: Path
 
@@ -38,7 +38,7 @@ class MVStoreObjectStoreTest {
         val type = StoredType(UUID.randomUUID())
         val payload = byteArrayOf(42)
 
-        MVStoreObjectStore(file).use { store ->
+        MVStoreByteStore(file).use { store ->
             store.session().use { writer ->
                 store.session().use { other ->
                     writer.store(committedId, type, payload)
@@ -56,7 +56,7 @@ class MVStoreObjectStoreTest {
             }
         }
 
-        MVStoreObjectStore(file).use { store ->
+        MVStoreByteStore(file).use { store ->
             store.session().use { reader ->
                 assertContentEquals(payload, reader.load(committedId).bytes)
                 assertFailsWith<NoSuchElementException> { reader.load(discardedId) }
@@ -72,7 +72,7 @@ class MVStoreObjectStoreTest {
         val type = StoredType(UUID.randomUUID())
         val payload = byteArrayOf(42)
 
-        val unfinished = MVStoreObjectStore(file).use { store ->
+        val unfinished = MVStoreByteStore(file).use { store ->
             store.session().use { it.store(sessionId, type, payload) }
             store.session().also {
                 assertFailsWith<NoSuchElementException> { it.load(sessionId) }
@@ -81,7 +81,7 @@ class MVStoreObjectStoreTest {
         }
         assertFailsWith<IllegalStateException> { unfinished.commit() }
 
-        MVStoreObjectStore(file).use { store ->
+        MVStoreByteStore(file).use { store ->
             store.session().use { reader ->
                 assertFailsWith<NoSuchElementException> { reader.load(sessionId) }
                 assertFailsWith<NoSuchElementException> { reader.load(storeId) }
@@ -96,7 +96,7 @@ class MVStoreObjectStoreTest {
         val committedId = UUID.randomUUID()
         val type = StoredType(UUID.randomUUID())
         val payload = byteArrayOf(42)
-        MVStoreObjectStore(file).use { store ->
+        MVStoreByteStore(file).use { store ->
             store.session().use {
                 it.store(committedId, type, payload)
                 it.commit()
@@ -115,7 +115,7 @@ class MVStoreObjectStoreTest {
             database.closeImmediately()
         }
 
-        MVStoreObjectStore(file).use { store ->
+        MVStoreByteStore(file).use { store ->
             store.session().use { reader ->
                 assertContentEquals(payload, reader.load(committedId).bytes)
                 assertFailsWith<NoSuchElementException> { reader.load(pendingId) }
@@ -134,7 +134,7 @@ class MVStoreObjectStoreTest {
             mapKeyType = StoredTypeRef(UUID.randomUUID(), false, TypeKind.ValueType),
         )
         val original = byteArrayOf(0, -1, 42)
-        MVStoreObjectStore(file).use { store ->
+        MVStoreByteStore(file).use { store ->
             assertFailsWith<NoSuchElementException> { store.load(id) }
             store.store(id, originalType, original)
             original[0] = 99
@@ -142,7 +142,7 @@ class MVStoreObjectStoreTest {
             store.commit()
         }
 
-        MVStoreObjectStore(file).use { store ->
+        MVStoreByteStore(file).use { store ->
             val record = store.load(id)
             assertEquals(originalType, record.type)
             assertContentEquals(byteArrayOf(0, -1, 42), record.bytes)
@@ -150,7 +150,7 @@ class MVStoreObjectStoreTest {
             store.commit()
         }
 
-        MVStoreObjectStore(file).use { store ->
+        MVStoreByteStore(file).use { store ->
             val record = store.load(id)
             assertEquals(replacementType, record.type)
             assertContentEquals(byteArrayOf(), record.bytes)
@@ -167,8 +167,8 @@ class MVStoreObjectStoreTest {
         val original = byteArrayOf(1)
         val replacement = byteArrayOf(2)
 
-        MVStoreObjectStore(file).use { backend ->
-            val store: ObjectStore = backend
+        MVStoreByteStore(file).use { backend ->
+            val store: ByteStore = backend
             store.store(newId, replacementType, replacement)
             store.rollback()
             assertFailsWith<NoSuchElementException> { store.load(newId) }
@@ -189,7 +189,7 @@ class MVStoreObjectStoreTest {
             store.commit()
         }
 
-        MVStoreObjectStore(file).use { store ->
+        MVStoreByteStore(file).use { store ->
             assertContentEquals(original, store.load(originalId).bytes)
             assertContentEquals(replacement, store.load(newId).bytes)
         }
@@ -204,7 +204,7 @@ class MVStoreObjectStoreTest {
         val committed = byteArrayOf(1)
         val pending = ByteArray(1024 * 1024) { 2 }
 
-        MVStoreObjectStore(file).use { store ->
+        MVStoreByteStore(file).use { store ->
             store.store(committedId, type, committed)
             store.commit()
             store.store(committedId, type, pending)
@@ -213,7 +213,7 @@ class MVStoreObjectStoreTest {
             }
         }
 
-        MVStoreObjectStore(file).use { store ->
+        MVStoreByteStore(file).use { store ->
             assertContentEquals(committed, store.load(committedId).bytes)
             for (id in pendingIds) {
                 assertFailsWith<NoSuchElementException> { store.load(id) }
@@ -234,7 +234,7 @@ class MVStoreObjectStoreTest {
         val legacyRecord = writeLegacyRecord(file, id, type, payload)
 
         repeat(2) {
-            MVStoreObjectStore(file).use { store ->
+            MVStoreByteStore(file).use { store ->
                 val record = store.load(id)
                 assertEquals(type, record.type)
                 assertContentEquals(payload, record.bytes)
@@ -267,7 +267,7 @@ class MVStoreObjectStoreTest {
         val legacyType = StoredType(UUID.randomUUID())
         val currentPayload = byteArrayOf(1)
         val legacyPayload = byteArrayOf(2)
-        MVStoreObjectStore(file).use {
+        MVStoreByteStore(file).use {
             it.store(id, currentType, currentPayload)
             it.commit()
         }
@@ -286,7 +286,7 @@ class MVStoreObjectStoreTest {
             objects[rawUuidId] = legacyRecord
         }
 
-        MVStoreObjectStore(file).use { store ->
+        MVStoreByteStore(file).use { store ->
             val current = store.load(id)
             assertEquals(currentType, current.type)
             assertContentEquals(currentPayload, current.bytes)
@@ -306,7 +306,7 @@ class MVStoreObjectStoreTest {
     fun decodesAnObjectFromAReopenedStore() {
         val file = directory.resolve("objects.mv")
         val message = Message("Grüße")
-        val (id, registry) = MVStoreObjectStore(file).use { store ->
+        val (id, registry) = MVStoreByteStore(file).use { store ->
             testClasses(store) { referenceClass(Message::class) }.use { fixture ->
                 val id = fixture.session.put(message)
                 fixture.session.commit()
@@ -314,7 +314,7 @@ class MVStoreObjectStoreTest {
             }
         }
 
-        MVStoreObjectStore(file).use { store ->
+        MVStoreByteStore(file).use { store ->
             testClasses(store, registry).use { fixture ->
                 assertEquals(message, fixture.session.get(id, Message::class))
             }
@@ -326,8 +326,8 @@ class MVStoreObjectStoreTest {
         val file = directory.resolve("metadata.mv")
         val message = Message("Grüße")
         val original = Envelope(message, message)
-        val (id, layoutIds, metadata) = MVStoreObjectStore(file).use { store ->
-            val server = store.service { referenceClasses(Envelope::class, Message::class) }
+        val (id, layoutIds, metadata) = MVStoreByteStore(file).use { store ->
+            val server = store.objectStore { referenceClasses(Envelope::class, Message::class) }
             val id = server.session().use { session ->
                 session.put(original).also { session.commit() }
             }
@@ -338,8 +338,8 @@ class MVStoreObjectStoreTest {
             )
         }
 
-        MVStoreObjectStore(file).use { store ->
-            val server = store.service { referenceClasses(Message::class, Envelope::class) }
+        MVStoreByteStore(file).use { store ->
+            val server = store.objectStore { referenceClasses(Message::class, Envelope::class) }
             val registry = server.classRegistry
             assertEquals(layoutIds, registry.classes.associate { it.kClass to it.id })
             assertEquals(metadata.classLayouts.toSet(), server.metadataTracker.storedTypes.values.toSet())
@@ -364,16 +364,16 @@ class MVStoreObjectStoreTest {
         val message = Message("Grüße")
         val receipt = Receipt(42)
 
-        val (messageId, originalLayoutIds) = MVStoreObjectStore(file).use { store ->
-            val server = store.service { referenceClass(Message::class) }
+        val (messageId, originalLayoutIds) = MVStoreByteStore(file).use { store ->
+            val server = store.objectStore { referenceClass(Message::class) }
             val id = server.session().use { session ->
                 session.put(message).also { session.commit() }
             }
             id to server.classRegistry.classes.associate { it.kClass to it.id }
         }
 
-        val (receiptId, receiptLayoutId) = MVStoreObjectStore(file).use { store ->
-            val server = store.service { referenceClass(Receipt::class) }
+        val (receiptId, receiptLayoutId) = MVStoreByteStore(file).use { store ->
+            val server = store.objectStore { referenceClass(Receipt::class) }
             val layoutIds = server.classRegistry.classes.associate { it.kClass to it.id }
             val newLayoutId = layoutIds.getValue(Receipt::class)
             assertEquals(originalLayoutIds, layoutIds - Receipt::class)
@@ -384,8 +384,8 @@ class MVStoreObjectStoreTest {
             id to newLayoutId
         }
 
-        MVStoreObjectStore(file).use { store ->
-            val server = store.service()
+        MVStoreByteStore(file).use { store ->
+            val server = store.objectStore()
             val layoutIds = server.classRegistry.classes.associate { it.kClass to it.id }
             assertEquals(originalLayoutIds + (Receipt::class to receiptLayoutId), layoutIds)
             server.session().use { session ->
@@ -400,9 +400,9 @@ class MVStoreObjectStoreTest {
         val file = directory.resolve("session-metadata.mv")
         val message = Message("committed")
         val receipt = Receipt(42)
-        val (messageId, receiptId, committedLayoutIds) = MVStoreObjectStore(file).use { store ->
-            val committingServer = store.service { referenceClass(Message::class) }
-            val rollingBackServer = store.service { referenceClass(Receipt::class) }
+        val (messageId, receiptId, committedLayoutIds) = MVStoreByteStore(file).use { store ->
+            val committingServer = store.objectStore { referenceClass(Message::class) }
+            val rollingBackServer = store.objectStore { referenceClass(Receipt::class) }
 
             committingServer.session().use { writer ->
                 rollingBackServer.session().use { other ->
@@ -417,8 +417,8 @@ class MVStoreObjectStoreTest {
             }
         }
 
-        MVStoreObjectStore(file).use { store ->
-            val server = store.service()
+        MVStoreByteStore(file).use { store ->
+            val server = store.objectStore()
             val layoutIds = server.classRegistry.classes.associate { it.kClass to it.id }
             assertEquals(committedLayoutIds, layoutIds)
             assertFalse(Receipt::class in layoutIds)
@@ -435,10 +435,10 @@ class MVStoreObjectStoreTest {
         val file = directory.resolve("overlapping-commits.mv")
         val message = Message("first commit")
         val receipt = Receipt(42)
-        val (messageRecord, receiptRecord) = MVStoreObjectStore(file).use { store ->
-            store.service().session().use { it.commit() }
-            val firstServer = store.service { referenceClass(Message::class) }
-            val secondServer = store.service { referenceClass(Receipt::class) }
+        val (messageRecord, receiptRecord) = MVStoreByteStore(file).use { store ->
+            store.objectStore().session().use { it.commit() }
+            val firstServer = store.objectStore { referenceClass(Message::class) }
+            val secondServer = store.objectStore { referenceClass(Receipt::class) }
             firstServer.session().use { first ->
                 secondServer.session().use { second ->
                     val messageId = first.put(message)
@@ -451,8 +451,8 @@ class MVStoreObjectStoreTest {
             }
         }
 
-        MVStoreObjectStore(file).use { store ->
-            val server = store.service()
+        MVStoreByteStore(file).use { store ->
+            val server = store.objectStore()
             val (messageId, messageLayoutId) = messageRecord
             val (receiptId, receiptLayoutId) = receiptRecord
             assertEquals(messageLayoutId, server.classRegistry.layoutFor(Message::class).id)
@@ -469,15 +469,15 @@ class MVStoreObjectStoreTest {
         val file = directory.resolve("shared-layout-commits.mv")
         val firstReceipt = Receipt(42)
         val secondReceipt = Receipt(43)
-        val layoutId = MVStoreObjectStore(file).use { store ->
-            val server = store.service { referenceClass(Receipt::class) }
+        val layoutId = MVStoreByteStore(file).use { store ->
+            val server = store.objectStore { referenceClass(Receipt::class) }
             server.session().use { it.commit() }
             server.classRegistry.layoutFor(Receipt::class).id
         }
 
-        val (firstId, secondId) = MVStoreObjectStore(file).use { store ->
-            val firstServer = store.service()
-            val secondServer = store.service()
+        val (firstId, secondId) = MVStoreByteStore(file).use { store ->
+            val firstServer = store.objectStore()
+            val secondServer = store.objectStore()
             assertEquals(layoutId, firstServer.classRegistry.layoutFor(Receipt::class).id)
             assertEquals(layoutId, secondServer.classRegistry.layoutFor(Receipt::class).id)
             firstServer.session().use { first ->
@@ -491,8 +491,8 @@ class MVStoreObjectStoreTest {
             }
         }
 
-        MVStoreObjectStore(file).use { store ->
-            val server = store.service()
+        MVStoreByteStore(file).use { store ->
+            val server = store.objectStore()
             assertEquals(layoutId, server.classRegistry.layoutFor(Receipt::class).id)
             server.session().use { session ->
                 assertEquals(layoutId, session.storeSession.load(firstId).type.typeId)
@@ -508,15 +508,15 @@ class MVStoreObjectStoreTest {
         val file = directory.resolve("shared-layout-rollback.mv")
         val committed = Receipt(42)
         val discarded = Receipt(43)
-        val layoutId = MVStoreObjectStore(file).use { store ->
-            val server = store.service { referenceClass(Receipt::class) }
+        val layoutId = MVStoreByteStore(file).use { store ->
+            val server = store.objectStore { referenceClass(Receipt::class) }
             server.session().use { it.commit() }
             server.classRegistry.layoutFor(Receipt::class).id
         }
 
-        val (committedId, discardedId) = MVStoreObjectStore(file).use { store ->
-            val firstServer = store.service()
-            val secondServer = store.service()
+        val (committedId, discardedId) = MVStoreByteStore(file).use { store ->
+            val firstServer = store.objectStore()
+            val secondServer = store.objectStore()
             firstServer.session().use { first ->
                 secondServer.session().use { second ->
                     val firstId = first.put(committed)
@@ -530,8 +530,8 @@ class MVStoreObjectStoreTest {
             }
         }
 
-        MVStoreObjectStore(file).use { store ->
-            val server = store.service()
+        MVStoreByteStore(file).use { store ->
+            val server = store.objectStore()
             assertEquals(layoutId, server.classRegistry.layoutFor(Receipt::class).id)
             server.session().use { session ->
                 assertEquals(layoutId, session.storeSession.load(committedId).type.typeId)
@@ -546,11 +546,11 @@ class MVStoreObjectStoreTest {
         val file = directory.resolve("conflicting-layouts.mv")
         val committed = Receipt(42)
         val rejected = Receipt(43)
-        val (committedId, rejectedId, committedLayoutId) = MVStoreObjectStore(file).use { store ->
+        val (committedId, rejectedId, committedLayoutId) = MVStoreByteStore(file).use { store ->
             // Share the default layout IDs so the conflict is specific to Receipt.
-            store.service().session().use { it.commit() }
-            val firstServer = store.service { referenceClass(Receipt::class) }
-            val secondServer = store.service { referenceClass(Receipt::class) }
+            store.objectStore().session().use { it.commit() }
+            val firstServer = store.objectStore { referenceClass(Receipt::class) }
+            val secondServer = store.objectStore { referenceClass(Receipt::class) }
             val firstLayoutId = firstServer.classRegistry.layoutFor(Receipt::class).id
             val secondLayoutId = secondServer.classRegistry.layoutFor(Receipt::class).id
             assertNotEquals(firstLayoutId, secondLayoutId)
@@ -569,8 +569,8 @@ class MVStoreObjectStoreTest {
             }
         }
 
-        val retriedId = MVStoreObjectStore(file).use { store ->
-            val server = store.service()
+        val retriedId = MVStoreByteStore(file).use { store ->
+            val server = store.objectStore()
             assertEquals(committedLayoutId, server.classRegistry.layoutFor(Receipt::class).id)
             val receiptLayouts = server.metadataTracker.storedTypes.values.filter {
                 it.layout.className == Receipt::class.java.name
@@ -587,8 +587,8 @@ class MVStoreObjectStoreTest {
             }
         }
 
-        MVStoreObjectStore(file).use { store ->
-            val server = store.service()
+        MVStoreByteStore(file).use { store ->
+            val server = store.objectStore()
             assertEquals(committedLayoutId, server.classRegistry.layoutFor(Receipt::class).id)
             server.session().use { session ->
                 assertEquals(committedLayoutId, session.storeSession.load(committedId).type.typeId)
@@ -605,16 +605,16 @@ class MVStoreObjectStoreTest {
         val message = Message("Grüße")
         val receipt = Receipt(42)
 
-        val (messageId, originalLayoutIds) = MVStoreObjectStore(file).use { store ->
-            val server = store.service { referenceClass(Message::class) }
+        val (messageId, originalLayoutIds) = MVStoreByteStore(file).use { store ->
+            val server = store.objectStore { referenceClass(Message::class) }
             val id = server.session().use { session ->
                 session.put(message).also { session.commit() }
             }
             id to server.classRegistry.classes.associate { it.kClass to it.id }
         }
 
-        val (receiptId, receiptLayoutId) = MVStoreObjectStore(file).use { store ->
-            val server = store.service { referenceClass(Receipt::class) }
+        val (receiptId, receiptLayoutId) = MVStoreByteStore(file).use { store ->
+            val server = store.objectStore { referenceClass(Receipt::class) }
             val layoutId = server.classRegistry.layoutFor(Receipt::class).id
             val id = server.session().use { session ->
                 val id = session.put(receipt)
@@ -626,8 +626,8 @@ class MVStoreObjectStoreTest {
             id to layoutId
         }
 
-        MVStoreObjectStore(file).use { store ->
-            val server = store.service()
+        MVStoreByteStore(file).use { store ->
+            val server = store.objectStore()
             val layoutIds = server.classRegistry.classes.associate { it.kClass to it.id }
             assertFalse(Receipt::class in layoutIds)
             assertFalse(receiptLayoutId in layoutIds.values)
@@ -644,7 +644,7 @@ class MVStoreObjectStoreTest {
         val file = directory.resolve("retry.mv")
         val message = Message("retry")
         val original = Envelope(message, message)
-        val (id, registry) = MVStoreObjectStore(file).use { store ->
+        val (id, registry) = MVStoreByteStore(file).use { store ->
             val (firstId, messageId, registry) = testClasses(store) {
                 referenceClasses(Envelope::class, Message::class)
             }.use { fixture ->
@@ -666,7 +666,7 @@ class MVStoreObjectStoreTest {
             }
         }
 
-        MVStoreObjectStore(file).use { store ->
+        MVStoreByteStore(file).use { store ->
             testClasses(store, registry).use { fixture ->
                 val restored = fixture.session.get(id, Envelope::class)
                 assertEquals(original, restored)

@@ -1,7 +1,7 @@
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.meta.*
-import net.codesup.hardgraph.objectio.store.StoreSession
+import net.codesup.hardgraph.objectio.store.ByteStoreSession
 import net.codesup.hardgraph.objectio.store.StoredType
 import net.codesup.hardgraph.objectio.store.StoredTypeRef
 import net.codesup.hardgraph.objectio.stream.StreamDataSink
@@ -17,7 +17,7 @@ class CodecContext internal constructor(
     val classRegistry: ClassRegistry,
     private val metadataTracker: MetadataTracker,
     private val runtimeCodecBuilder: CodecRegistryBuilder,
-    val storeSession: StoreSession,
+    val storeSession: ByteStoreSession,
 ) {
 
     private val referenceTracker = IdentityHashMap<Any, UUID>()

@@ -11,8 +11,10 @@ kotlinxCoroutines = "1.10.2"
 
 jakartaTransaction = "2.0.1"
 narayanaJta = "7.3.4.Final"
+weldSe = "6.0.3.Final"
 
 [libraries]
+weldSe = { module = "org.jboss.weld.se:weld-se-core", version.ref = "weldSe" }
 jakartaTransaction = { module = "jakarta.transaction:jakarta.transaction-api", version.ref = "jakartaTransaction" }
 narayanaJta = { module = "org.jboss.narayana.jta:narayana-jta", version.ref = "narayanaJta" }
 h2 = { module = "com.h2database:h2", version.ref = "h2" }

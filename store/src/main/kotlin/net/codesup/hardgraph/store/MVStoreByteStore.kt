@@ -1,6 +1,6 @@
 package net.codesup.hardgraph.store
 
-import net.codesup.hardgraph.objectio.store.ObjectStore
+import net.codesup.hardgraph.objectio.store.ByteStore
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StoredType
 import org.h2.mvstore.MVMap
@@ -15,7 +15,7 @@ import java.nio.file.Path
 import java.util.UUID
 
 /** Owns the MVStore file at [path]. Closing the store rolls back all open sessions. */
-class MVStoreObjectStore(path: Path) : ObjectStore, AutoCloseable {
+class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
     private val database = MVStore.Builder()
         .fileName(path.toString())
         .autoCommitDisabled()
