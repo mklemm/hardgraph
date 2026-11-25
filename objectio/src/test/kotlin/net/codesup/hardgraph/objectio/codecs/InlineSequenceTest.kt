@@ -7,7 +7,7 @@ import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import net.codesup.hardgraph.objectio.store.StoredType
-import net.codesup.hardgraph.objectio.store.StoredTypeRef
+import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
 import java.nio.ByteBuffer
 import kotlin.test.Test
 import kotlin.test.assertContentEquals

@@ -7,7 +7,7 @@ import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderS
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.store.StoredType
-import net.codesup.hardgraph.objectio.store.StoredTypeRef
+import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
 import net.codesup.hardgraph.objectio.stream.StreamDataSource
 import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer

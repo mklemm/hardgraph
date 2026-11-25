@@ -1,4 +1,11 @@
-package net.codesup.hardgraph.objectio.meta
+package net.codesup.hardgraph.objectio.meta.persistent
+
+import net.codesup.hardgraph.objectio.meta.ClassKind
+import net.codesup.hardgraph.objectio.meta.ClassModality
+import net.codesup.hardgraph.objectio.meta.ProviderId
+import net.codesup.hardgraph.objectio.meta.TypeBound
+import net.codesup.hardgraph.objectio.meta.TypeKind
+import net.codesup.hardgraph.objectio.meta.TypeParameter
 
 data class StoredClassLayoutStructure(
     val className: String,

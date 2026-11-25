@@ -1,7 +1,9 @@
-package net.codesup.hardgraph.objectio.meta
+package net.codesup.hardgraph.objectio.meta.persistent
 
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
-import net.codesup.hardgraph.objectio.store.StoredTypeRef
+import net.codesup.hardgraph.objectio.meta.TypeBound
+import net.codesup.hardgraph.objectio.meta.TypeKind
+import net.codesup.hardgraph.objectio.meta.TypeRefTarget
 import net.codesup.hardgraph.objectio.store.VersionId
 
 internal fun StoredTypeRef.substitute(parameters: List<StoredTypeRef>): StoredTypeRef = when (val slot = target) {

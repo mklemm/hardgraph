@@ -1,5 +1,7 @@
 package net.codesup.hardgraph.objectio.store
 
+import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
+
 
 interface ByteStore: ByteStoreSession {
     fun session(partition:StorePartition = StorePartition.Objects): ByteStoreSession

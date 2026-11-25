@@ -1,5 +1,6 @@
 package net.codesup.hardgraph.objectio.store
 
+import net.codesup.hardgraph.objectio.meta.persistent.RegistryMetadata
 import java.util.UUID
 import net.codesup.hardgraph.objectio.Session
 import net.codesup.hardgraph.objectio.codecs.CodecContext

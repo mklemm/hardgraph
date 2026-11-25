@@ -61,12 +61,14 @@ Publication runs in its own transaction. Repeating it with the same layouts pres
 
 ### Inspecting and binding a stored schema
 
+The stored schema, layout descriptors, and wire-format types live in `net.codesup.hardgraph.objectio.meta.persistent`.
+
 ```kotlin
 val schema = bytes.readSchema()
 val head = schema.latest("example.Receipt")
 val revisions = head?.let { schema.history(it.id.objectId) }
 val descriptor = schema.layout(layoutVersionId)
-val fields = schema.readPayload(bytes.load(receiptId)) // import net.codesup.hardgraph.objectio.meta.readPayload
+val fields = schema.readPayload(bytes.load(receiptId)) // import net.codesup.hardgraph.objectio.meta.persistent.readPayload
 
 val reader = bytes.objectStore(schema)
 val writer = bytes.objectStore(schema) { referenceClass<Receipt>() }

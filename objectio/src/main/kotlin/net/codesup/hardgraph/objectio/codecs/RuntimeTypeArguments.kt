@@ -3,8 +3,8 @@ package net.codesup.hardgraph.objectio.codecs
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import net.codesup.hardgraph.objectio.meta.TypeRefTarget
-import net.codesup.hardgraph.objectio.meta.ancestors
-import net.codesup.hardgraph.objectio.store.StoredTypeRef
+import net.codesup.hardgraph.objectio.meta.persistent.ancestors
+import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
 
 /** Infer runtime slots from the supertype declaration of this exact runtime layout revision. */
 internal fun ClassRegistry.runtimeTypeArguments(declared: CodecArgument<*>, runtime: ClassLayout<*>): List<CodecArgument<*>> {

@@ -1,6 +1,8 @@
-package net.codesup.hardgraph.objectio.meta
+package net.codesup.hardgraph.objectio.meta.persistent
 
-import net.codesup.hardgraph.objectio.store.StoredTypeRef
+import net.codesup.hardgraph.objectio.meta.ProviderId
+import net.codesup.hardgraph.objectio.meta.TypeRefTarget
+
 
 enum class InlineTypeTag { None, RuntimeLayoutVersionId }
 
@@ -19,3 +21,5 @@ internal fun parameterSlot(index: Int) = StoredTypeRef(TypeRefTarget.Parameter(i
 
 internal val PayloadEncoding.isContainer: Boolean
     get() = this is PayloadEncoding.Sequence || this is PayloadEncoding.MapEntries
+
+internal val PayloadEncoding.Codec.providerKey get() = ProviderId(formatId, formatVersion)

@@ -1,5 +1,10 @@
 package net.codesup.hardgraph.objectio.meta
 
+import net.codesup.hardgraph.objectio.meta.persistent.InlineTypeTag
+import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
+import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayout
+import net.codesup.hardgraph.objectio.meta.persistent.StoredPropertyLayout
+import net.codesup.hardgraph.objectio.meta.persistent.isContainer
 import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.IdentityManager
 import net.codesup.hardgraph.objectio.codecs.ClassValueCodec

@@ -4,7 +4,7 @@ import net.codesup.hardgraph.objectio.meta.ProviderId
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.Decoder
 import net.codesup.hardgraph.objectio.meta.Encoder
-import net.codesup.hardgraph.objectio.meta.PayloadEncoding
+import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import kotlin.reflect.KClass
 
 class OverrideCodecFactory<T : Any>(

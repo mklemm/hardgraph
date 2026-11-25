@@ -7,8 +7,8 @@ import net.codesup.hardgraph.objectio.codecs.ClassValueCodec
 import net.codesup.hardgraph.objectio.codecs.CodecContext
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilder
 import net.codesup.hardgraph.objectio.codecs.CodecArgument
-import net.codesup.hardgraph.objectio.store.toTypeRef
-import net.codesup.hardgraph.objectio.meta.PayloadEncoding
+import net.codesup.hardgraph.objectio.meta.persistent.toTypeRef
+import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.TypeRefLayout
 import java.util.concurrent.ConcurrentHashMap

@@ -1,8 +1,10 @@
-package net.codesup.hardgraph.objectio.meta
+package net.codesup.hardgraph.objectio.meta.persistent
 
-import net.codesup.hardgraph.objectio.store.StoredTypeRef
-import net.codesup.hardgraph.objectio.store.VersionId
 import java.util.UUID
+import net.codesup.hardgraph.objectio.meta.ClassKind
+import net.codesup.hardgraph.objectio.meta.TypeBound
+import net.codesup.hardgraph.objectio.meta.TypeRefTarget
+import net.codesup.hardgraph.objectio.store.VersionId
 
 /** An immutable snapshot of the committed layout descriptors. Contains no domain-class bindings. */
 class StoredClassRegistry(classLayouts: List<StoredClassLayout>) {

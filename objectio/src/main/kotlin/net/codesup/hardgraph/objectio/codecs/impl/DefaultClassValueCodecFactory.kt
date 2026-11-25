@@ -5,8 +5,8 @@ import net.codesup.hardgraph.objectio.codecs.ClassValueCodec
 import net.codesup.hardgraph.objectio.codecs.CodecFactory
 import net.codesup.hardgraph.objectio.codecs.CodecRegistryBuilder
 import net.codesup.hardgraph.objectio.meta.ClassLayout
-import net.codesup.hardgraph.objectio.meta.PayloadEncoding
-import net.codesup.hardgraph.objectio.meta.parameterSlot
+import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
+import net.codesup.hardgraph.objectio.meta.persistent.parameterSlot
 import kotlin.reflect.KClass
 
 class DefaultClassValueCodecFactory<T : Any> : CodecFactory<T> {

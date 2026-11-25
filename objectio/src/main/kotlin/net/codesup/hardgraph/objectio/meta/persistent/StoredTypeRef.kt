@@ -1,10 +1,13 @@
-package net.codesup.hardgraph.objectio.store
+package net.codesup.hardgraph.objectio.meta.persistent
 
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.meta.TypeRefTarget
+import net.codesup.hardgraph.objectio.store.VersionId
+import net.codesup.hardgraph.objectio.store.getVersionId
+import net.codesup.hardgraph.objectio.store.putVersionId
 
 data class StoredTypeRef(
     val target: TypeRefTarget,

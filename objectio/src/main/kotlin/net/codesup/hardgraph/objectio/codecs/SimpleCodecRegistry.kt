@@ -2,7 +2,7 @@ package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
-import net.codesup.hardgraph.objectio.meta.PayloadEncoding
+import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import kotlin.reflect.KClass
 
 class SimpleCodecRegistry() {

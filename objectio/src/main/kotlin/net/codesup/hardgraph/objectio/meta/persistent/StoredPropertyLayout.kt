@@ -1,7 +1,8 @@
-package net.codesup.hardgraph.objectio.meta
+package net.codesup.hardgraph.objectio.meta.persistent
 
-import net.codesup.hardgraph.objectio.store.StoredTypeRef
 import kotlin.reflect.KVisibility
+import net.codesup.hardgraph.objectio.meta.TypeBound
+import net.codesup.hardgraph.objectio.meta.TypeRefTarget
 
 data class StoredPropertyLayout(
     val name: String,

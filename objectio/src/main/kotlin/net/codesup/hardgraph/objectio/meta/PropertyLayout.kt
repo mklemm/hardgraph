@@ -1,7 +1,9 @@
 package net.codesup.hardgraph.objectio.meta
 
-import net.codesup.hardgraph.objectio.store.toTypeRef
-import net.codesup.hardgraph.objectio.store.toStoredTypeRef
+import net.codesup.hardgraph.objectio.meta.persistent.StoredPropertyLayout
+import net.codesup.hardgraph.objectio.meta.persistent.asInvariantDeclaration
+import net.codesup.hardgraph.objectio.meta.persistent.toTypeRef
+import net.codesup.hardgraph.objectio.meta.persistent.toStoredTypeRef
 import kotlin.reflect.KMutableProperty1
 import kotlin.reflect.KVisibility
 import kotlin.reflect.KProperty1

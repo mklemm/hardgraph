@@ -7,8 +7,8 @@ import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StoredType
 import net.codesup.hardgraph.objectio.store.getVersionId
 import net.codesup.hardgraph.objectio.store.putVersionId
-import net.codesup.hardgraph.objectio.store.getStoredTypeRefs
-import net.codesup.hardgraph.objectio.store.putStoredTypeRefs
+import net.codesup.hardgraph.objectio.meta.persistent.getStoredTypeRefs
+import net.codesup.hardgraph.objectio.meta.persistent.putStoredTypeRefs
 import net.codesup.hardgraph.objectio.stream.StreamDataSink
 import net.codesup.hardgraph.objectio.stream.StreamDataSource
 import org.h2.mvstore.MVStore

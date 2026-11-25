@@ -3,14 +3,14 @@ package net.codesup.hardgraph.objectio.codecs
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.TypeKind
-import net.codesup.hardgraph.objectio.store.getStoredTypeRefs
-import net.codesup.hardgraph.objectio.store.putStoredTypeRefs
-import net.codesup.hardgraph.objectio.store.toTypeRef
-import net.codesup.hardgraph.objectio.store.toStoredTypeRef
+import net.codesup.hardgraph.objectio.meta.persistent.getStoredTypeRefs
+import net.codesup.hardgraph.objectio.meta.persistent.putStoredTypeRefs
+import net.codesup.hardgraph.objectio.meta.persistent.toTypeRef
+import net.codesup.hardgraph.objectio.meta.persistent.toStoredTypeRef
 import net.codesup.hardgraph.objectio.meta.TypeRefTarget
 import net.codesup.hardgraph.objectio.store.getVersionId
 import net.codesup.hardgraph.objectio.store.putVersionId
-import net.codesup.hardgraph.objectio.meta.InlineTypeTag
+import net.codesup.hardgraph.objectio.meta.persistent.InlineTypeTag
 import kotlin.reflect.full.cast
 
 /** Applies a type reference's storage and nullability rules to a value codec. */

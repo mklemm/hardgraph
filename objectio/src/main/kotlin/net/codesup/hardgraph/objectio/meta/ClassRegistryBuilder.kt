@@ -1,6 +1,10 @@
 package net.codesup.hardgraph.objectio.meta
 
-import net.codesup.hardgraph.objectio.store.StoredTypeRef
+import net.codesup.hardgraph.objectio.meta.persistent.providerKey
+import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
+import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayout
+import net.codesup.hardgraph.objectio.meta.persistent.StoredClassRegistry
+import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
 import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.IdentityManager
 import net.codesup.hardgraph.objectio.IdentityManagerFactory

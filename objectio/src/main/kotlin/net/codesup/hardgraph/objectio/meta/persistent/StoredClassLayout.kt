@@ -1,5 +1,6 @@
-package net.codesup.hardgraph.objectio.meta
+package net.codesup.hardgraph.objectio.meta.persistent
 
+import net.codesup.hardgraph.objectio.meta.Identifiable
 import net.codesup.hardgraph.objectio.store.VersionId
 
 /**

@@ -13,8 +13,6 @@ interface LayoutComponent {
     val providerId: ProviderId?
 }
 
-internal val PayloadEncoding.Codec.providerKey get() = ProviderId(formatId, formatVersion)
-
 internal class ProviderTable<F : LayoutComponent>(private val role: String) {
     private val providers = mutableMapOf<ProviderId, (KClass<*>) -> F>()
 

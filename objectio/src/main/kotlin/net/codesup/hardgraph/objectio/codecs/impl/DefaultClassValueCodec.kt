@@ -9,7 +9,7 @@ import net.codesup.hardgraph.objectio.codecs.ObjectBuilder
 import net.codesup.hardgraph.objectio.codecs.CodecArgument
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.PropertyLayout
-import net.codesup.hardgraph.objectio.meta.inheritedFields
+import net.codesup.hardgraph.objectio.meta.persistent.inheritedFields
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import kotlin.reflect.KProperty1
 import kotlin.reflect.full.memberProperties

@@ -1,9 +1,11 @@
 package net.codesup.hardgraph.objectio.store
 
+import net.codesup.hardgraph.objectio.meta.persistent.RegistryMetadata
+import net.codesup.hardgraph.objectio.meta.persistent.StoredSchema
+import net.codesup.hardgraph.objectio.meta.persistent.metaConfig
 import net.codesup.hardgraph.objectio.codecs.SimpleCodecRegistry
 import net.codesup.hardgraph.objectio.codecs.impl.DefaultClassValueCodecFactory
 import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
-import net.codesup.hardgraph.objectio.codecs.impl.SingletonObjectBuilderFactory
 import net.codesup.hardgraph.objectio.codecs.impl.standardMapFactories
 import net.codesup.hardgraph.objectio.codecs.impl.standardSequenceFactories
 import net.codesup.hardgraph.objectio.meta.*
@@ -19,43 +21,6 @@ import kotlin.reflect.KClass
  * @author Mirko Klemm 2026-11-23
  *
  */
-
-internal fun ClassRegistryBuilder.metaConfig() {
-    referenceClass<Any>(metadataLayoutId("any"))
-    registerCollection(List::class, metadataLayoutId("list"))
-    registerCollection(ArrayList::class, metadataLayoutId("array-list"))
-
-    referenceClass<StoredClassLayout>(fixedClassRegistryMetaId) {
-        identityManager(IdentifiableIdentityManager())
-    }
-    valueClass<PayloadEncoding>(metadataLayoutId("PayloadEncoding"))
-    valueClass<PayloadEncoding.OrderedProperties>(metadataLayoutId("encoding-properties"))
-    valueClass<PayloadEncoding.Sequence>(metadataLayoutId("encoding-sequence"))
-    valueClass<PayloadEncoding.MapEntries>(metadataLayoutId("encoding-map"))
-    valueClass<PayloadEncoding.EnumByName>(metadataLayoutId("encoding-enum"))
-    valueClass<PayloadEncoding.Codec>(metadataLayoutId("encoding-codec"))
-    valueClass<ProviderId>(metadataLayoutId("provider-id"))
-    valueClass<TypeParameter>(metadataLayoutId("type-parameter"))
-    valueClass<TypeBound>(metadataLayoutId("type-bound"))
-    valueClass<kotlin.reflect.KVariance>(metadataLayoutId("variance"))
-    valueClass<kotlin.reflect.KVisibility>(metadataLayoutId("property-visibility"))
-    valueClass<ClassKind>(metadataLayoutId("class-kind"))
-    valueClass<ClassModality>(metadataLayoutId("class-modality"))
-    valueClass<InlineTypeTag>(metadataLayoutId("InlineTypeTag"))
-    valueClass<StoredClassLayoutStructure>(metadataLayoutId("StoredClassLayoutStructure"))
-    valueClass<StoredPropertyLayout>(metadataLayoutId("StoredPropertyLayout"))
-    valueClass<StoredTypeRef>(metadataLayoutId("StoredTypeRef"))
-    valueClass<TypeRefTarget>(metadataLayoutId("TypeRefTarget"))
-    valueClass<TypeRefTarget.Layout>(fixedId = metadataLayoutId("type-ref-target-layout"))
-    valueClass<TypeRefTarget.Parameter>(fixedId = metadataLayoutId("type-ref-target-parameter"))
-    valueClass<TypeRefTarget.Star>(fixedId = metadataLayoutId("type-ref-target-star")) {
-        setObjectBuilderFactory(SingletonObjectBuilderFactory(TypeRefTarget.Star))
-    }
-    valueClass<TypeKind>(metadataLayoutId("TypeKind")) {  }
-}
-
-private fun metadataLayoutId(name: String): UUID =
-    UUID.nameUUIDFromBytes("hardgraph.registry-metadata.$name.v1".encodeToByteArray())
 
 fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Unit): ClassRegistryBuilder {
 
@@ -187,7 +152,7 @@ internal fun SimpleCodecRegistry.registerStandardScalars() {
         { Class.forName(getString()).kotlin })
 }
 
-private fun <T : Any> ClassRegistryBuilder.registerCollection(type: KClass<T>, fixedId: UUID? = null) {
+internal fun <T : Any> ClassRegistryBuilder.registerCollection(type: KClass<T>, fixedId: UUID? = null) {
     classLayoutBuilder(type, fixedId).apply {
         kind(TypeKind.ValueType)
         sequence(true)

@@ -1,13 +1,14 @@
-package net.codesup.hardgraph.objectio.meta
+package net.codesup.hardgraph.objectio.meta.persistent
 
+import java.nio.ByteBuffer
+import kotlin.reflect.KClass
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
 import net.codesup.hardgraph.objectio.codecs.SimpleCodecRegistry
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import net.codesup.hardgraph.objectio.codecs.impl.readSequence
+import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.store.*
-import java.nio.ByteBuffer
-import kotlin.reflect.KClass
 
 /** Reads a record without loading domain classes or following references. Map entries retain wire order. */
 fun StoredSchema.readPayload(
