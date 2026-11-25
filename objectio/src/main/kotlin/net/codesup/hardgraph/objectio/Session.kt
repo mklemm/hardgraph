@@ -1,8 +1,9 @@
 package net.codesup.hardgraph.objectio
 
+import net.codesup.hardgraph.objectio.store.VersionId
+import java.util.UUID
 import net.codesup.hardgraph.objectio.store.StorePartition
 import net.codesup.hardgraph.objectio.store.StoredType
-import java.util.UUID
 import kotlin.reflect.KClass
 
 /**
@@ -10,16 +11,31 @@ import kotlin.reflect.KClass
  *
  */
 interface Session: AutoCloseable {
+    fun latestId(objectId: UUID): VersionId?
+    fun <T : Any> getLatest(objectId: UUID, kClass: KClass<T>): T =
+        get(latestId(objectId) ?: throw NoSuchElementException("No stored versions for object $objectId"), kClass)
+
     fun commit()
     fun rollback()
-    fun <T:Any> find(id: UUID, kClass: KClass<T>): T?
-    fun <T:Any> get(id: UUID, kClass: KClass<T>): T
-    fun <T: Any> query(predicate: (StoredType, UUID, T) -> Boolean): List<Pair<UUID,T>>
-    fun <T: Any> findAll(type: StoredType): List<Pair<UUID,T>>
-    fun <T:Any> put(value: T):UUID
-    fun delete(id: UUID)
+    fun <T:Any> find(id: VersionId, kClass: KClass<T>): T?
+    fun <T:Any> get(id: VersionId, kClass: KClass<T>): T
+    fun <T: Any> query(predicate: (StoredType, VersionId, T) -> Boolean): List<Pair<VersionId,T>>
+    fun <T: Any> findAll(type: StoredType): List<Pair<VersionId,T>>
+    /** Writes a revision and optionally pins it as a root. An existing pin is preserved. */
+    fun <T : Any> put(value: T, topLevel: Boolean = true): VersionId
+    fun <T : Any> put(id: VersionId, value: T, topLevel: Boolean = true): VersionId
+
+    /** Pins an existing revision. Returns whether its root status changed. */
+    fun pin(id: VersionId): Boolean
+
+    /** Releases a root pin. Returns whether its root status changed. */
+    fun unpin(id: VersionId): Boolean
+
+    /** Throws [NoSuchElementException] if the revision is absent. */
+    fun isPinned(id: VersionId): Boolean
+    fun delete(id: VersionId)
     fun <T:Any> delete(value: T)
 }
 
-inline fun <reified T:Any> Session.find(id: UUID): T? = find(id, T::class)
-inline fun <reified T:Any> Session.get(id: UUID): T = get(id, T::class)
+inline fun <reified T:Any> Session.find(id: VersionId): T? = find(id, T::class)
+inline fun <reified T:Any> Session.get(id: VersionId): T = get(id, T::class)

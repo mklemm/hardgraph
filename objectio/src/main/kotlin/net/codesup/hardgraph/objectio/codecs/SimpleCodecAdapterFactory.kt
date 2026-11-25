@@ -1,8 +1,16 @@
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.meta.ProviderId
+import kotlin.reflect.KClass
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 
 class SimpleCodecAdapterFactory<T : Any>(val simpleCodec: SimpleCodecRegistry.SimpleCodec<T>) : CodecFactory<T> {
-    override fun createCodec(codecRegistryBuilder: CodecRegistryBuilder, classLayout: ClassLayout<T>): ClassValueCodec<T> =
-        SimpleCodecAdapter(simpleCodec, classLayout)
+    override val providerId: ProviderId? get() = null
+    override fun payloadEncoding(type: KClass<T>, sequence: Boolean) = simpleCodec.encoding
+
+    override fun createCodec(codecRegistryBuilder: CodecRegistryBuilder, classLayout: ClassLayout<T>): ClassValueCodec<T> {
+        val encoding = classLayout.payloadEncoding
+        require(simpleCodec.encoding == encoding) { "Layout ${classLayout.id} requires $encoding, configured ${simpleCodec.encoding}" }
+        return SimpleCodecAdapter(simpleCodec, classLayout)
+    }
 }

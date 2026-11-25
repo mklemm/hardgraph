@@ -8,6 +8,7 @@ import jakarta.transaction.TransactionSynchronizationRegistry
 import net.codesup.hardgraph.objectio.store.ObjectStore
 import net.codesup.hardgraph.objectio.store.ServerSession
 import java.util.UUID
+import net.codesup.hardgraph.objectio.store.VersionId
 import kotlin.reflect.KClass
 
 /**
@@ -24,9 +25,14 @@ class JtaObjectStore(
 
     /** A reusable facade suitable for a CDI producer. Each operation uses the caller's transaction. */
     fun sessionResource(): JtaSession = object : JtaSession {
-        override fun <T : Any> put(value: T): UUID = currentSession().put(value)
-        override fun <T : Any> get(id: UUID, type: KClass<T>): T = currentSession().get(id, type)
-        override fun delete(id: UUID) = currentSession().delete(id)
+        override fun <T : Any> put(value: T, topLevel: Boolean): VersionId = currentSession().put(value, topLevel)
+        override fun <T : Any> get(id: VersionId, type: KClass<T>): T = currentSession().get(id, type)
+        override fun delete(id: VersionId) = currentSession().delete(id)
+        override fun pin(id: VersionId): Boolean = currentSession().pin(id)
+        override fun unpin(id: VersionId): Boolean = currentSession().unpin(id)
+        override fun isPinned(id: VersionId): Boolean = currentSession().isPinned(id)
+        override fun <T : Any> put(id: VersionId, value: T, topLevel: Boolean): VersionId = currentSession().put(id, value, topLevel)
+        override fun <T : Any> getLatest(objectId: UUID, type: KClass<T>): T = currentSession().getLatest(objectId, type)
     }
 
     fun currentSession(): JtaSession {
@@ -43,9 +49,14 @@ class JtaObjectStore(
 
         val resource = OnePhaseResource(service.byteStore, service.session())
         val managed = object : JtaSession {
-            override fun <T : Any> put(value: T): UUID = access { it.put(value) }
-            override fun <T : Any> get(id: UUID, type: KClass<T>): T = access { it.get(id, type) }
-            override fun delete(id: UUID) = access { it.delete(id) }
+            override fun <T : Any> put(value: T, topLevel: Boolean): VersionId = access { it.put(value, topLevel) }
+            override fun <T : Any> get(id: VersionId, type: KClass<T>): T = access { it.get(id, type) }
+            override fun delete(id: VersionId) = access { it.delete(id) }
+            override fun pin(id: VersionId): Boolean = access { it.pin(id) }
+            override fun unpin(id: VersionId): Boolean = access { it.unpin(id) }
+            override fun isPinned(id: VersionId): Boolean = access { it.isPinned(id) }
+            override fun <T : Any> put(id: VersionId, value: T, topLevel: Boolean): VersionId = access { it.put(id, value, topLevel) }
+            override fun <T : Any> getLatest(objectId: UUID, type: KClass<T>): T = access { it.getLatest(objectId, type) }
 
             private fun <T> access(action: (ServerSession) -> T): T {
                 check(transactionRegistry.transactionKey == transactionKey &&
@@ -74,7 +85,12 @@ class JtaObjectStore(
 
 /** Object access within the owning JTA transaction. The coordinator owns session completion. */
 interface JtaSession {
-    fun <T : Any> put(value: T): UUID
-    fun <T : Any> get(id: UUID, type: KClass<T>): T
-    fun delete(id: UUID)
+    fun <T : Any> put(value: T, topLevel: Boolean = true): VersionId
+    fun <T : Any> get(id: VersionId, type: KClass<T>): T
+    fun <T : Any> put(id: VersionId, value: T, topLevel: Boolean = true): VersionId
+    fun <T : Any> getLatest(objectId: UUID, type: KClass<T>): T
+    fun pin(id: VersionId): Boolean
+    fun unpin(id: VersionId): Boolean
+    fun isPinned(id: VersionId): Boolean
+    fun delete(id: VersionId)
 }

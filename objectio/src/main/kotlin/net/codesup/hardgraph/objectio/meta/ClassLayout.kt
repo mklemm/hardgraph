@@ -1,5 +1,6 @@
 package net.codesup.hardgraph.objectio.meta
 
+import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.IdentityManager
 import net.codesup.hardgraph.objectio.codecs.ClassValueCodec
 import net.codesup.hardgraph.objectio.codecs.CodecRegistryBuilder
@@ -8,32 +9,45 @@ import net.codesup.hardgraph.objectio.codecs.ObjectBuilderFactory
 import java.util.*
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
+import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.full.memberProperties
-import net.codesup.hardgraph.objectio.store.toTypeRef
 
 /**
  * @author Mirko Klemm 2026-11-20
  *
  */
 class ClassLayout<T : Any>(
-    val id: UUID,
+    val versionId: VersionId,
     val kClass: KClass<T>,
     val kind: TypeKind,
-    val isSequence: Boolean,
+    val payloadEncoding: PayloadEncoding,
+    val inlineTypeTag: InlineTypeTag,
     val propertyLayouts: List<PropertyLayout<T, *>>,
     val codecFactory: CodecFactory<T>,
     val objectBuilderFactory: ObjectBuilderFactory<T>,
     val identityManager: IdentityManager<T>,
     val updatedVersion: StoredClassLayout?,
     internal val fixedCollectionArguments: List<TypeRef<*>> = emptyList(),
+    val typeParameters: List<TypeParameter> = emptyList(),
+    val supertypes: List<TypeBound> = emptyList(),
+    val classKind: ClassKind = kClass.declarationKind(),
+    val modality: ClassModality = kClass.declarationModality(),
 ) {
-    val isNotFinal: Boolean = !kClass.isFinal && !kClass.java.isEnum
+    val id: VersionId get() = versionId
+
+    val isSequence: Boolean get() = payloadEncoding.isContainer
 
     fun createCodec(codecRegistryBuilder: CodecRegistryBuilder): ClassValueCodec<T> =
         codecFactory.createCodec(codecRegistryBuilder, this)
 
+    internal fun withEncoding(encoding: PayloadEncoding) = ClassLayout(
+        versionId, kClass, kind, encoding, inlineTypeTag, propertyLayouts, codecFactory, objectBuilderFactory,
+        identityManager, updatedVersion, fixedCollectionArguments, typeParameters, supertypes, classKind, modality,
+    )
+
     internal fun historicalLayout(version: StoredClassLayout): ClassLayout<T> {
-        val properties = kClass.memberProperties.associateBy { it.name }
+        val members = if (kClass.java.name == version.layout.className) kClass.declaredMemberProperties else kClass.memberProperties
+        val properties = members.associateBy { it.name }
         val historicalProperties = version.layout.propertyLayouts.map { stored ->
             val property = requireNotNull(properties[stored.name]) {
                 "Layout ${version.id} refers to missing property ${version.layout.className}.${stored.name}"
@@ -41,15 +55,16 @@ class ClassLayout<T : Any>(
             historicalProperty(property, stored)
         }
         return ClassLayout(
-            version.id, kClass, kind, isSequence, historicalProperties,
-            codecFactory, objectBuilderFactory, identityManager, null, fixedCollectionArguments,
+            version.id, kClass, version.layout.kind, version.layout.payloadEncoding, version.layout.inlineTypeTag, historicalProperties,
+            codecFactory, objectBuilderFactory, identityManager, null, fixedCollectionArguments, version.layout.typeParameters, version.layout.supertypes,
+            version.layout.classKind, version.layout.modality,
         )
     }
 
     private fun <V : Any> historicalProperty(
         property: KProperty1<T, V?>,
         stored: StoredPropertyLayout,
-    ): PropertyLayout<T, V> = PropertyLayout(property, stored.type.toTypeRef())
+    ): PropertyLayout<T, V> = PropertyLayout(property, stored)
 }
 
 // An enum entry with a class body may have a JVM subclass of its declaring enum.

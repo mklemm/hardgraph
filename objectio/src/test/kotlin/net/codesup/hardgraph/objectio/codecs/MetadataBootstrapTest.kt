@@ -1,11 +1,11 @@
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSink
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
 import net.codesup.hardgraph.objectio.meta.StoredClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import net.codesup.hardgraph.objectio.meta.ClassRegistryBuilder
-import net.codesup.hardgraph.objectio.meta.MetadataTracker
 import net.codesup.hardgraph.objectio.meta.StoredClassLayoutStructure
 import net.codesup.hardgraph.objectio.meta.StoredClassRegistry
 import net.codesup.hardgraph.objectio.meta.StoredPropertyLayout
@@ -35,8 +35,8 @@ import kotlin.test.assertSame
 class MetadataBootstrapTest {
     @Test
     fun restoresStarAsTheExistingSingletonAfterReopen() {
-        val objects = mutableMapOf<UUID, StoredObject>()
-        val metadata = mutableMapOf<UUID, StoredObject>()
+        val objects = mutableMapOf<VersionId, StoredObject>()
+        val metadata = mutableMapOf<VersionId, StoredObject>()
         val id = MemoryStore(objects, metadata).use { store ->
             store.objectStore().session().use { session ->
                 session.put(TypeRefTarget.Star).also { session.commit() }
@@ -69,7 +69,7 @@ class MetadataBootstrapTest {
         }
 
         val ids = openStoreAndReadLayoutIds()
-        assertEquals(fixedClassRegistryMetaId, ids.getValue(StoredClassLayout::class))
+        assertEquals(VersionId(fixedClassRegistryMetaId), ids.getValue(StoredClassLayout::class))
         assertEquals(wireTypes.size, ids.values.toSet().size)
         assertEquals(ids, openStoreAndReadLayoutIds())
         val bootstrap = ClassRegistry.build(ClassRegistryBuilder::metaConfig)
@@ -79,22 +79,22 @@ class MetadataBootstrapTest {
 
     @Test
     fun reopensMetadataWithAReferenceToTheUnchangedPreviousVersion() {
-        val objects = mutableMapOf<UUID, StoredObject>()
-        val metadata = mutableMapOf<UUID, StoredObject>()
+        val objects = mutableMapOf<VersionId, StoredObject>()
+        val metadata = mutableMapOf<VersionId, StoredObject>()
         val old = StoredClassLayout(
-            UUID.randomUUID(),
+            VersionId(UUID.randomUUID()),
             StoredClassLayoutStructure(Note::class.java.name, arrayListOf()),
             null,
         )
         val type = StoredTypeRef(
-            UUID.randomUUID(), false, TypeKind.ValueType,
+            VersionId(UUID.randomUUID()), false, TypeKind.ValueType,
             buildList {
                 add(StoredTypeRef(TypeRefTarget.Parameter(0), false, null))
                 add(StoredTypeRef(TypeRefTarget.Star, true, null))
             },
         )
         val current = StoredClassLayout(
-            UUID.randomUUID(),
+            old.id.next(),
             StoredClassLayoutStructure(Note::class.java.name, listOf(StoredPropertyLayout("title", type))),
             old,
         )
@@ -120,7 +120,7 @@ class MetadataBootstrapTest {
             val bootstrap = ClassRegistry.build(ClassRegistryBuilder::metaConfig)
             store.session(StorePartition.Meta).use { session ->
                 val context = CodecContext(
-                    bootstrap, MetadataTracker.empty(), bootstrap.createCodecs(), session, StorePartition.Meta,
+                    bootstrap, bootstrap.createCodecs(), session, StorePartition.Meta,
                 )
                 val restored = context.load(current.id, StoredClassLayout::class)
                 assertEquals(current, restored)
@@ -194,16 +194,17 @@ class MetadataBootstrapTest {
 
     @Test
     fun rejectsTruncatedRegistryMetadataOnReopen() {
-        val committed = mutableMapOf<UUID, StoredObject>()
-        val metadata = mutableMapOf<UUID, StoredObject>()
-        MemoryStore(committed, metadata).use { store ->
-            store.objectStore { referenceClass(Note::class) }.session().use {
+        val committed = mutableMapOf<VersionId, StoredObject>()
+        val metadata = mutableMapOf<VersionId, StoredObject>()
+        val id = MemoryStore(committed, metadata).use { store ->
+            val objects = store.objectStore { referenceClass(Note::class) }
+            objects.session().use {
                 it.put(Note("metadata", false))
                 it.commit()
             }
+            objects.classRegistry.layoutFor(Note::class).id
         }
-        val (id, record) = metadata.entries.single()
-        metadata[id] = record.copy(bytes = byteArrayOf())
+        metadata[id] = metadata.getValue(id).copy(bytes = byteArrayOf())
 
         MemoryStore(committed, metadata).use { store ->
             assertFailsWith<BufferUnderflowException> { store.objectStore() }
@@ -212,8 +213,8 @@ class MetadataBootstrapTest {
 
     @Test
     fun restoresRegistryLayoutsAndIdsAfterReopeningTheStore() {
-        val committed = mutableMapOf<UUID, StoredObject>()
-        val metadata = mutableMapOf<UUID, StoredObject>()
+        val committed = mutableMapOf<VersionId, StoredObject>()
+        val metadata = mutableMapOf<VersionId, StoredObject>()
         val random = Random(42)
         val notes = List(4) { Note("note-${random.nextInt()}", random.nextBoolean()) }
         val readings = List(4) { Reading(random.nextInt(), random.nextDouble()) }
@@ -252,7 +253,7 @@ class MetadataBootstrapTest {
     }
 
     private data class LayoutSignature(
-        val id: UUID,
+        val id: VersionId,
         val kind: TypeKind,
         val isSequence: Boolean,
         val properties: List<StoredPropertyLayout>,

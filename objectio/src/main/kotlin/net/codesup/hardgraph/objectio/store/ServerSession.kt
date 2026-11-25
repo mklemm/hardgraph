@@ -1,11 +1,10 @@
 package net.codesup.hardgraph.objectio.store
 
-import kotlinx.serialization.SerializationException
+import java.util.UUID
 import net.codesup.hardgraph.objectio.Session
 import net.codesup.hardgraph.objectio.codecs.CodecContext
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.storedObjectClass
-import java.util.*
 import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
 
@@ -23,54 +22,77 @@ class ServerSession internal constructor(
                 for (version in pending.values) {
                     val name = version.layout.className
                     val existing = current[name]
-                    check(existing == null || existing.id == version.id || existing.id == version.previousVersion?.id) {
+                    check(existing == null || existing == version || existing.id == version.previousVersion?.id) {
                         "Layout ID for $name changed since the registry was opened"
                     }
+                }
+                for (version in pending.values) {
+                    if (current[version.layout.className] != version) codecContext.writeLayout(version)
                 }
             }
             storeSession.commit()
             pending.clear()
+            codecContext.clearReads()
         }
     }
 
+    override fun latestId(objectId: UUID): VersionId? = storeSession.latestId(objectId, codecContext.partition)
+
+    override fun <T : Any> put(id: VersionId, value: T, topLevel: Boolean): VersionId =
+        codecContext.store(id, value).also { if (topLevel) pin(it) }
+
+    override fun pin(id: VersionId): Boolean = storeSession.setPinned(id, true, codecContext.partition)
+
+    override fun unpin(id: VersionId): Boolean = storeSession.setPinned(id, false, codecContext.partition)
+
+    override fun isPinned(id: VersionId): Boolean = storeSession.isPinned(id, codecContext.partition)
+
     override fun rollback() {
-        storeSession.rollback()
-        codecContext.pendingLayoutVersions.clear()
+        try {
+            storeSession.rollback()
+        } finally {
+            codecContext.clearReads()
+            codecContext.pendingLayoutVersions.clear()
+        }
     }
 
-    override fun <T : Any> find(id: UUID, kClass: KClass<T>): T? {
+    override fun <T : Any> find(id: VersionId, kClass: KClass<T>): T? {
         return try { codecContext.load(id, kClass) } catch (_: NoSuchElementException) { null }
     }
 
-    override fun <T : Any> get(id: UUID, kClass: KClass<T>): T {
+    override fun <T : Any> get(id: VersionId, kClass: KClass<T>): T {
         return codecContext.load(id, kClass)
     }
 
-    override fun <T : Any> query(predicate: (StoredType, UUID, T) -> Boolean): List<Pair<UUID, T>> {
+    override fun <T : Any> query(predicate: (StoredType, VersionId, T) -> Boolean): List<Pair<VersionId, T>> {
         return codecContext.query(predicate)
     }
 
-    override fun <T : Any> findAll(type: StoredType): List<Pair<UUID, T>> {
+    override fun <T : Any> findAll(type: StoredType): List<Pair<VersionId, T>> {
         return codecContext.findAll(type)
     }
 
-    override fun <T : Any> put(value: T): UUID {
-        return codecContext.store(value)
-    }
+    override fun <T : Any> put(value: T, topLevel: Boolean): VersionId =
+        codecContext.store(value).also { if (topLevel) pin(it) }
 
-    override fun delete(id: UUID) {
+    override fun delete(id: VersionId) {
         storeSession.delete(id, codecContext.partition)
+        codecContext.evictRead(id)
     }
 
     override fun <T : Any> delete(value: T) {
         delete(obtainId(service.classRegistry.layoutFor(value.storedObjectClass()), value))
     }
 
-    private fun <T : Any> obtainId(layout: ClassLayout<T>, value: Any): UUID =
+    private fun <T : Any> obtainId(layout: ClassLayout<T>, value: Any): VersionId =
         layout.identityManager.obtainId(layout.kClass.cast(value))
 
     override fun close() {
-        storeSession.close()
+        try {
+            storeSession.close()
+        } finally {
+            codecContext.clearReads()
+        }
     }
 
 }

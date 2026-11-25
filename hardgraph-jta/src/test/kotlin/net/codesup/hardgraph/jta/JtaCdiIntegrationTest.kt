@@ -1,5 +1,6 @@
 package net.codesup.hardgraph.jta
 
+import net.codesup.hardgraph.objectio.store.VersionId
 import com.arjuna.ats.jta.cdi.TransactionExtension
 import jakarta.enterprise.context.Dependent
 import jakarta.enterprise.event.Observes
@@ -16,7 +17,6 @@ import net.codesup.hardgraph.store.MVStoreByteStore
 import org.jboss.weld.environment.se.Weld
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
-import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -72,7 +72,7 @@ class JtaCdiIntegrationTest {
     @Dependent
     open class ReceiptWriter @Inject constructor(private val session: JtaSession) {
         @Transactional
-        open fun write(receipt: Receipt): UUID = session.put(receipt)
+        open fun write(receipt: Receipt): VersionId = session.put(receipt)
 
         @Transactional
         open fun writeAndReject(receipt: Receipt) {
@@ -82,5 +82,5 @@ class JtaCdiIntegrationTest {
 
     data class Receipt(val number: Int)
 
-    class RejectedWrite(val id: UUID) : RuntimeException()
+    class RejectedWrite(val id: VersionId) : RuntimeException()
 }

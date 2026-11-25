@@ -1,6 +1,9 @@
 package net.codesup.hardgraph.objectio.meta
 
+import net.codesup.hardgraph.objectio.store.toTypeRef
 import net.codesup.hardgraph.objectio.store.toStoredTypeRef
+import kotlin.reflect.KMutableProperty1
+import kotlin.reflect.KVisibility
 import kotlin.reflect.KProperty1
 
 /**
@@ -11,12 +14,19 @@ import kotlin.reflect.KProperty1
 class PropertyLayout<P : Any, T : Any>(
     val prop: KProperty1<P, T?>,
     val typeLayout: TypeRefLayout<P, T>,
+    val declaredType: TypeBound = typeLayout.type.toStoredTypeRef().asInvariantDeclaration(),
+    val visibility: KVisibility? = prop.visibility,
+    val isVar: Boolean = prop is KMutableProperty1<*, *>,
 ) {
 
 
-    constructor(prop: KProperty1<P, T?>, type: TypeRef<T>) : this(prop, TypeRefLayout(type))
+    constructor(prop: KProperty1<P, T?>, type: TypeRef<T>, declaredType: TypeBound = type.toStoredTypeRef().asInvariantDeclaration()) :
+        this(prop, TypeRefLayout(type), declaredType)
+
+    internal constructor(prop: KProperty1<P, T?>, stored: StoredPropertyLayout) :
+        this(prop, TypeRefLayout(stored.type.toTypeRef()), stored.declaredType, stored.visibility, stored.isVar)
 
     val type: TypeRef<T> get() = typeLayout.type
 
-    fun toStoreVersion() = StoredPropertyLayout(prop.name, type.toStoredTypeRef())
+    fun toStoreVersion() = StoredPropertyLayout(prop.name, type.toStoredTypeRef(), declaredType, visibility, isVar)
 }

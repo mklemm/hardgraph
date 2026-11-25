@@ -1,15 +1,27 @@
 package net.codesup.hardgraph.objectio.codecs.impl
 
+import net.codesup.hardgraph.objectio.meta.ProviderId
 import net.codesup.hardgraph.objectio.codecs.ClassValueCodec
 import net.codesup.hardgraph.objectio.codecs.CodecFactory
 import net.codesup.hardgraph.objectio.codecs.CodecRegistryBuilder
 import net.codesup.hardgraph.objectio.meta.ClassLayout
+import net.codesup.hardgraph.objectio.meta.PayloadEncoding
+import net.codesup.hardgraph.objectio.meta.parameterSlot
+import kotlin.reflect.KClass
 
 class DefaultClassValueCodecFactory<T : Any> : CodecFactory<T> {
+    override val providerId: ProviderId? get() = null
+    override fun payloadEncoding(type: KClass<T>, sequence: Boolean): PayloadEncoding = when {
+        !sequence -> PayloadEncoding.OrderedProperties
+        Map::class.java.isAssignableFrom(type.java) -> PayloadEncoding.MapEntries(parameterSlot(0), parameterSlot(1))
+        else -> PayloadEncoding.Sequence(parameterSlot(0))
+    }
+
     override fun createCodec(codecRegistryBuilder: CodecRegistryBuilder, classLayout: ClassLayout<T>): ClassValueCodec<T> =
-        when {
-            !classLayout.isSequence -> DefaultClassValueCodec(classLayout)
-            Map::class.java.isAssignableFrom(classLayout.kClass.java) -> MapClassValueCodec(classLayout)
-            else -> SequenceClassValueCodec(classLayout)
+        when (classLayout.payloadEncoding) {
+            PayloadEncoding.OrderedProperties -> DefaultClassValueCodec(classLayout, codecRegistryBuilder.classRegistry)
+            is PayloadEncoding.MapEntries -> MapClassValueCodec(classLayout)
+            is PayloadEncoding.Sequence -> SequenceClassValueCodec(classLayout)
+            else -> error("Layout ${classLayout.id} requires ${classLayout.payloadEncoding}")
         }
 }

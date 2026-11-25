@@ -2,23 +2,31 @@ package net.codesup.hardgraph.objectio.store
 
 import net.codesup.hardgraph.objectio.codecs.CodecContext
 import net.codesup.hardgraph.objectio.codecs.CodecRegistry
-import net.codesup.hardgraph.objectio.meta.MetadataTracker
+import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 
 class ObjectStore internal constructor(
     val byteStore: ByteStore,
     val classRegistry: ClassRegistry,
-    val metadataTracker: MetadataTracker,
-    val codecRegistry: CodecRegistry
+    val codecRegistry: CodecRegistry,
+    private val modelLayouts: List<ClassLayout<*>> = classRegistry.classes,
 ) {
+    /** Commits the explicitly registered write layouts and their dependencies in one transaction. */
+    fun publishSchema() {
+        session().use { session ->
+            modelLayouts.forEach(session.codecContext::storeClassLayout)
+            session.commit()
+        }
+    }
+
     fun session(partition: StorePartition = StorePartition.Objects): ServerSession {
         val storeSession = byteStore.session(partition)
-        val codecContext = if (partition == StorePartition.Meta) RegistryMetadata.context(storeSession) else CodecContext(
+        val codecContext = if (partition == StorePartition.Meta) RegistryMetadata.context(storeSession, cacheSessionReads = true) else CodecContext(
             classRegistry,
-            metadataTracker,
             codecRegistry,
             storeSession,
             partition,
+            cacheSessionReads = true,
         )
         return ServerSession(this, codecContext, storeSession)
     }

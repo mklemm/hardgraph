@@ -1,5 +1,6 @@
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.store.getVersionId
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.meta.TypeRef
@@ -109,10 +110,10 @@ class InlineSequenceTest {
         assertEquals(2, source.getInt())
         assertEquals("é", source.getNullableString())
         assertNull(source.getNullableString())
-        assertEquals(registry.layoutFor(ArrayList::class).id, source.getUuid())
+        assertEquals(registry.layoutFor(ArrayList::class).id, source.getVersionId())
         payload.putInt(-1)
         store.store(id, record.type, record.bytes)
-        assertFailsWith<IllegalArgumentException> { context.load(id, BuiltInSequences::class) }
+        assertFailsWith<IllegalArgumentException> { context.forPartition(context.partition).load(id, BuiltInSequences::class) }
     }
 
     @Test
@@ -154,7 +155,7 @@ class InlineSequenceTest {
             StoredTypeRef(checkNotNull(PrimitiveCodecs.idFor(String::class)), true, TypeKind.Primitive),
         ), record.type)
         assertEquals(2, fixture.recordCount)
-        assertEquals(4 * Long.SIZE_BYTES, store.load(holderId).bytes.size)
+        assertEquals(2 * 20, store.load(holderId).bytes.size)
 
         val restored = writer.load(holderId, StoredSequences::class)
         assertEquals(list, restored.first)
@@ -162,9 +163,9 @@ class InlineSequenceTest {
         assertEquals<List<Any?>>(list, writer.load(listId, ArrayList::class))
 
         store.store(listId, record.type.copy(arguments = listOf(assertIs<StoredTypeRef>(record.type.arguments.single()).copy(isNullable = false))), record.bytes)
-        assertFailsWith<IllegalArgumentException> { writer.load(holderId, StoredSequences::class) }
+        assertFailsWith<IllegalArgumentException> { writer.forPartition(writer.partition).load(holderId, StoredSequences::class) }
         store.store(listId, StoredType(record.type.typeId), record.bytes)
-        assertFailsWith<IllegalArgumentException> { writer.load(listId, ArrayList::class) }
+        assertFailsWith<IllegalArgumentException> { writer.forPartition(writer.partition).load(listId, ArrayList::class) }
     }
 
     @Test
@@ -221,7 +222,7 @@ class InlineSequenceTest {
         assertEquals(StoredType(containerType, StoredTypeRef(entityType, true, TypeKind.ValueType)), inlineRecord.type)
         assertEquals(StoredType(containerType, StoredTypeRef(entityType, true, TypeKind.ReferenceType)), referenceRecord.type)
         assertEquals(Int.SIZE_BYTES * 2 + Byte.SIZE_BYTES * 2, inlineRecord.bytes.size)
-        assertEquals(Int.SIZE_BYTES + Long.SIZE_BYTES * 2 + Byte.SIZE_BYTES * 2, referenceRecord.bytes.size)
+        assertEquals(Int.SIZE_BYTES + 20 + Byte.SIZE_BYTES * 2, referenceRecord.bytes.size)
         assertEquals(4, fixture.recordCount)
 
         val restored = writer.load(id, MixedElementKinds::class)
@@ -253,10 +254,10 @@ class InlineSequenceTest {
         assertEquals(StoredTypeRef(registry.layoutFor(Entity::class).id, false, TypeKind.ValueType), record.type.elementType)
 
         val payload = ByteBufferDataSource(ByteBuffer.wrap(store.load(id).bytes))
-        assertEquals(registry.layoutFor(ArrayList::class).id, payload.getUuid())
+        assertEquals(registry.layoutFor(ArrayList::class).id, payload.getVersionId())
         assertEquals(1, payload.getInt())
         assertEquals(42, payload.getInt())
-        assertEquals(storedListId, payload.getUuid())
+        assertEquals(storedListId, payload.getVersionId())
 
         val restored = writer.load(id, MixedPropertyKinds::class)
         assertEquals(42, restored.inlineList.single().number)

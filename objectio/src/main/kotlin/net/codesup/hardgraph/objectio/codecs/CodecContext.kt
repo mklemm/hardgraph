@@ -1,5 +1,6 @@
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import net.codesup.hardgraph.objectio.codecs.impl.standardMapFactories
@@ -19,26 +20,34 @@ import kotlin.reflect.full.cast
 
 class CodecContext internal constructor(
     val classRegistry: ClassRegistry,
-    private val metadataTracker: MetadataTracker,
     private val codecRegistry: CodecRegistry,
     val storeSession: ByteStoreSession,
     val partition: StorePartition = StorePartition.Objects,
+    private val cacheSessionReads: Boolean = false,
 ) {
 
-    internal val pendingLayoutVersions = mutableMapOf<UUID, StoredClassLayout>()
+    internal val pendingLayoutVersions = mutableMapOf<VersionId, StoredClassLayout>()
 
-    private val referenceTracker = IdentityHashMap<Any, UUID>()
+    private val referenceTracker = IdentityHashMap<Any, VersionId>()
 
     private class LoadTracker {
-        val objects = mutableMapOf<UUID, Pair<StoredType, Any>>()
-        val reading = mutableSetOf<UUID>()
+        val objects = mutableMapOf<VersionId, Pair<StoredType, Any>>()
+        val reading = mutableSetOf<VersionId>()
     }
 
     private var loadTracker: LoadTracker? = null
 
+    internal fun evictRead(id: VersionId) {
+        loadTracker?.objects?.remove(id)
+    }
+
+    internal fun clearReads() {
+        loadTracker = null
+    }
+
     fun forPartition(partition: StorePartition): CodecContext {
         if (partition == StorePartition.Meta) return RegistryMetadata.context(storeSession)
-        return CodecContext(classRegistry, metadataTracker, codecRegistry, storeSession, partition)
+        return CodecContext(classRegistry, codecRegistry, storeSession, partition)
     }
 
     private val metaContext:CodecContext by lazy {
@@ -122,7 +131,7 @@ class CodecContext internal constructor(
     }
 
     internal fun <T : Any> forRuntimeId(
-        argument: CodecArgument<T>, typeId: UUID,
+        argument: CodecArgument<T>, typeId: VersionId,
     ): CodecArgument<out T> {
         val declared = argument.type
         if (typeId == declared.typeId) return argument
@@ -131,7 +140,7 @@ class CodecContext internal constructor(
         val arguments = when {
             layout.kClass == declaredClass -> argument.arguments
             layout.fixedCollectionArguments.isNotEmpty() -> layout.fixedCollectionArguments.map { bind(it) }
-            else -> runtimeTypeArguments(argument, layout.kClass)
+            else -> classRegistry.runtimeTypeArguments(argument, layout)
         }
         val refs = if (layout.kClass == declaredClass) declared.arguments else arguments.map { it.type }
         validateArity(layout, refs.size)
@@ -142,24 +151,35 @@ class CodecContext internal constructor(
         )
     }
 
-    fun store(value: Any): UUID =
+    fun store(value: Any): VersionId =
         storeChecked(value, bindClassCodec(getCodecByClass(value.storedObjectClass()), emptyList()))
 
-    fun <T : Any> store(value: T, type: TypeRef<T>): UUID = storeBound(value, bind(type))
+    fun store(id: VersionId, value: Any): VersionId =
+        storeChecked(value, bindClassCodec(getCodecByClass(value.storedObjectClass()), emptyList()), id)
 
-    fun <T : Any> store(value: T, codec: ClassValueCodec<T>, arguments: List<CodecArgument<*>> = emptyList()): UUID =
+    fun <T : Any> store(value: T, type: TypeRef<T>): VersionId = storeBound(value, bind(type))
+
+    fun <T : Any> store(value: T, codec: ClassValueCodec<T>, arguments: List<CodecArgument<*>> = emptyList()): VersionId =
         storeBound(value, bindClassCodec(codec, arguments))
 
-    private fun <T : Any> storeChecked(value: Any, binding: CodecArgument<T>): UUID =
-        storeBound(binding.codec.valueClass.cast(value), binding)
+    private fun <T : Any> storeChecked(value: Any, binding: CodecArgument<T>, id: VersionId? = null): VersionId =
+        storeBound(binding.codec.valueClass.cast(value), binding, id)
 
-    private fun <T : Any> storeBound(value: T, binding: CodecArgument<T>): UUID {
+    private fun <T : Any> storeBound(value: T, binding: CodecArgument<T>, id: VersionId? = null): VersionId {
         val layout = binding.classLayout()
+        classRegistry.requireWritableLayout(layout.id)
         val type = binding.storedType()
-        val objectId = layout.identityManager.obtainId(value)
+        val objectId = id ?: layout.identityManager.obtainId(value)
         val bytes = ByteArrayOutputStream()
         StreamDataSink(bytes).use { sink -> binding.codec.encode(this, value, sink, binding.arguments) }
-        storeSession.store(objectId, type, bytes.toByteArray(), partition)
+        val payload = bytes.toByteArray()
+        if (!storeSession.insert(objectId, type, payload, partition)) {
+            val existing = storeSession.load(objectId, partition)
+            check(existing.type == type && existing.bytes.contentEquals(payload)) {
+                "Object version $objectId already contains different data"
+            }
+        }
+        if (id != null) layout.identityManager.assignId(value, id)
         referenceTracker[value] = objectId
         if (partition == StorePartition.Objects) {
             storeClassLayout(layout)
@@ -171,27 +191,46 @@ class CodecContext internal constructor(
     private fun validateArity(layout: ClassLayout<*>, count: Int) {
         val expected = when {
             !layout.isSequence -> layout.kClass.typeParameters.size
-            Map::class.java.isAssignableFrom(layout.kClass.java) -> 2
+            layout.payloadEncoding is PayloadEncoding.MapEntries -> 2
             layout.kClass == ConcurrentHashMap.KeySetView::class -> 2
             else -> 1
         }
         require(count == expected) { "${layout.kClass.qualifiedName} requires $expected type arguments, got $count" }
     }
 
+    internal fun writeLayout(version: StoredClassLayout) { metaContext.store(version) }
+
     internal fun storeClassLayout(layout: ClassLayout<*>) {
+        classRegistry.requireWritableLayout(layout.id)
         if (partition != StorePartition.Objects) return
         val version = layout.updatedVersion ?: return
-        try {
-            storeSession.load(version.id, StorePartition.Meta)
-            return
-        } catch (_: NoSuchElementException) {
-            metaContext.store(version)
-            pendingLayoutVersions[version.id] = version
+        if (version.id in pendingLayoutVersions) return
+        pendingLayoutVersions[version.id] = version
+        when (val encoding = layout.payloadEncoding) {
+            is PayloadEncoding.Sequence -> storeTypeDependencies(encoding.element.toTypeRef<Any>())
+            is PayloadEncoding.MapEntries -> {
+                storeTypeDependencies(encoding.key.toTypeRef<Any>())
+                storeTypeDependencies(encoding.value.toTypeRef<Any>())
+            }
+            else -> Unit
         }
-        for (property in layout.propertyLayouts) storeTypeDependencies(property.type)
+        fun storeBound(bound: TypeBound) {
+            val target = bound.target
+            if (target is TypeRefTarget.Layout && PrimitiveCodecs.classFor(target.id) == null) {
+                storeClassLayout(requireNotNull(classRegistry.layoutById(target.id)))
+            }
+            bound.arguments.forEach(::storeBound)
+        }
+        layout.supertypes.forEach(::storeBound)
+        layout.typeParameters.forEach { it.upperBounds.forEach(::storeBound) }
+        for (property in layout.propertyLayouts) {
+            storeTypeDependencies(property.type)
+            storeBound(property.declaredType)
+        }
+        layout.fixedCollectionArguments.forEach(::storeTypeDependencies)
     }
 
-    private fun storeTypeDependencies(argument: TypeRef<*>) {
+    internal fun storeTypeDependencies(argument: TypeRef<*>) {
         if (argument.target !is TypeRefTarget.Layout) return
         if (argument.typeKind != TypeKind.Primitive) {
             storeClassLayout(classRegistry.layoutFor(argument))
@@ -199,32 +238,31 @@ class CodecContext internal constructor(
         argument.arguments.forEach(::storeTypeDependencies)
     }
 
-    internal fun <T : Any> storeOrReferenceChecked(value: Any, binding: CodecArgument<T>): UUID {
+    internal fun <T : Any> storeOrReferenceChecked(value: Any, binding: CodecArgument<T>): VersionId {
         // Layout versions are immutable and their record IDs are known across sessions.
         val id = if (partition == StorePartition.Meta && value is StoredClassLayout) {
             value.id
         } else {
-            referenceTracker[value] ?: return storeChecked(value, binding)
+            referenceTracker[value] ?: binding.classLayout().identityManager.obtainId(binding.codec.valueClass.cast(value))
         }
         val type = try {
             storeSession.load(id, partition).type
         } catch (_: NoSuchElementException) {
             return storeChecked(value, binding)
         }
-        require(type == binding.storedType()) { "Object $id is already stored with incompatible type metadata" }
+        require(type == forRuntimeId(binding, type.typeId).storedType()) { "Object $id is already stored with incompatible type metadata" }
         return id
     }
 
-    fun <T : Any> load(id: UUID, kClass: KClass<T>): T = loadStored(id) { type ->
+    fun <T : Any> load(id: VersionId, kClass: KClass<T>): T = loadStored(id) { type ->
         val layout = classRegistry.runtimeLayoutFor(type.typeId, kClass)
         codecForStoredType(layout, type.arguments)
     }
 
-    fun <T : Any> query(predicate: (StoredType,UUID,T) -> Boolean): List<Pair<UUID,T>> {
-        val potentialResults = mutableListOf<Pair<UUID, T>>()
+    fun <T : Any> query(predicate: (StoredType,VersionId,T) -> Boolean): List<Pair<VersionId,T>> {
+        val potentialResults = mutableListOf<Pair<VersionId, T>>()
         val rawResults = storeSession.queryBytes(partition) { type, objectId, bytes ->
-            val codec = getCodecForQueriedObject<T>(objectId, type)
-            val decoded = codec.codec.decode(this, objectId, ByteBufferDataSource(ByteBuffer.wrap(bytes)), codec.arguments)
+            val decoded = loadScanned<T>(objectId, type, bytes)
             potentialResults.add(Pair(objectId,decoded))
             predicate(type, objectId, decoded)
         }
@@ -232,17 +270,22 @@ class CodecContext internal constructor(
             rawResults.any { pr.first == it.first }
         }    }
 
-    fun <T : Any> findAll(kClass: KClass<T>): List<Pair<UUID,T>>  = findAll(StoredType(classRegistry.layoutFor(kClass).id))
+    fun <T : Any> findAll(kClass: KClass<T>): List<Pair<VersionId,T>>  = findAll(StoredType(classRegistry.layoutFor(kClass).id))
 
-    fun <T : Any> findAll(type: StoredType): List<Pair<UUID,T>> {
+    fun <T : Any> findAll(type: StoredType): List<Pair<VersionId,T>> {
         return storeSession.loadAll(type, partition).map { (id, obj) ->
-            val codec = getCodecForQueriedObject<T>(id, obj.type)
-            val decoded = codec.codec.decode(this, id, ByteBufferDataSource(ByteBuffer.wrap(obj.bytes)), codec.arguments)
-            Pair(id,decoded)
+            id to loadScanned<T>(id, obj.type, obj.bytes)
         }
     }
 
-    private fun <T : Any> getCodecForQueriedObject(id: UUID, type: StoredType): CodecArgument<T> {
+    private fun <T : Any> loadScanned(id: VersionId, type: StoredType, bytes: ByteArray): T =
+        loadStored(
+            id,
+            readRecord = { StoredObject(type, bytes) },
+            decode = { codec, payload -> decodeStored(codec, id, ByteBufferDataSource(ByteBuffer.wrap(payload))) },
+        ) { getCodecForQueriedObject<T>(id, it) }
+
+    private fun <T : Any> getCodecForQueriedObject(id: VersionId, type: StoredType): CodecArgument<T> {
         val layout = requireNotNull(classRegistry.layoutById(type.typeId)) {
             "Unknown encoded type ID ${type.typeId} for object $id"
         }
@@ -256,16 +299,27 @@ class CodecContext internal constructor(
     ): CodecArgument<T> =
         bind(TypeRef(layout.id, false, layout.kind, arguments.map { it.toTypeRef<Any>() }))
 
-    fun <T : Any> load(id: UUID, codec: ClassValueCodec<T>, arguments: List<CodecArgument<*>> = emptyList()): T =
+    fun <T : Any> load(id: VersionId, codec: ClassValueCodec<T>, arguments: List<CodecArgument<*>> = emptyList()): T =
         loadStored(id) { bindClassCodec(codec, arguments) }
 
-    fun <T : Any> load(id: UUID, type: TypeRef<T>): T =
+    fun <T : Any> load(id: VersionId, type: TypeRef<T>): T =
         loadStored(id) { bind(type) }
 
-    internal fun <T : Any> loadReference(id: UUID, declared: CodecArgument<T>): T =
+    internal fun requireLatestId(objectId: UUID): VersionId =
+        storeSession.latestId(objectId, partition)
+            ?: throw NoSuchElementException("No stored versions for object $objectId")
+
+    internal fun <T : Any> loadReference(id: VersionId, declared: CodecArgument<T>): T =
         loadStored(id) { forRuntimeId(declared, it.typeId) }
 
-    private fun <T : Any> loadStored(id: UUID, codecFor: (StoredType) -> CodecArgument<out T>): T = withLoadTracker {
+    private fun <T : Any> loadStored(
+        id: VersionId,
+        readRecord: () -> StoredObject = { storeSession.load(id, partition) },
+        decode: (CodecArgument<out T>, ByteArray) -> T = { codec, bytes ->
+            StreamDataSource(ByteArrayInputStream(bytes)).use { decodeStored(codec, id, it) }
+        },
+        codecFor: (StoredType) -> CodecArgument<out T>,
+    ): T = withLoadTracker {
         val session = checkNotNull(loadTracker)
         val cached = session.objects[id]
         if (cached != null) {
@@ -273,11 +327,9 @@ class CodecContext internal constructor(
         } else {
             check(session.reading.add(id)) { "Cannot construct cyclic reference to object $id" }
             try {
-                val record = storeSession.load(id, partition)
+                val record = readRecord()
                 val codec = checkedCodec(id, record.type, codecFor)
-                val value = StreamDataSource(ByteArrayInputStream(record.bytes)).use {
-                    codec.codec.decode(this@CodecContext, id, it, codec.arguments)
-                }
+                val value = decode(codec, record.bytes)
                 session.objects[id] = record.type to value
                 value
             } finally {
@@ -293,12 +345,17 @@ class CodecContext internal constructor(
         try {
             return read()
         } finally {
-            loadTracker = null
+            if (!cacheSessionReads) loadTracker = null
         }
     }
 
+    private fun <T : Any> decodeStored(codec: CodecArgument<T>, id: VersionId, source: DataSource): T =
+        codec.codec.decode(this, id, source, codec.arguments).also {
+            codec.classLayout().identityManager.assignId(it, id)
+        }
+
     private fun <T : Any> checkedCodec(
-        id: UUID,
+        id: VersionId,
         type: StoredType,
         codecFor: (StoredType) -> CodecArgument<out T>,
     ): CodecArgument<out T> = codecFor(type).also { codec ->

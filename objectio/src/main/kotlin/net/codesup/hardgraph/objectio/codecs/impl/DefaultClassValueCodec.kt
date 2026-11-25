@@ -1,5 +1,6 @@
 package net.codesup.hardgraph.objectio.codecs.impl
 
+import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.codecs.ClassValueCodec
@@ -8,17 +9,43 @@ import net.codesup.hardgraph.objectio.codecs.ObjectBuilder
 import net.codesup.hardgraph.objectio.codecs.CodecArgument
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.PropertyLayout
-import java.util.UUID
+import net.codesup.hardgraph.objectio.meta.inheritedFields
+import net.codesup.hardgraph.objectio.meta.ClassRegistry
+import kotlin.reflect.KProperty1
+import kotlin.reflect.full.memberProperties
 import kotlin.reflect.jvm.jvmErasure
 
-class DefaultClassValueCodec<T : Any>(override val supportedClassLayout: ClassLayout<T>) : ClassValueCodec<T> {
+class DefaultClassValueCodec<T : Any>(
+    override val supportedClassLayout: ClassLayout<T>,
+    registry: ClassRegistry? = null,
+) : ClassValueCodec<T> {
+    private val fields = registry?.let { lazy { resolveFields(it) } }
+
+    private fun resolveFields(registry: ClassRegistry): List<PropertyLayout<T, *>> {
+        val descriptor = registry.descriptor(supportedClassLayout.id)
+        val inherited = descriptor.inheritedFields(registry::descriptor)
+        if (inherited.isEmpty()) return supportedClassLayout.propertyLayouts
+        val aliasAccessors by lazy { supportedClassLayout.kClass.memberProperties.associateBy { it.name } }
+        return supportedClassLayout.propertyLayouts + inherited.map { (ownerId, field) ->
+            val prop = if (descriptor.className == supportedClassLayout.kClass.java.name) {
+                val owner = requireNotNull(registry.layoutById(ownerId))
+                require(owner.kClass.java.isAssignableFrom(supportedClassLayout.kClass.java)) {
+                    "Inherited field ${field.name} requires ${owner.kClass.java.name} on ${supportedClassLayout.kClass.java.name}"
+                }
+                @Suppress("UNCHECKED_CAST")
+                (owner.propertyLayouts.first { it.prop.name == field.name }.prop as KProperty1<T, Any?>)
+            } else aliasAccessors.getValue(field.name)
+            PropertyLayout(prop, field)
+        }
+    }
+
     override fun encode(context: CodecContext, value: T, sink: DataSink, arguments: List<CodecArgument<*>>) {
-        for (property in supportedClassLayout.propertyLayouts) {
+        for (property in fields?.value ?: resolveFields(context.classRegistry)) {
             encodeProperty(context, property, value, sink, arguments)
         }
     }
 
-    override fun decode(context: CodecContext, id: UUID, source: DataSource, arguments: List<CodecArgument<*>>): T =
+    override fun decode(context: CodecContext, id: VersionId, source: DataSource, arguments: List<CodecArgument<*>>): T =
         context.withLoadTracker {
             val builder = supportedClassLayout.objectBuilderFactory.objectBuilder(supportedClassLayout, context, id)
             decodeProperties(context, source, builder, arguments)
@@ -31,7 +58,7 @@ class DefaultClassValueCodec<T : Any>(override val supportedClassLayout: ClassLa
         objectBuilder: ObjectBuilder<Child>,
         arguments: List<CodecArgument<*>>,
     ) {
-        for (property in supportedClassLayout.propertyLayouts) {
+        for (property in fields?.value ?: resolveFields(context.classRegistry)) {
             decodeProperty(context, property, source, objectBuilder, arguments)
         }
     }

@@ -1,5 +1,7 @@
 package net.codesup.hardgraph.objectio.codecs.impl
 
+import net.codesup.hardgraph.objectio.meta.ProviderId
+import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilder
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilderFactory
@@ -12,7 +14,8 @@ import kotlin.reflect.KProperty1
 object InlineSequenceObjectBuilderStrategy : ObjectBuilderStrategy {
     override fun <T : Any> factory(kClass: KClass<T>): ObjectBuilderFactory<T> {
         return object : ObjectBuilderFactory<T> {
-            override fun objectBuilder(classLayout: ClassLayout<T>, codecContext: CodecContext, id: UUID): ObjectBuilder<T> =
+            override val providerId: ProviderId? get() = null
+            override fun objectBuilder(classLayout: ClassLayout<T>, codecContext: CodecContext, id: VersionId): ObjectBuilder<T> =
                 InlineSequenceObjectBuilder(kClass)
 
             override fun resolveProperties(): Set<KProperty1<T, *>> {

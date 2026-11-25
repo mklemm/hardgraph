@@ -1,5 +1,7 @@
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.store.VersionId
+import net.codesup.hardgraph.objectio.store.getVersionId
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
@@ -139,7 +141,7 @@ class CodecContextTest {
     }
 
     @Test
-    fun storedReferencesUseOnlyUuidsAndResolveTypeFromStoreMetadata() {
+    fun storedReferencesUseExactVersionIdsAndResolveTypeFromStoreMetadata() {
         val (session, registry, _, context) = testClasses {
             referenceClass(Holder::class) {}
             referenceClass(Leaf::class) {}
@@ -153,10 +155,10 @@ class CodecContextTest {
         val leafId = registry.layoutFor(Leaf::class).identityManager.obtainId(leaf)
         val holderRecord = store.load(holderId)
         assertEquals(holderLayout.id, holderRecord.type.typeId)
-        assertEquals(Byte.SIZE_BYTES + 4 * Long.SIZE_BYTES, holderRecord.bytes.size)
+        assertEquals(Byte.SIZE_BYTES + 2 * 20, holderRecord.bytes.size)
         StreamDataSource(ByteArrayInputStream(holderRecord.bytes)).use {
-            assertEquals(leafId, it.getNullableUuid())
-            assertEquals(leafId, it.getUuid())
+            assertEquals(leafId, it.nullable { getVersionId() })
+            assertEquals(leafId, it.getVersionId())
         }
         val leafRecord = store.load(leafId)
         assertEquals(leafLayout.id, leafRecord.type.typeId)
@@ -173,7 +175,7 @@ class CodecContextTest {
         val openOnlyId = context.store(Holder(null, leaf))
         assertEquals(42, assertIs<Leaf>(context.load(openOnlyId, Holder::class).value).inherited)
         store.store(leafId, StoredType(holderLayout.id), leafRecord.bytes)
-        assertFailsWith<IllegalArgumentException> { context.load(openOnlyId, Holder::class) }
+        assertFailsWith<IllegalArgumentException> { context.forPartition(context.partition).load(openOnlyId, Holder::class) }
     }
 
     @Test
@@ -201,11 +203,11 @@ class CodecContextTest {
         val record = store.load(id)
         val encoded = ByteBuffer.wrap(record.bytes)
         encoded.position(Byte.SIZE_BYTES) // Presence byte
-        assertEquals(leaf.id, UUID(encoded.long, encoded.long))
+        assertEquals(leaf.id, VersionId(UUID(encoded.long, encoded.long), encoded.int.toUInt()))
         encoded.position(Byte.SIZE_BYTES)
-        encoded.putLong(holder.id.mostSignificantBits).putLong(holder.id.leastSignificantBits)
+        encoded.putLong(holder.id.objectId.mostSignificantBits).putLong(holder.id.objectId.leastSignificantBits).putInt(holder.id.id.toInt())
         store.store(id, record.type, record.bytes)
-        assertFailsWith<IllegalArgumentException> { context.load(id, codec) }
+        assertFailsWith<IllegalArgumentException> { context.forPartition(context.partition).load(id, codec) }
     }
 
     open class Base(val inherited: Int)

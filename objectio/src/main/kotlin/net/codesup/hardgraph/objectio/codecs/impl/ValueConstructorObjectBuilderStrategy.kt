@@ -1,5 +1,7 @@
 package net.codesup.hardgraph.objectio.codecs.impl
 
+import net.codesup.hardgraph.objectio.meta.ProviderId
+import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.TypeRefLayout
 import net.codesup.hardgraph.objectio.meta.PropertyLayout
@@ -27,13 +29,14 @@ class ValueConstructorObjectBuilderStrategy : ObjectBuilderStrategy {
 }
 
 class ValueConstructorObjectBuilderFactory<T : Any>(private val kClass: KClass<T>) : ObjectBuilderFactory<T> {
+    override val providerId: ProviderId? get() = null
     val constructor: KFunction<T> by lazy {
         requireNotNull(kClass.primaryConstructor) {
             "Class ${kClass.qualifiedName} must have a primary constructor."
         }
     }
 
-    override fun objectBuilder(classLayout: ClassLayout<T>, codecContext: CodecContext, id: UUID): ObjectBuilder<T> {
+    override fun objectBuilder(classLayout: ClassLayout<T>, codecContext: CodecContext, id: VersionId): ObjectBuilder<T> {
         return ValueConstructorObjectBuilder(classLayout, id, constructor)
     }
 
@@ -47,7 +50,7 @@ class ValueConstructorObjectBuilderFactory<T : Any>(private val kClass: KClass<T
 
 class ValueConstructorObjectBuilder<P : Any>(
     val classLayout: ClassLayout<P>,
-    val id: UUID,
+    val id: VersionId,
     val constructor: KFunction<P>
 ) : ObjectBuilder<P> {
     private val propertyValues = mutableMapOf<KParameter, Any?>()

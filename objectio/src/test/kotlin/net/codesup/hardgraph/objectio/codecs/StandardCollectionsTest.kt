@@ -1,5 +1,6 @@
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.store.VersionId
 import com.sun.net.httpserver.Headers
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.objectStore
@@ -10,7 +11,6 @@ import java.util.EnumSet
 import java.util.IdentityHashMap
 import java.util.Properties
 import java.util.TreeMap
-import java.util.UUID
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.enums.EnumEntries
@@ -105,8 +105,8 @@ class StandardCollectionsTest {
 
     @Test
     fun restoresFactoryProducedCollectionsWithAFreshRegistry() {
-        val objects = mutableMapOf<UUID, StoredObject>()
-        val metadata = mutableMapOf<UUID, StoredObject>()
+        val objects = mutableMapOf<VersionId, StoredObject>()
+        val metadata = mutableMapOf<VersionId, StoredObject>()
         val input = Views(
             Collections.unmodifiableList(listOf("first", "second")),
             linkedMapOf("first" to 1, "second" to 2).reversed(),

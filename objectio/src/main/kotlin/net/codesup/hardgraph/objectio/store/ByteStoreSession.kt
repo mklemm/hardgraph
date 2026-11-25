@@ -10,13 +10,25 @@ import java.util.UUID
  *
  */
 interface ByteStoreSession: AutoCloseable {
-    fun store(id: UUID, type:StoredType, value: ByteArray, partition: StorePartition = StorePartition.Objects)
+    fun store(id: VersionId, type:StoredType, value: ByteArray, partition: StorePartition = StorePartition.Objects)
 
-    /** Returns the current record, or throws [NoSuchElementException] if the ID is absent. */
-    fun load(id: UUID, partition: StorePartition = StorePartition.Objects): StoredObject
+    /** Inserts an immutable revision and returns false if the key already exists. */
+    fun insert(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition = StorePartition.Objects): Boolean
 
-    fun queryBytes(partition: StorePartition = StorePartition.Objects, predicate: (StoredType, UUID, ByteArray) -> Boolean): List<Pair<UUID,StoredObject>>
-    fun loadAll(storedType: StoredType, partition: StorePartition = StorePartition.Objects): List<Pair<UUID,StoredObject>>
+    /** Sets root status on an existing revision and returns whether it changed. */
+    fun setPinned(id: VersionId, pinned: Boolean, partition: StorePartition = StorePartition.Objects): Boolean
+
+    fun isPinned(id: VersionId, partition: StorePartition = StorePartition.Objects): Boolean =
+        load(id, partition).pinned
+
+    /** Finds the highest visible revision in the specified history. */
+    fun latestId(objectId: UUID, partition: StorePartition = StorePartition.Objects): VersionId?
+
+    /** Returns the exact record, or throws [NoSuchElementException] if the ID is absent. */
+    fun load(id: VersionId, partition: StorePartition = StorePartition.Objects): StoredObject
+
+    fun queryBytes(partition: StorePartition = StorePartition.Objects, predicate: (StoredType, VersionId, ByteArray) -> Boolean): List<Pair<VersionId,StoredObject>>
+    fun loadAll(storedType: StoredType, partition: StorePartition = StorePartition.Objects): List<Pair<VersionId,StoredObject>>
 
     /** Persists all pending writes as a single transaction. */
     fun commit()
@@ -24,5 +36,5 @@ interface ByteStoreSession: AutoCloseable {
     /** Discards all pending writes and restores the last committed state. */
     fun rollback()
 
-    fun delete(id: UUID, partition: StorePartition = StorePartition.Objects): ByteArray?
+    fun delete(id: VersionId, partition: StorePartition = StorePartition.Objects): ByteArray?
 }

@@ -4,7 +4,6 @@ import net.codesup.hardgraph.objectio.codecs.CodecContext
 import net.codesup.hardgraph.objectio.meta.StoredClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import net.codesup.hardgraph.objectio.meta.ClassRegistryBuilder
-import net.codesup.hardgraph.objectio.meta.MetadataTracker
 import net.codesup.hardgraph.objectio.meta.StoredClassRegistry
 import java.util.UUID
 
@@ -25,7 +24,7 @@ internal class RegistryMetadata(val byteStore: ByteStore) {
         private val bootstrapRegistry = ClassRegistry.build(ClassRegistryBuilder::metaConfig)
         private val bootstrapCodecs = bootstrapRegistry.createCodecs()
 
-        fun context(session: ByteStoreSession): CodecContext =
-            CodecContext(bootstrapRegistry, MetadataTracker.empty(), bootstrapCodecs, session, StorePartition.Meta)
+        fun context(session: ByteStoreSession, cacheSessionReads: Boolean = false): CodecContext =
+            CodecContext(bootstrapRegistry, bootstrapCodecs, session, StorePartition.Meta, cacheSessionReads)
     }
 }

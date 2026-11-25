@@ -5,7 +5,6 @@ import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.meta.TypeRefTarget
-import java.util.UUID
 
 data class StoredTypeRef(
     val target: TypeRefTarget,
@@ -23,10 +22,10 @@ data class StoredTypeRef(
         }
     }
 
-    constructor(typeId: UUID, isNullable: Boolean, kind: TypeKind, arguments: List<StoredTypeRef> = emptyList()) :
+    constructor(typeId: VersionId, isNullable: Boolean, kind: TypeKind, arguments: List<StoredTypeRef> = emptyList()) :
         this(TypeRefTarget.Layout(typeId), isNullable, kind, arguments)
 
-    val typeId: UUID
+    val typeId: VersionId
         get() = requireNotNull((target as? TypeRefTarget.Layout)?.id) { "Unbound stored type reference $target" }
 }
 
@@ -49,7 +48,7 @@ fun DataSource.getStoredTypeRefs(): List<StoredTypeRef> {
 
 fun DataSink.putStoredTypeRef(ref: StoredTypeRef) {
     when (val target = ref.target) {
-        is TypeRefTarget.Layout -> putByte(0).putUuid(target.id)
+        is TypeRefTarget.Layout -> putByte(0).putVersionId(target.id)
         is TypeRefTarget.Parameter -> putByte(1).putInt(target.index)
         TypeRefTarget.Star -> putByte(2)
     }
@@ -60,7 +59,7 @@ fun DataSink.putStoredTypeRef(ref: StoredTypeRef) {
 
 fun DataSource.getStoredTypeRef(): StoredTypeRef {
     val target = when (val tag = getByte().toInt()) {
-        0 -> TypeRefTarget.Layout(getUuid())
+        0 -> TypeRefTarget.Layout(getVersionId())
         1 -> TypeRefTarget.Parameter(getInt())
         2 -> TypeRefTarget.Star
         else -> throw IllegalArgumentException("Unknown stored type reference tag $tag")

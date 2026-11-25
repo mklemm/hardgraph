@@ -2,20 +2,38 @@ package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
+import net.codesup.hardgraph.objectio.meta.PayloadEncoding
 import kotlin.reflect.KClass
 
 class SimpleCodecRegistry() {
     val codecs: MutableMap<KClass<*>, SimpleCodec<*>> = mutableMapOf()
 
+    internal val formats = mutableMapOf<PayloadEncoding.Codec, SimpleCodec<*>>()
+
+    @PublishedApi
+    internal fun <T : Any> register(codec: SimpleCodec<T>): SimpleCodec<T> {
+        val key = codec.encoding as PayloadEncoding.Codec
+        require(formats.putIfAbsent(key, codec) == null) { "Duplicate codec provider $key" }
+        codecs[codec.type] = codec
+        return codec
+    }
+
     companion object {
         fun build(block: SimpleCodecRegistry.() -> Unit): SimpleCodecRegistry =
             SimpleCodecRegistry().apply(block)
 
-        fun <T : Any> enumCodec(type: KClass<T>): SimpleCodec<T> {
+        fun <T : Any> enumCodec(type: KClass<T>, stored: PayloadEncoding.EnumByName? = null): SimpleCodec<T> {
             val constants = requireNotNull(type.java.enumConstants) { "${type.qualifiedName} is not an enum class" }
             val constantsByName = constants.associateBy { (it as Enum<*>).name }
-            return SimpleCodec(type, { putString((it as Enum<*>).name) }) {
+            val encoding = stored ?: PayloadEncoding.EnumByName(constantsByName.keys.sorted())
+            val allowed = encoding.symbols.toSet()
+            return SimpleCodec(type, encoding, {
+                val name = (it as Enum<*>).name
+                require(name in allowed) { "Unknown stored enum symbol '$name'" }
+                putString(name)
+            }) {
                 val name = getString()
+                require(name in allowed) { "Unknown stored enum symbol '$name'" }
                 requireNotNull(constantsByName[name]) { "Unknown enum constant '$name' for ${type.qualifiedName}" }
             }
         }
@@ -25,9 +43,9 @@ class SimpleCodecRegistry() {
     typealias SimpleEncoder<V> = DataSink.(v: V) -> Unit
     typealias SimpleDecoder<V> = DataSource.() -> V
 
-    data class SimpleCodec<T : Any>(val type: KClass<T>, val put: SimpleEncoder<T>, val get: SimpleDecoder<T>)
+    data class SimpleCodec<T : Any>(val type: KClass<T>, val encoding: PayloadEncoding, val put: SimpleEncoder<T>, val get: SimpleDecoder<T>)
 
-    inner class SimpleCodecBuilder<T : Any>(val type: KClass<T>) {
+    inner class SimpleCodecBuilder<T : Any>(val type: KClass<T>, val format: PayloadEncoding.Codec) {
         private lateinit var putFunc: SimpleEncoder<T>
         private lateinit var getFunc: SimpleDecoder<T>
         private var allowSubclasses: Boolean = false
@@ -53,14 +71,14 @@ class SimpleCodecRegistry() {
             }
 
 
-        fun build(): SimpleCodec<T> = SimpleCodec(type, putFunc, getFunc)
+        fun build(): SimpleCodec<T> = SimpleCodec(type, format, putFunc, getFunc)
     }
 
-    inline fun <reified T : Any> codec(noinline writer: SimpleEncoder<T>, noinline reader: SimpleDecoder<T>) =
-        SimpleCodec(T::class, writer, reader).also { codecs[T::class] = it }
+    inline fun <reified T : Any> codec(noinline writer: SimpleEncoder<T>, noinline reader: SimpleDecoder<T>, formatId: String = T::class.java.name, formatVersion: UInt = 1u) =
+        register(SimpleCodec(T::class, PayloadEncoding.Codec(formatId, formatVersion), writer, reader))
 
-    inline fun <reified T : Any> codec(noinline block: SimpleCodecBuilder<T>.() -> Unit) =
-        SimpleCodecBuilder(T::class).apply(block).build().also { codecs[T::class] = it }
+    inline fun <reified T : Any> codec(formatId: String = T::class.java.name, formatVersion: UInt = 1u, noinline block: SimpleCodecBuilder<T>.() -> Unit) =
+        register(SimpleCodecBuilder(T::class, PayloadEncoding.Codec(formatId, formatVersion)).apply(block).build())
 
 
     inline fun <reified T : Any> baseCodec(): SimpleCodec<T> = codecs[T::class] as SimpleCodec<T>

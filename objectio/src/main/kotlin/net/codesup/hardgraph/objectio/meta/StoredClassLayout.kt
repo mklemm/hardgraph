@@ -1,11 +1,16 @@
 package net.codesup.hardgraph.objectio.meta
 
-import java.util.UUID
+import net.codesup.hardgraph.objectio.store.VersionId
 
 /**
- * The layout UUID intentionally appears both as the metadata record key and in the payload,
- * where the default codec reads it as a constructor argument.
+ * The layout version is both the metadata record key and a constructor field.
  */
-data class StoredClassLayout(override val id: UUID, val layout: StoredClassLayoutStructure, val previousVersion: StoredClassLayout?): Identifiable {
+data class StoredClassLayout(override val id: VersionId, val layout: StoredClassLayoutStructure, val previousVersion: StoredClassLayout?): Identifiable {
+    init {
+        require(previousVersion == null || previousVersion.id.next() == id) {
+            "Layout version $id must directly follow its predecessor"
+        }
+    }
+
     fun hasChanges(other: StoredClassLayout) = layout != other.layout
 }

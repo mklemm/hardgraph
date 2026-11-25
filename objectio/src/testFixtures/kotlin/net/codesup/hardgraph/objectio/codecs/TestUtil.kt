@@ -2,7 +2,6 @@ package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import net.codesup.hardgraph.objectio.meta.ClassRegistryBuilder
-import net.codesup.hardgraph.objectio.meta.MetadataTracker
 import net.codesup.hardgraph.objectio.store.ObjectStore
 import net.codesup.hardgraph.objectio.store.ByteStore
 import net.codesup.hardgraph.objectio.store.ServerSession
@@ -24,7 +23,7 @@ fun testClasses(
 
 fun testClasses(store: ByteStore, registry: ClassRegistry): TestSession {
     val codecs = registry.createCodecs()
-    val server = ObjectStore(store, registry, MetadataTracker.empty(), codecs)
+    val server = ObjectStore(store, registry, codecs)
     val session = server.session()
     return TestSession(session, registry, codecs, session.codecContext)
 }

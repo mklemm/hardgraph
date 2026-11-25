@@ -1,18 +1,19 @@
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
-import java.util.UUID
 
-/** Builds base codecs during registry initialization. */
+/** Prebuilds configured codecs and materializes additional read codecs on demand. */
 class CodecRegistryBuilder internal constructor(val classRegistry: ClassRegistry) {
-    private val entries = mutableMapOf<UUID, ClassValueCodec<*>>()
-    private val constructing = mutableSetOf<UUID>()
-    private var finished = false
+    private val entries = mutableMapOf<VersionId, ClassValueCodec<*>>()
+    private val constructing = mutableSetOf<VersionId>()
+    private var initialized = false
 
+    @Synchronized
     fun <T : Any> getOrCreateCodec(layout: ClassLayout<T>): ClassValueCodec<T> {
         entries.findCodec(layout)?.let { return it }
-        check(!finished) { "The codec registry has already been built" }
+        check(!initialized || classRegistry.isDeferredLayout(layout)) { "No registered layout for ${layout.id}" }
         check(constructing.add(layout.id)) { "Recursive codec construction for ${layout.id}" }
         try {
             val codec = layout.createCodec(this)
@@ -28,7 +29,7 @@ class CodecRegistryBuilder internal constructor(val classRegistry: ClassRegistry
 
     internal fun build(): CodecRegistry {
         classRegistry.layoutsForCodecs().forEach { getOrCreateCodec(it) }
-        finished = true
-        return CodecRegistry(entries.toMap())
+        initialized = true
+        return CodecRegistry(entries.toMap(), this)
     }
 }

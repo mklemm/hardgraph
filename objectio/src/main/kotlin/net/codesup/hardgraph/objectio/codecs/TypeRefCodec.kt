@@ -3,6 +3,14 @@ package net.codesup.hardgraph.objectio.codecs
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.TypeKind
+import net.codesup.hardgraph.objectio.store.getStoredTypeRefs
+import net.codesup.hardgraph.objectio.store.putStoredTypeRefs
+import net.codesup.hardgraph.objectio.store.toTypeRef
+import net.codesup.hardgraph.objectio.store.toStoredTypeRef
+import net.codesup.hardgraph.objectio.meta.TypeRefTarget
+import net.codesup.hardgraph.objectio.store.getVersionId
+import net.codesup.hardgraph.objectio.store.putVersionId
+import net.codesup.hardgraph.objectio.meta.InlineTypeTag
 import kotlin.reflect.full.cast
 
 /** Applies a type reference's storage and nullability rules to a value codec. */
@@ -29,7 +37,8 @@ sealed class TypeRefCodec {
         internal fun forArgument(value: CodecArgument<*>): TypeRefCodec = when (requireNotNull(value.type.typeKind) { "A bound type reference requires a type kind" }) {
             TypeKind.Primitive -> PrimitiveTypeRefCodec
             TypeKind.ReferenceType -> ReferenceTypeRefCodec
-            TypeKind.ValueType -> if (value.classLayout().isNotFinal) {
+            TypeKind.SoftReferenceType -> SoftReferenceTypeRefCodec
+            TypeKind.ValueType -> if (value.classLayout().inlineTypeTag == InlineTypeTag.RuntimeLayoutVersionId) {
                 OpenValueTypeRefCodec
             } else {
                 FinalValueTypeRefCodec
@@ -49,11 +58,21 @@ private object PrimitiveTypeRefCodec : TypeRefCodec() {
 private object ReferenceTypeRefCodec : TypeRefCodec() {
     override fun <T : Any> encodeValue(context: CodecContext, value: CodecArgument<T>, input: T, sink: DataSink) {
         val runtime = context.forRuntimeValue(value, input)
-        sink.putUuid(context.storeOrReferenceChecked(input, runtime))
+        sink.putVersionId(context.storeOrReferenceChecked(input, runtime))
     }
 
     override fun <T : Any> decodeValue(context: CodecContext, value: CodecArgument<T>, source: DataSource): T =
-        context.loadReference(source.getUuid(), value)
+        context.loadReference(source.getVersionId(), value)
+}
+
+private object SoftReferenceTypeRefCodec : TypeRefCodec() {
+    override fun <T : Any> encodeValue(context: CodecContext, value: CodecArgument<T>, input: T, sink: DataSink) {
+        val runtime = context.forRuntimeValue(value, input)
+        sink.putUuid(context.storeOrReferenceChecked(input, runtime).objectId)
+    }
+
+    override fun <T : Any> decodeValue(context: CodecContext, value: CodecArgument<T>, source: DataSource): T =
+        context.loadReference(context.requireLatestId(source.getUuid()), value)
 }
 
 private object FinalValueTypeRefCodec : TypeRefCodec() {
@@ -69,13 +88,22 @@ private object FinalValueTypeRefCodec : TypeRefCodec() {
 private object OpenValueTypeRefCodec : TypeRefCodec() {
     override fun <T : Any> encodeValue(context: CodecContext, value: CodecArgument<T>, input: T, sink: DataSink) {
         val runtime = context.forRuntimeValue(value, input)
-        sink.putUuid(runtime.type.typeId)
+        sink.putVersionId(runtime.type.typeId)
+        if (runtime.type.typeId != value.type.typeId) {
+            sink.putStoredTypeRefs(runtime.type.arguments.map { it.toStoredTypeRef() })
+            runtime.type.arguments.forEach(context::storeTypeDependencies)
+        }
         context.storeClassLayout(runtime.classLayout())
         encodeRuntimeValue(context, runtime, input, sink)
     }
 
     override fun <T : Any> decodeValue(context: CodecContext, value: CodecArgument<T>, source: DataSource): T {
-        val runtime = context.forRuntimeId(value, source.getUuid())
+        val runtimeId = source.getVersionId()
+        val runtime = if (runtimeId == value.type.typeId) value else {
+            context.classRegistry.runtimeLayoutFor(runtimeId, value.codec.valueClass)
+            context.argumentFor(value.type.copy(target = TypeRefTarget.Layout(runtimeId),
+                arguments = source.getStoredTypeRefs().map { it.toTypeRef<Any>() }))
+        }
         return runtime.codec.decode(context, inlineObjectId, source, runtime.arguments)
     }
 

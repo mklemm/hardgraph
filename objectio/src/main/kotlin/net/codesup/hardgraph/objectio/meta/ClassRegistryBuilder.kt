@@ -1,13 +1,17 @@
 package net.codesup.hardgraph.objectio.meta
 
+import net.codesup.hardgraph.objectio.store.StoredTypeRef
+import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.IdentityManager
 import net.codesup.hardgraph.objectio.IdentityManagerFactory
+import net.codesup.hardgraph.objectio.codecs.CodecFactory
+import net.codesup.hardgraph.objectio.codecs.OverrideCodecFactory
+import net.codesup.hardgraph.objectio.codecs.ObjectBuilderFactory
 import net.codesup.hardgraph.objectio.codecs.CodecStrategy
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.codecs.SimpleCodecAdapterFactory
 import net.codesup.hardgraph.objectio.codecs.SimpleCodecRegistry
 import net.codesup.hardgraph.objectio.codecs.impl.DefaultClassValueCodecStrategy
-import net.codesup.hardgraph.objectio.codecs.impl.ReferenceTableIdentityManager
 import net.codesup.hardgraph.objectio.codecs.impl.ReferenceTableIdentityManagerFactory
 import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderStrategy
 import java.util.*
@@ -15,30 +19,55 @@ import kotlin.reflect.KClass
 
 class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
 
-    internal companion object {
-        fun fromStored(history: StoredClassRegistry) = ClassRegistryBuilder(history).apply {
-            // Pre-populate builder with persistent data
-            history.currentLayouts().values.forEach { version ->
-                    /* Currently, matching with procedural configuration of a class layout can only happen
-                                        by class name. So, class renames are not yet supported.
-                                        Later, we could introduce a declarative upgrade mechanism, where the DSL builder code
-                                        could have constructs to specify a previous class name or the history UUID directly.
-                                        So, for now, lets init the class by name here...*/
-                    val kClass = loadClass<Any>(version.layout.className)
-                    classes[kClass] = ClassLayoutBuilder.fromStored(this, kClass,version)
-                }
-            }
-
-    }
+    private val heads = history?.currentLayouts().orEmpty()
 
     private val classes = mutableMapOf<KClass<*>, ClassLayoutBuilder<*>>()
+
+    private var explicitModel: Set<KClass<*>>? = null
+    private var recordingModel: MutableSet<KClass<*>>? = null
+
+    internal fun registerModel(configure: ClassRegistryBuilder.() -> Unit): Set<KClass<*>> {
+        classes.values.forEach { it.restoreProviderSelections() }
+        val registered = linkedSetOf<KClass<*>>()
+        recordingModel = registered
+        try {
+            configure()
+        } finally {
+            recordingModel = null
+        }
+        explicitModel = registered
+        return registered
+    }
+
+    internal val codecProviders = ProviderTable<CodecFactory<*>>("codec")
+    internal val builderProviders = ProviderTable<ObjectBuilderFactory<*>>("object builder")
+    internal val identityProviders = ProviderTable<IdentityManager<*>>("identity manager")
+
+    fun <T : Any> codecProvider(id: ProviderId, type: KClass<T>, create: (KClass<T>) -> CodecFactory<T>) =
+        codecProviders.register(id, type, create)
+
+    fun <T : Any> builderProvider(id: ProviderId, type: KClass<T>, create: (KClass<T>) -> ObjectBuilderFactory<T>) =
+        builderProviders.register(id, type, create)
+
+    fun <T : Any> identityProvider(id: ProviderId, type: KClass<T>, create: (KClass<T>) -> IdentityManager<T>) =
+        identityProviders.register(id, type, create)
+
+    /** A strategy can serve multiple target classes, including historical replacements. */
+    fun codecProvider(id: ProviderId, strategy: CodecStrategy) = codecProviders.register(id) { strategy.factory(it) }
+    fun builderProvider(id: ProviderId, strategy: ObjectBuilderStrategy) = builderProviders.register(id) { strategy.factory(it) }
+    fun identityProvider(id: ProviderId, factory: IdentityManagerFactory) =
+        identityProviders.register(id) { factory.identityManager<Any>() }
 
     internal var identityManagerFactory: IdentityManagerFactory = ReferenceTableIdentityManagerFactory()
     internal var objectBuilderStrategy: ObjectBuilderStrategy = ValueConstructorObjectBuilderStrategy()
     internal var codecStrategy: CodecStrategy = DefaultClassValueCodecStrategy()
 
     internal fun <T : Any> classLayoutBuilder(kClass: KClass<T>, fixedId: UUID? = null): ClassLayoutBuilder<T> {
-        val builder = classes.getOrPut(kClass) { ClassLayoutBuilder(this, UUID.randomUUID(), kClass) }
+        recordingModel?.add(kClass)
+        val builder = classes.getOrPut(kClass) {
+            heads[kClass.java.name]?.let { ClassLayoutBuilder.fromStored(this, kClass, it) }
+                ?: ClassLayoutBuilder(this, VersionId(UUID.randomUUID()), kClass)
+        }
         fixedId?.let(builder::useFixedId)
         check(builder.kClass == kClass)
         @Suppress("UNCHECKED_CAST")
@@ -46,6 +75,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
     }
 
     fun identityManagerFactory(identityManagerFactory: IdentityManagerFactory): ClassRegistryBuilder {
+        identityManagerFactory.providerId?.let { identityProvider(it, identityManagerFactory) }
         this.identityManagerFactory = identityManagerFactory
         return this
     }
@@ -84,15 +114,35 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
     }
 
     fun simpleValueClasses(block: SimpleCodecRegistry.() -> Unit) {
-        SimpleCodecRegistry.build(block).codecs.values.forEach { codec ->
-            registerSimpleCodec(codec, TypeKind.ValueType)
+        registerSimpleCodecs(block, TypeKind.ValueType)
+    }
+
+    /** Register raw wire overrides without selecting a class for writing. */
+    fun <T : Any> rawCodecProvider(
+        id: ProviderId, type: KClass<T>, encoder: Encoder<T>? = null, decoder: Decoder<T>? = null,
+    ) {
+        require(encoder != null || decoder != null) { "Supply an encoder or decoder for $id" }
+        codecProvider(id, type) {
+            OverrideCodecFactory(codecStrategy.factory(it), encoder, decoder, PayloadEncoding.Codec(id.name, id.version), false)
         }
     }
 
+    /** Register historical scalar formats for reading without selecting a current write layout. */
+    fun simpleCodecProviders(block: SimpleCodecRegistry.() -> Unit) {
+        SimpleCodecRegistry.build(block).formats.values.forEach { registerSimpleProvider(it) }
+    }
+
+    private fun <T : Any> registerSimpleProvider(codec: SimpleCodecRegistry.SimpleCodec<T>) =
+        codecProvider((codec.encoding as PayloadEncoding.Codec).providerKey, codec.type) { SimpleCodecAdapterFactory(codec) }
+
     fun simpleReferenceClasses(block: SimpleCodecRegistry.() -> Unit) {
-        SimpleCodecRegistry.build(block).codecs.values.forEach { codec ->
-            registerSimpleCodec(codec, TypeKind.ReferenceType)
-        }
+        registerSimpleCodecs(block, TypeKind.ReferenceType)
+    }
+
+    private fun registerSimpleCodecs(block: SimpleCodecRegistry.() -> Unit, kind: TypeKind) {
+        val registry = SimpleCodecRegistry.build(block)
+        registry.formats.values.forEach { registerSimpleProvider(it) }
+        registry.codecs.values.forEach { registerSimpleCodec(it, kind) }
     }
 
     private fun <T : Any> registerSimpleCodec(codec: SimpleCodecRegistry.SimpleCodec<T>, kind: TypeKind) {
@@ -111,12 +161,40 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         kClasses.forEach { kClass -> type(kClass, null, block) }
     }
 
-    fun build(): ClassRegistry {
+    fun build(): ClassRegistry = build(discoverWriteClasses = true)
+
+    internal fun build(discoverWriteClasses: Boolean): ClassRegistry {
+        classes.values.forEach { it.registerRawProvider() }
+        val bindings = mutableMapOf<VersionId, Lazy<ClassLayout<*>>>()
+        val bindingClasses = mutableMapOf<VersionId, KClass<*>>()
+        for (builder in classes.values.toList()) {
+            val name = builder.historicClassName ?: continue
+            val versions = generateSequence(heads[name]) { it.previousVersion }.toList()
+            val range = builder.historicVersions
+            require(range != null || versions.size <= 1) {
+                "Multiple stored layouts for $name. Specify a revision range for ${builder.kClass.java.name}"
+            }
+            val matches = versions.filter { range == null || it.id.id in range }
+            require(matches.isNotEmpty()) { "No stored layout matches $name for ${builder.kClass.java.name}" }
+            for (version in matches) {
+                val previous = bindingClasses.put(version.id, builder.kClass)
+                require(previous == null) {
+                    "Layout ${version.id} claimed by ${previous?.java?.name} and ${builder.kClass.java.name}"
+                }
+                bindings[version.id] = lazy { builder.bindStored(version) }
+            }
+        }
+        val unavailable = unavailableImplicitLayouts()
+        classes.keys.removeAll { it.java.name in unavailable }
+        if (discoverWriteClasses) registerAvailableClasses(bindings.keys, unavailable)
         while (true) {
             val layouts = mutableListOf<ClassLayout<*>>()
-            while (layouts.size < classes.size) {
-                // Properties can register additional layouts while the graph is being built.
-                classes.values.drop(layouts.size).mapTo(layouts) { it.build() }
+            var processed = 0
+            while (processed < classes.size) {
+                // Building properties may discover more current classes.
+                val batch = classes.values.drop(processed)
+                processed += batch.size
+                batch.filter { it.historicClassName == null }.mapTo(layouts) { it.buildWriteLayout() }
             }
             // A changed ID can also change the stored shape of any layout that refers to it.
             // Each restored layout can advance only once, so cyclic references still converge.
@@ -124,8 +202,68 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
             for (layout in layouts) {
                 if (classes.getValue(layout.kClass).advanceVersion(layout)) changed = true
             }
-            if (!changed) return ClassRegistry(layouts, history)
+            if (!changed) return ClassRegistry(layouts, history, bindings, ::bindStoredLayout)
         }
     }
 
+    private fun bindStoredLayout(version: StoredClassLayout): ClassLayout<*> {
+        val name = version.layout.className
+        val type = requireNotNull(availableClass(name)) { "No JVM binding for $name at layout ${version.id}" }
+        return ClassLayoutBuilder.fromStored(this, type, version).bindStored(version)
+    }
+
+    // A missing provider anywhere in a stored graph must not make an unrelated read fail at boot.
+    private fun unavailableImplicitLayouts(): Set<String> {
+        val explicit = (explicitModel ?: classes.keys).mapTo(mutableSetOf()) { it.java.name }
+        val unavailable = mutableSetOf<String>()
+        val schema = history ?: return emptySet()
+        fun requiresUnavailableType(ref: StoredTypeRef): Boolean {
+            val id = (ref.target as? TypeRefTarget.Layout)?.id
+            return (id != null && schema.layout(id)?.layout?.className in unavailable) ||
+                ref.arguments.any(::requiresUnavailableType)
+        }
+        fun requiresUnavailableBound(bound: TypeBound): Boolean {
+            val id = (bound.target as? TypeRefTarget.Layout)?.id
+            return (id != null && schema.layout(id)?.layout?.className in unavailable) ||
+                bound.arguments.any(::requiresUnavailableBound)
+        }
+        do {
+            val size = unavailable.size
+            for ((name, head) in heads) {
+                if (name in explicit || name in unavailable) continue
+                val layout = head.layout
+                val missing = layout.codecProvider?.let { it !in codecProviders } == true ||
+                    layout.builderProvider?.let { it !in builderProviders } == true ||
+                    layout.identityProvider?.let { it !in identityProviders } == true
+                val encodingMissing = when (val encoding = layout.payloadEncoding) {
+                    is PayloadEncoding.Codec -> (layout.rawCodecOverride || layout.codecProvider == null) && encoding.providerKey !in codecProviders
+                    is PayloadEncoding.Sequence -> requiresUnavailableType(encoding.element)
+                    is PayloadEncoding.MapEntries -> requiresUnavailableType(encoding.key) || requiresUnavailableType(encoding.value)
+                    else -> false
+                }
+                val missingBound = layout.typeParameters.any { it.upperBounds.any(::requiresUnavailableBound) }
+                if (missing || encodingMissing || missingBound || layout.supertypes.any(::requiresUnavailableBound) || layout.propertyLayouts.any { requiresUnavailableType(it.type) || requiresUnavailableBound(it.declaredType) }) {
+                    unavailable.add(name)
+                }
+            }
+        } while (size != unavailable.size)
+        return unavailable
+    }
+
+    private fun registerAvailableClasses(boundIds: Set<VersionId>, unavailable: Set<String>) {
+        for ((name, head) in heads) {
+            if (name in unavailable) continue
+            if (generateSequence(head) { it.previousVersion }.any { it.id !in boundIds }) {
+                availableClass(name)?.let { classLayoutBuilder(it) }
+            }
+        }
+    }
+
+    private fun availableClass(name: String): KClass<*>? = try {
+        Class.forName(name, false, javaClass.classLoader).kotlin
+    } catch (_: ClassNotFoundException) {
+        null
+    } catch (_: NoClassDefFoundError) {
+        null
+    }
 }

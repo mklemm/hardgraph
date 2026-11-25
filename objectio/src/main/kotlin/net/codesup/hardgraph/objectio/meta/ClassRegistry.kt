@@ -1,36 +1,111 @@
 package net.codesup.hardgraph.objectio.meta
 
+import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.codecs.CodecRegistry
 import net.codesup.hardgraph.objectio.codecs.CodecRegistryBuilder
-import java.util.UUID
+import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
+import kotlin.reflect.KType
+import kotlin.reflect.KVariance
+import kotlin.reflect.KTypeParameter
 import kotlin.reflect.KClass
 import kotlin.reflect.full.isSubclassOf
 
 class ClassRegistry internal constructor(
     val classes: List<ClassLayout<*>>,
     history: StoredClassRegistry?,
+    bindings: Map<VersionId, Lazy<ClassLayout<*>>>,
+    bindStored: (StoredClassLayout) -> ClassLayout<*>,
 ) {
     companion object {
         fun build(block: ClassRegistryBuilder.() -> Unit): ClassRegistry {
             return ClassRegistryBuilder().apply(block).build()
         }
         fun fromStored(stored: StoredClassRegistry, block: ClassRegistryBuilder.() -> Unit): ClassRegistry {
-            return ClassRegistryBuilder.fromStored(stored).apply(block).build()
+            return ClassRegistryBuilder(stored).apply(block).build()
         }
     }
+    private val storedHistory = history
     private val byId = classes.associateBy { it.id }
     private val byClass = classes.associateBy { it.kClass }
+    private val byName = classes.associateBy { it.kClass.java.name }
+    private val deferredReads = history?.classLayouts.orEmpty()
+        .filter { it.id !in bindings && it.layout.className !in byName }
+        .associate { stored -> stored.id to lazy { bindStored(stored) } }
+
+    private val providerLayouts = history?.classLayouts.orEmpty().filter { it.layout.requiresProvider }.mapTo(mutableSetOf()) { it.id }
+
     private val historicalById = buildMap {
-        val byName = classes.associateBy { it.kClass.java.name }
+        for ((id, layout) in bindings) put(id, layout)
         for (head in history?.currentLayouts()?.values.orEmpty()) {
-            val current = byName.getValue(head.layout.className)
             for (version in generateSequence(head) { it.previousVersion }) {
-                if (version.id != current.id) put(version.id, lazy { current.historicalLayout(version) })
+                if (version.id in bindings || version.id in deferredReads) continue
+                val current = byName.getValue(head.layout.className)
+                if (version.id != current.id) put(version.id, lazy {
+                    if (version.id in providerLayouts || head.id in providerLayouts || current.updatedVersion?.layout?.requiresProvider == true)
+                        bindStored(version)
+                    else current.historicalLayout(version)
+                })
             }
         }
     }
 
-    internal fun layoutById(typeId: UUID): ClassLayout<*>? = byId[typeId] ?: historicalById[typeId]?.value
+    // Validate after resolving the layout so self-referential fields can inspect its JVM class.
+    private val validatedReads = deferredReads.mapValues { (_, deferred) ->
+        lazy { deferred.value.also(::validateReadFields) }
+    }
+
+    private val validatedProviderReads = historicalById.filterKeys { it in providerLayouts }.mapValues { (_, binding) ->
+        lazy { binding.value.also(::validateReadFields) }
+    }
+
+    init {
+        for ((id, binding) in bindings) {
+            require(id !in byId) { "Layout $id claimed by both a historical binding and ${byId[id]?.kClass?.java?.name}" }
+            if (id !in providerLayouts) validateReadFields(binding.value)
+        }
+    }
+
+    private fun validateReadFields(layout: ClassLayout<*>) {
+        for (field in layout.propertyLayouts) {
+            require(acceptsStoredType(layout.kClass, field.prop.returnType, field.declaredType)) {
+                "Incompatible property ${layout.kClass.java.name}.${field.prop.name} for layout ${layout.id}"
+            }
+        }
+    }
+
+    private fun acceptsStoredType(owner: KClass<*>, target: KType, stored: TypeBound, reverse: Boolean = false): Boolean {
+        val narrowsNullability = if (reverse) target.isMarkedNullable && !stored.isNullable else stored.isNullable && !target.isMarkedNullable
+        if (narrowsNullability && target.classifier !is KTypeParameter) return false
+        return when (val ref = stored.target) {
+            TypeRefTarget.Star -> true
+            is TypeRefTarget.Parameter -> owner.typeParameters.getOrNull(ref.index) == target.classifier
+            is TypeRefTarget.Layout -> {
+                val bound = PrimitiveCodecs.classFor(ref.id) ?: (byId[ref.id] ?: historicalById[ref.id]?.value
+                    ?: deferredReads[ref.id]?.value)?.kClass ?: return false
+                val declared = target.classifier as? KClass<*> ?: return false
+                val compatible = if (reverse) declared.isSubclassOf(bound) else bound.isSubclassOf(declared)
+                if (!compatible) return false
+                val args = target.arguments
+                args.isEmpty() || (args.size == stored.arguments.size && args.indices.all { index ->
+                    val projection = args[index]
+                    val argument = projection.type
+                    val persisted = stored.arguments[index]
+                    argument == null || (persisted.target != TypeRefTarget.Star &&
+                        (persisted.variance == KVariance.INVARIANT || projection.variance == persisted.variance) &&
+                        acceptsStoredType(owner, argument, persisted, reverse xor (projection.variance == KVariance.IN)))
+                })
+            }
+        }
+    }
+
+    internal fun descriptor(id: VersionId): StoredClassLayoutStructure =
+        byId[id]?.updatedVersion?.layout ?: requireNotNull(storedHistory?.layout(id)) { "Missing layout $id" }.layout
+
+    internal fun requireWritableLayout(id: VersionId) {
+        require(id in byId) { "Historical binding for layout $id is read-only" }
+    }
+
+    internal fun layoutById(typeId: VersionId): ClassLayout<*>? = byId[typeId] ?: validatedProviderReads[typeId]?.value ?: historicalById[typeId]?.value ?: validatedReads[typeId]?.value
 
     internal fun hasLayoutFor(kClass: KClass<out Any>): Boolean = byClass.containsKey(kClass)
 
@@ -46,7 +121,7 @@ class ClassRegistry internal constructor(
         return layout as ClassLayout<T>
     }
 
-    internal fun <T : Any> runtimeLayoutFor(typeId: UUID, declaredClass: KClass<T>): ClassLayout<out T> {
+    internal fun <T : Any> runtimeLayoutFor(typeId: VersionId, declaredClass: KClass<T>): ClassLayout<out T> {
         val layout = requireNotNull(layoutById(typeId)) { "Unknown encoded type ID $typeId" }
         require(layout.kClass.isSubclassOf(declaredClass)) {
             "Type ID $typeId resolves to ${layout.kClass.qualifiedName}, expected a subtype of ${declaredClass.qualifiedName}"
@@ -55,7 +130,11 @@ class ClassRegistry internal constructor(
         return layout as ClassLayout<out T>
     }
 
-    internal fun layoutsForCodecs(): List<ClassLayout<*>> = classes + historicalById.values.map { it.value }
+    internal fun isDeferredLayout(layout: ClassLayout<*>): Boolean = (deferredReads[layout.id] ?: historicalById[layout.id])?.value === layout
+
+    internal fun layoutsForCodecs(): List<ClassLayout<*>> = classes + historicalById.filterKeys { it !in providerLayouts }.values.map { it.value }.filter {
+        it.payloadEncoding !is PayloadEncoding.Codec && byClass[it.kClass]?.payloadEncoding !is PayloadEncoding.Codec
+    }
 
     private val codecs by lazy { CodecRegistryBuilder(this).build() }
 

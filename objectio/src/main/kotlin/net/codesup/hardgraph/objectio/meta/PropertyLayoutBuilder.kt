@@ -24,6 +24,11 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
     /** Overrides the property kind. Null uses the declared kind. */
     var typeKind: TypeKind? = null
 
+    /** Stores only the history UUID and resolves its latest visible revision when read. */
+    fun softReference() {
+        typeKind = TypeKind.SoftReferenceType
+    }
+
     private val argumentKinds = mutableMapOf<List<Int>, TypeKind>()
 
     /** Overrides the kind at a zero-based path through the property's type arguments. */
@@ -49,7 +54,7 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
         typeKind?.let { overrides[emptyList()] = it }
         val ref = buildTypeRef<T>(type, storedType, emptyList(), overrides)
         require(overrides.isEmpty()) { "Unknown type argument paths ${overrides.keys} for ${property.name}" }
-        return PropertyLayout(property, ref)
+        return PropertyLayout(property, ref, classRegistryBuilder.declarationType(owner, type))
     }
 
     private fun <V : Any> buildTypeRef(
@@ -78,12 +83,10 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
         } else {
             type.arguments.mapIndexed { index, projection ->
                 val argument = projection.type
-                if (argument == null) {
+                // An in-projection gives a lower bound, which cannot select a codec for reading an element.
+                if (argument == null || projection.variance == KVariance.IN) {
                     TypeRef<Any>(TypeRefTarget.Star, true, null)
                 } else {
-                    require(projection.variance != KVariance.IN) {
-                        "Property ${property.name} requires readable type arguments"
-                    }
                     buildTypeRef<Any>(argument, storedArguments.getOrNull(index), path + index, overrides)
                 }
             }
@@ -102,6 +105,7 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
 
 fun <T : Any> ClassRegistryBuilder.createTypeRef(kClass: KClass<T>, isNullable: Boolean): TypeRef<T> {
     return idFor(kClass)?.let { TypeRef(it, isNullable, TypeKind.Primitive) } ?: classLayoutBuilder(kClass).let {
+        require(it.historicClassName == null) { "Current layout refers to read-only binding ${kClass.java.name}" }
         TypeRef(it.id, isNullable, it.typeKind)
     }
 }

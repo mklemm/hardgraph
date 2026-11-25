@@ -1,9 +1,9 @@
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.ClassLayout
-import java.util.UUID
 
 class SimpleCodecAdapter<T : Any>(
     val simpleCodec: SimpleCodecRegistry.SimpleCodec<T>,
@@ -13,6 +13,6 @@ class SimpleCodecAdapter<T : Any>(
         simpleCodec.put(sink, value)
     }
 
-    override fun decode(context: CodecContext, id: UUID, source: DataSource, arguments: List<CodecArgument<*>>): T =
+    override fun decode(context: CodecContext, id: VersionId, source: DataSource, arguments: List<CodecArgument<*>>): T =
         simpleCodec.get(source)
 }

@@ -1,11 +1,68 @@
 package net.codesup.hardgraph.objectio.meta
 
-data class StoredClassRegistry(val classLayouts: List<StoredClassLayout>) {
-    internal fun currentLayouts(): Map<String, StoredClassLayout> =
-        classLayouts.groupBy { it.layout.className }.mapValues { (name, versions) ->
-            val supersededIds = versions.mapNotNull { it.previousVersion?.id }.toSet()
-            val heads = versions.filterNot { it.id in supersededIds }
-            check(heads.size == 1) { "Conflicting layout versions for $name" }
-            heads.single()
+import net.codesup.hardgraph.objectio.store.StoredTypeRef
+import net.codesup.hardgraph.objectio.store.VersionId
+import java.util.UUID
+
+/** An immutable snapshot of the committed layout descriptors. Contains no domain-class bindings. */
+class StoredClassRegistry(classLayouts: List<StoredClassLayout>) {
+    private val byId = buildMap<VersionId, StoredClassLayout> {
+        fun snapshot(layout: StoredClassLayout): StoredClassLayout = get(layout.id) ?: run {
+            val fields = layout.layout.propertyLayouts.map { it.copy(type = it.type.snapshot(), declaredType = it.declaredType.snapshot()) }
+            layout.copy(
+                layout = layout.layout.copy(propertyLayouts = java.util.List.copyOf(fields), payloadEncoding = layout.layout.payloadEncoding.snapshot(),
+                    supertypes = java.util.List.copyOf(layout.layout.supertypes.map(TypeBound::snapshot)),
+                    inheritedPropertyNames = java.util.List.copyOf(layout.layout.inheritedPropertyNames),
+                    typeParameters = java.util.List.copyOf(layout.layout.typeParameters.map {
+                        it.copy(upperBounds = java.util.List.copyOf(it.upperBounds.map(TypeBound::snapshot)))
+                    })),
+                previousVersion = layout.previousVersion?.let(::snapshot),
+            ).also { put(it.id, it) }
         }
+        classLayouts.forEach(::snapshot)
+    }
+    val classLayouts: List<StoredClassLayout> = java.util.List.copyOf(byId.values)
+    private val histories = this.classLayouts.groupBy { it.id.objectId }.mapValues { (_, versions) ->
+        java.util.List.copyOf(versions.sortedBy { it.id.id })
+    }
+    private val heads = histories.values.map { it.last() }.groupBy { it.layout.className }.mapValues { (name, heads) ->
+        check(heads.size == 1) { "Conflicting layout histories for $name" }
+        heads.single()
+    }
+
+    fun layout(id: VersionId): StoredClassLayout? = byId[id]
+
+    /** The exact direct superclass edge, including its type arguments. Interfaces have no superclass. */
+    fun superclassOf(layout: StoredClassLayout): TypeBound? =
+        if (layout.layout.classKind.isInterface) null else layout.layout.supertypes.singleOrNull { !parentKind(it).isInterface }
+
+    /** Directly implemented or extended interfaces, in stored declaration order. */
+    fun interfacesOf(layout: StoredClassLayout): List<TypeBound> =
+        layout.layout.supertypes.filter { parentKind(it).isInterface }
+
+    private fun parentKind(edge: TypeBound): ClassKind {
+        val id = (edge.target as TypeRefTarget.Layout).id
+        return requireNotNull(byId[id]) { "Missing supertype layout $id" }.layout.classKind
+    }
+
+    /** All revisions in ascending version order. */
+    fun history(objectId: UUID): List<StoredClassLayout> = histories[objectId].orEmpty()
+
+    fun latest(className: String): StoredClassLayout? = heads[className]
+
+    internal fun currentLayouts(): Map<String, StoredClassLayout> = heads
 }
+
+typealias StoredSchema = StoredClassRegistry
+
+private fun StoredTypeRef.snapshot(): StoredTypeRef =
+    copy(arguments = java.util.List.copyOf(arguments.map { it.snapshot() }))
+
+private fun PayloadEncoding.snapshot(): PayloadEncoding = when (this) {
+    is PayloadEncoding.Sequence -> copy(element = element.snapshot())
+    is PayloadEncoding.MapEntries -> copy(key = key.snapshot(), value = value.snapshot())
+    is PayloadEncoding.EnumByName -> copy(symbols = java.util.List.copyOf(symbols))
+    is PayloadEncoding.Codec, PayloadEncoding.OrderedProperties -> this
+}
+
+private fun TypeBound.snapshot(): TypeBound = copy(arguments = java.util.List.copyOf(arguments.map { it.snapshot() }))

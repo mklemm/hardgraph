@@ -1,0 +1,190 @@
+package net.codesup.hardgraph.store
+
+import net.codesup.hardgraph.objectio.codecs.*
+import net.codesup.hardgraph.objectio.codecs.impl.DefaultClassValueCodecFactory
+import net.codesup.hardgraph.objectio.codecs.impl.ReferenceTableIdentityManager
+import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.meta.*
+import net.codesup.hardgraph.objectio.store.*
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import kotlin.test.*
+
+class LayoutProviderTest {
+    @TempDir lateinit var directory: Path
+    enum class Stage { Paid }
+    data class Invoice(val number: Int)
+    data class Envelope(val invoice: Invoice)
+    data class Unrelated(val message: String)
+    data class LegacyInvoice(val number: Int)
+
+    @Test
+    fun namedCodecInstancesCanKeepTheStandardEnumWireFormat() {
+        val key = ProviderId("billing.stage")
+        var constructions = 0
+        fun factory(): CodecFactory<Stage> {
+            val base = SimpleCodecAdapterFactory(SimpleCodecRegistry.enumCodec(Stage::class))
+            return object : CodecFactory<Stage> by base {
+                override val providerId = key
+                override fun createCodec(codecRegistryBuilder: CodecRegistryBuilder, classLayout: ClassLayout<Stage>): ClassValueCodec<Stage> {
+                    constructions++
+                    return base.createCodec(codecRegistryBuilder, classLayout)
+                }
+            }
+        }
+        val path = directory.resolve("named-enum.mv")
+        val id = MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore { valueClass<Stage> { setCodecFactory(factory()) } }.session().use { session ->
+                session.put(Stage.Paid).also { session.commit() }
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val schema = bytes.readSchema()
+            val stored = requireNotNull(schema.latest(Stage::class.java.name))
+            assertEquals(key, stored.layout.codecProvider)
+            assertEquals("Paid", schema.readPayload(bytes.load(id)))
+            val beforeRead = constructions
+            bytes.objectStore(schema) { codecProvider(key, Stage::class) { factory() } }.session().use { session ->
+                assertEquals(Stage.Paid, session.get(id, Stage::class))
+            }
+            assertEquals(beforeRead + 1, constructions)
+        }
+    }
+
+    @Test
+    fun restoresProvidersByRoleAndRevisionForAHistoricalReplacement() {
+        val path = directory.resolve("providers.mv")
+        val first = ProviderId("invoice", 1u)
+        val second = first.copy(version = 2u)
+        val original = Invoice(7)
+
+        fun write(contract: ProviderId) = MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore(bytes.readSchema()) {
+                codecProvider(contract, Invoice::class) { DefaultClassValueCodecFactory() }
+                builderProvider(contract, Invoice::class) { ValueConstructorObjectBuilderStrategy().factory(it) }
+                identityProvider(contract, Invoice::class) { ReferenceTableIdentityManager() }
+                referenceClass<Invoice> {
+                    codecProvider(contract)
+                    builderProvider(contract)
+                    identityProvider(contract)
+                }
+            }.session().use { session -> session.put(original).also { session.commit() } }
+        }
+        val old = write(first)
+        val current = write(second)
+        MVStoreByteStore(path).use { bytes ->
+            val schema = bytes.readSchema()
+            val layout = requireNotNull(schema.latest(Invoice::class.java.name))
+            val previous = requireNotNull(layout.previousVersion)
+            assertEquals(previous.id.next(), layout.id)
+            for ((version, contract) in listOf(previous to first, layout to second)) {
+                assertEquals(listOf(contract, contract, contract),
+                    listOf(version.layout.codecProvider, version.layout.builderProvider, version.layout.identityProvider))
+            }
+            assertEquals(mapOf("number" to 7), schema.readPayload(bytes.load(old)))
+            val calls = mutableListOf<String>()
+            val objects = bytes.objectStore(schema) {
+                referenceClass<LegacyInvoice> { historicName(Invoice::class.java.name, 0u..0u) }
+                codecProvider(first, LegacyInvoice::class) { calls.add("old codec"); DefaultClassValueCodecFactory() }
+                builderProvider(first, LegacyInvoice::class) { calls.add("old builder"); ValueConstructorObjectBuilderStrategy().factory(it) }
+                identityProvider(first, LegacyInvoice::class) { calls.add("old identity"); ReferenceTableIdentityManager() }
+                codecProvider(second, Invoice::class) { calls.add("current codec"); DefaultClassValueCodecFactory() }
+                builderProvider(second, Invoice::class) { calls.add("current builder"); ValueConstructorObjectBuilderStrategy().factory(it) }
+                identityProvider(second, Invoice::class) { calls.add("current identity"); ReferenceTableIdentityManager() }
+            }
+            assertTrue(calls.isEmpty())
+            objects.session().use { session ->
+                assertEquals(LegacyInvoice(7), session.get(old, LegacyInvoice::class))
+                assertEquals(listOf("old codec", "old builder", "old identity"), calls)
+                assertEquals(original, session.get(current, Invoice::class))
+                assertEquals(listOf("current codec", "current builder", "current identity"), calls.drop(3))
+            }
+            for (supplied in 0..2) {
+                val partial = bytes.objectStore(schema) {
+                    if (supplied >= 1) codecProvider(first, Invoice::class) { DefaultClassValueCodecFactory() }
+                    if (supplied >= 2) builderProvider(first, Invoice::class) { ValueConstructorObjectBuilderStrategy().factory(it) }
+                }
+                partial.session().use { session ->
+                    val error = assertFailsWith<IllegalArgumentException> { session.get(old, Invoice::class) }
+                    for (detail in listOf(listOf("codec", "object builder", "identity manager")[supplied], first.toString(), previous.id.toString())) {
+                        assertContains(error.message.orEmpty(), detail)
+                    }
+                }
+            }
+            assertFailsWith<IllegalArgumentException> {
+                bytes.objectStore(schema) {
+                    repeat(2) { identityProvider(first, Invoice::class) { ReferenceTableIdentityManager() } }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun restoresARawOverrideWithANamedDelegateAndIsolatesMissingDependencies() {
+        val path = directory.resolve("raw-provider.mv")
+        val factory = ProviderId("invoice.factory")
+        val wire = ProviderId("invoice.wire")
+        val (envelopeId, unrelatedId) = MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore {
+                codecProvider(factory, Invoice::class) { DefaultClassValueCodecFactory() }
+                referenceClass<Invoice> {
+                    codecProvider(factory)
+                    codecFormat(wire.name, wire.version)
+                    encoder { _, invoice -> putInt(invoice.number + 11) }
+                    decoder { _, _ -> Invoice(getInt() - 11) }
+                }
+                referenceClass<Envelope>()
+                referenceClass<Unrelated>()
+            }.session().use { session ->
+                (session.put(Envelope(Invoice(27))) to session.put(Unrelated("ok"))).also { session.commit() }
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val schema = bytes.readSchema()
+            val invoice = requireNotNull(schema.latest(Invoice::class.java.name))
+            assertEquals(factory, invoice.layout.codecProvider)
+            assertEquals(PayloadEncoding.Codec(wire.name, wire.version), invoice.layout.payloadEncoding)
+            bytes.objectStore {
+                codecProvider(factory, Invoice::class) { DefaultClassValueCodecFactory() }
+            }.session().use { session ->
+                assertEquals(Unrelated("ok"), session.get(unrelatedId, Unrelated::class))
+                val failure = assertFailsWith<IllegalArgumentException> { session.get(envelopeId, Envelope::class) }
+                assertContains(failure.message.orEmpty(), wire.toString())
+            }
+            val bound = bytes.objectStore {
+                codecProvider(factory, Invoice::class) { DefaultClassValueCodecFactory() }
+                rawCodecProvider(wire, Invoice::class,
+                    encoder = { _, value -> putInt(value.number + 11) },
+                    decoder = { _, _ -> Invoice(getInt() - 11) })
+            }
+            assertEquals(invoice.id, bound.classRegistry.layoutFor(Invoice::class).id)
+            bound.session().use { assertEquals(Envelope(Invoice(27)), it.get(envelopeId, Envelope::class)) }
+        }
+    }
+
+    @Test
+    fun typedReadsSelectTheHistoricalWireVersionForTheSameJvmType() {
+        val path = directory.resolve("wire-providers.mv")
+        fun write(v: UInt) = MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore {
+                simpleValueClasses {
+                    codec<Invoice>({ putInt(it.number + v.toInt()) }, { Invoice(getInt() - v.toInt()) }, "invoice-number", v)
+                }
+            }.session().use { session -> session.put(Invoice(19)).also { session.commit() } }
+        }
+        val old = write(1u)
+        val current = write(2u)
+        MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore(bytes.readSchema()) {
+                simpleCodecProviders {
+                    for (v in 1u..2u) {
+                        codec<Invoice>({ putInt(it.number + v.toInt()) }, { Invoice(getInt() - v.toInt()) }, "invoice-number", v)
+                    }
+                }
+            }.session().use { session ->
+                assertEquals(Invoice(19), session.get(current, Invoice::class))
+                assertEquals(Invoice(19), session.get(old, Invoice::class))
+            }
+        }
+    }
+}

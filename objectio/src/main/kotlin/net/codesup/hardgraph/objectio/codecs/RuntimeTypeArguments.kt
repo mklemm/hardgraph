@@ -1,29 +1,30 @@
 package net.codesup.hardgraph.objectio.codecs
 
-import kotlin.reflect.KClass
-import kotlin.reflect.KType
-import kotlin.reflect.KTypeParameter
-import kotlin.reflect.full.allSupertypes
+import net.codesup.hardgraph.objectio.meta.ClassLayout
+import net.codesup.hardgraph.objectio.meta.ClassRegistry
+import net.codesup.hardgraph.objectio.meta.TypeRefTarget
+import net.codesup.hardgraph.objectio.meta.ancestors
+import net.codesup.hardgraph.objectio.store.StoredTypeRef
 
-/** Infers runtime slots from the concrete arguments of a declared supertype. */
-internal fun runtimeTypeArguments(declared: CodecArgument<*>, runtimeClass: KClass<*>): List<CodecArgument<*>> {
-    val declaredClass = declared.codec.valueClass
-    if (declared.type.arguments.isEmpty() && runtimeClass.typeParameters.isEmpty()) return emptyList()
+/** Infer runtime slots from the supertype declaration of this exact runtime layout revision. */
+internal fun ClassRegistry.runtimeTypeArguments(declared: CodecArgument<*>, runtime: ClassLayout<*>): List<CodecArgument<*>> {
+    if (declared.type.arguments.isEmpty() && runtime.typeParameters.isEmpty()) return emptyList()
 
-    val supertype = runtimeClass.allSupertypes.firstOrNull { it.classifier == declaredClass }
-    val description = "${runtimeClass.qualifiedName} as ${declaredClass.qualifiedName}"
+    val supertype = descriptor(runtime.id).ancestors(::descriptor).firstOrNull {
+        it.typeId.objectId == declared.type.typeId.objectId
+    }
+    val description = "${runtime.kClass.qualifiedName} as ${declared.codec.valueClass.qualifiedName}"
     require(supertype != null && supertype.arguments.size == declared.arguments.size) {
         "Cannot resolve type arguments for $description"
     }
-    val exact = mutableMapOf<KTypeParameter, CodecArgument<*>>()
-    val nullable = mutableMapOf<KTypeParameter, CodecArgument<*>>()
+    val exact = mutableMapOf<Int, CodecArgument<*>>()
+    val nullable = mutableMapOf<Int, CodecArgument<*>>()
     for ((pattern, argument) in supertype.arguments.zip(declared.arguments)) {
-        val type = requireNotNull(pattern.type) { "Cannot infer type arguments from a star projection in $description" }
-        matchTypeArgument(type, argument, exact, nullable)
+        matchTypeArgument(pattern, argument, exact, nullable)
     }
-    return runtimeClass.typeParameters.map { parameter ->
-        val argument = requireNotNull(exact[parameter]) { "Cannot infer type parameter ${parameter.name} for $description" }
-        nullable[parameter]?.let { nullableArgument ->
+    return runtime.typeParameters.map { parameter ->
+        val argument = requireNotNull(exact[parameter.index]) { "Cannot infer type parameter ${parameter.name} for $description" }
+        nullable[parameter.index]?.let { nullableArgument ->
             require(argument.type.copy(isNullable = true) == nullableArgument.type && argument.codec === nullableArgument.codec) {
                 "Conflicting bindings for type parameter ${parameter.name} in $description"
             }
@@ -33,32 +34,25 @@ internal fun runtimeTypeArguments(declared: CodecArgument<*>, runtimeClass: KCla
 }
 
 private fun matchTypeArgument(
-    pattern: KType,
+    pattern: StoredTypeRef,
     argument: CodecArgument<*>,
-    exact: MutableMap<KTypeParameter, CodecArgument<*>>,
-    nullable: MutableMap<KTypeParameter, CodecArgument<*>>,
+    exact: MutableMap<Int, CodecArgument<*>>,
+    nullable: MutableMap<Int, CodecArgument<*>>,
 ) {
-    when (val classifier = pattern.classifier) {
-        is KTypeParameter -> {
-            require(!pattern.isMarkedNullable || argument.type.isNullable) {
-                "Type argument for ${classifier.name} must be nullable"
-            }
-            val bindings = if (pattern.isMarkedNullable) nullable else exact
-            val previous = bindings.putIfAbsent(classifier, argument)
-            require(previous == null || previous == argument) {
-                "Conflicting bindings for type parameter ${classifier.name}"
-            }
+    when (val target = pattern.target) {
+        is TypeRefTarget.Parameter -> {
+            require(!pattern.isNullable || argument.type.isNullable) { "Type argument for $target must be nullable" }
+            val bindings = if (pattern.isNullable) nullable else exact
+            val previous = bindings.putIfAbsent(target.index, argument)
+            require(previous == null || previous == argument) { "Conflicting bindings for $target" }
         }
-        is KClass<*> -> {
-            require(classifier == argument.codec.valueClass && pattern.isMarkedNullable == argument.type.isNullable &&
+        is TypeRefTarget.Layout -> {
+            require(target.id.objectId == argument.type.typeId.objectId && pattern.isNullable == argument.type.isNullable &&
                 pattern.arguments.size == argument.arguments.size) {
                 "Type argument ${argument.codec.valueClass.qualifiedName} does not match $pattern"
             }
-            for ((nestedPattern, nestedArgument) in pattern.arguments.zip(argument.arguments)) {
-                val type = requireNotNull(nestedPattern.type) { "Cannot infer type arguments from a star projection in $pattern" }
-                matchTypeArgument(type, nestedArgument, exact, nullable)
-            }
+            for ((nested, bound) in pattern.arguments.zip(argument.arguments)) matchTypeArgument(nested, bound, exact, nullable)
         }
-        else -> throw IllegalArgumentException("Unsupported generic supertype argument $pattern")
+        TypeRefTarget.Star -> throw IllegalArgumentException("Cannot infer type arguments from a star projection")
     }
 }

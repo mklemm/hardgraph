@@ -1,23 +1,147 @@
-# hardgraph
+# Hardgraph
 
-This project uses [Gradle](https://gradle.org/).
-To build and run the application, use the *Gradle* tool window by clicking the Gradle icon in the right-hand toolbar,
-or run it directly from the terminal:
+Hardgraph is an embedded object store written in Kotlin for the JVM. Applications register reference classes and inline value types, persist object graphs in an H2 MVStore file, and retrieve exact revisions by `VersionId` or the latest revision by history UUID in explicit transactions. The binary codec uses registered class layouts to interpret payloads. The broader design for graph updates, revision history, indexing, and distribution is described in [CONCEPT.md](CONCEPT.md).
 
-* Run `./gradlew run` to build and run the application.
-* Run `./gradlew build` to only build the application.
-* Run `./gradlew check` to run all checks, including tests.
-* Run `./gradlew clean` to clean all build outputs.
+## Modules
 
-Note the usage of the Gradle Wrapper (`./gradlew`).
-This is the suggested way to use Gradle in production projects.
+| Module | Role |
+| --- | --- |
+| [`objectio`](objectio/) | Object sessions, class registration and layout metadata, binary codecs, and the `ByteStore` backend interface. |
+| [`store`](store/) | File-backed H2 MVStore implementation using `TransactionStore`, with separate maps for object records and metadata. |
+| [`hardgraph-jta`](hardgraph-jta/) | One-phase Jakarta Transactions integration. Integration tests exercise transaction-scoped access, including injection into a CDI transactional bean. Two-phase prepare and XA recovery are unavailable. |
 
-[Learn more about the Gradle Wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html).
+## Build and use
 
-[Learn more about Gradle tasks](https://docs.gradle.org/current/userguide/command_line_interface.html#common_tasks).
+The Gradle build targets JDK 25. Run `./gradlew build` to build the library modules or `./gradlew check` to run their checks and tests.
 
-This project follows the suggested multi-module setup and consists of the `app` and `utils` subprojects.
-The shared build logic was extracted to a convention plugin located in `buildSrc`.
+```kotlin
+import java.nio.file.Path
+import net.codesup.hardgraph.objectio.store.objectStore
+import net.codesup.hardgraph.store.MVStoreByteStore
 
-This project uses a version catalog (see `gradle/libs.versions.toml`) to declare and version dependencies
-and both a build cache and a configuration cache (see `gradle.properties`).
+data class Note(val text: String)
+
+MVStoreByteStore(Path.of("notes.mv")).use { bytes ->
+    val store = bytes.objectStore { referenceClass(Note::class) }
+    val id = store.session().use { session ->
+        session.put(Note("Hello")).also { session.commit() }
+    }
+    store.session().use { session ->
+        check(session.get(id, Note::class).text == "Hello")
+    }
+}
+```
+
+Commit and rollback end the session. Closing an open MVStore session rolls back pending writes. The local session API also exposes `find`, `findAll`, `query`, and `delete`.
+
+### Revisions and references
+
+New histories start at revision zero. To store an updated value under the same history, call `session.put(id.next(), updatedValue)` using the earlier `VersionId`. Read a particular revision with `get` or the highest visible revision with `getLatest(id.objectId, Note::class)`.
+
+Reference properties are hard by default. To make a property follow the latest available revision, call `softReference()` in its `property(...)` block when configuring the class registry. A soft reference is resolved when its containing object is first read in a session. Opening a fresh session resolves it again. Direct `getLatest` calls check the latest visible revision each time.
+
+Explicit `put` calls pin the stored revision by default. Use `topLevel = false` to write without adding a pin. Nodes written while traversing references start unpinned. `pin(id)` and `unpin(id)` change an existing revision's root status transactionally and report whether it changed. `isPinned(id)` reads that status. Unpinning only changes the root flag. Reference counting and garbage collection are pending.
+
+Both MVStore partitions use 20-byte keys consisting of the 16-byte history UUID and a four-byte big-endian unsigned revision. MVStore rejects files created before declared Kotlin collection classifiers were introduced. Use a fresh store with this development format.
+
+### Publishing a model before writing objects
+
+Call `publishSchema()` on the configured object store to commit all explicitly registered write layouts and their dependencies, including classes with no stored instances.
+
+```kotlin
+val objects = bytes.objectStore {
+    referenceClass<Receipt>()
+    valueClass<PaymentStatus>()
+}
+objects.publishSchema()
+val schema = bytes.readSchema()
+```
+
+Publication runs in its own transaction. Repeating it with the same layouts preserves their version IDs. Historical replacement classes serve as read bindings, and built-in layouts are included when explicitly registered or required by the model. By default, opening the store only configures the registry, and writing objects persists the layouts they use.
+
+### Inspecting and binding a stored schema
+
+```kotlin
+val schema = bytes.readSchema()
+val head = schema.latest("example.Receipt")
+val revisions = head?.let { schema.history(it.id.objectId) }
+val descriptor = schema.layout(layoutVersionId)
+val fields = schema.readPayload(bytes.load(receiptId)) // import net.codesup.hardgraph.objectio.meta.readPayload
+
+val reader = bytes.objectStore(schema)
+val writer = bytes.objectStore(schema) { referenceClass<Receipt>() }
+```
+
+The snapshot contains committed layout descriptors, including field order, type references and history links. It can be inspected after closing the store and requires only Hardgraph's metadata reader. Pass a snapshot from the same store to `objectStore(schema)` to bind ordinary domain classes on demand as records are read. A missing JVM binding is reported when needed. Configure custom decoders or historical aliases in the binding block. Explicit write registrations and their dependencies derive candidate layouts from current classes. The existing `objectStore { ... }` convenience also discovers available stored classes for writing.
+
+Each layout revision records its payload encoding and inline type tag. The structural reader returns ordered property maps, sequence lists, lists of map-entry pairs in wire order, and enum names. Hard and soft references yield a `VersionId` and a history UUID respectively. A polymorphic inline value carries its runtime layout ID. A different runtime layout also carries its resolved type arguments, so the reader can handle reordered generic parameters without inspecting a JVM superclass.
+
+Enum layouts store the allowed names in sorted order. Enum payloads use a length-prefixed UTF-8 name. Adding or removing a symbol changes the layout revision. Custom scalar codecs can declare `formatId` and `formatVersion` in `simpleValueClasses`. The defaults are the JVM binary name and version one. Choose a distinct ID when replacing an existing format, and increment its version when the byte representation changes. For raw class-level encoder or decoder overrides, declare `codecFormat("example.money", 1u)`. The structural reader includes Hardgraph’s standard scalar codecs and accepts application readers keyed by the exact format ID and version.
+
+Each `ClassLayout` and stored layout revision exposes its declared `typeParameters` in declaration order. Each declaration contains its name, variance, and upper bounds. Bounds preserve nested type arguments, use-site projections, stars, and nullability. Property types and recursive bounds such as `T : Comparable<T>` refer to a parameter by index. Use `slot.resolve(layout.typeParameters)` with the layout revision that owns the reference.
+
+The builder automatically registers non-primitive classes named in bounds, including classes used only inside nested arguments. Explicit schema publication and ordinary object writes persist these dependencies. Register concrete polymorphic subtypes separately unless they already appear as concrete types elsewhere in the model.
+
+Each selected property records its declaration visibility (`visibility`, nullable when Kotlin reflection cannot represent it) and whether it is a `var` (`isVar`). A public `var` with a private setter retains public property visibility. Each stored property exposes its Kotlin type through `declaredType`, including nested invariant, `in`, `out`, and star projections and nullability. At each mapped Kotlin collection interface, `kotlinCollectionClassifier` records the qualified read-only or mutable name. The shared JVM layout and `type` field still describe the codec binding. An `in T` argument gives no concrete readable element type, so its codec slot is a star. Schema publication supports that declaration; writing a value that needs the unknown element codec requires a suitable custom codec.
+
+Each revision records its declaration kind in `classKind` and its final, open, abstract, or sealed status in `modality`. Use `schema.superclassOf(layout)` and `schema.interfacesOf(layout)` to distinguish direct parent edges and retain their generic arguments without loading domain classes.
+
+Each layout references the exact revisions of its direct superclass and interfaces, including nested generic arguments. The builder registers ancestors automatically. Each ordered-property layout stores its own selected declared properties and the names of inherited properties selected by its builder. Configure inherited fields on their declaring class. Typed and structural readers consume local fields first, then resolve inherited declarations from the nearest ancestors. An override or a shared interface contributes a selected field once. A change to a referenced ancestor layout advances dependent layouts and leaves older records readable through their original hierarchy. Scalar and collection payloads retain their own wire encodings.
+
+### Restoring custom providers
+
+A layout can identify its codec factory, object-builder factory, and identity manager independently. Each `ProviderId` consists of a stable application name and an unsigned contract version. Register a provider in the registry DSL, then select its ID on the write layout. Selection is persisted by ordinary writes or by `publishSchema()`.
+
+```kotlin
+val invoiceBuilder = ProviderId("billing.invoice-builder", 1u)
+val writer = bytes.objectStore {
+    builderProvider(invoiceBuilder, Invoice::class) { type -> InvoiceBuilderFactory(type, services) }
+    referenceClass<Invoice> { builderProvider(invoiceBuilder) }
+}
+writer.publishSchema()
+
+val reader = bytes.objectStore(bytes.readSchema()) {
+    builderProvider(invoiceBuilder, Invoice::class) { type -> InvoiceBuilderFactory(type, services) }
+}
+```
+
+The provider lambda may return an existing instance or construct one with application dependencies. For direct registration through `setCodecFactory`, `setObjectBuilderFactory`, or `identityManager`, supply a component with a `providerId` to register and select it in one call. A null component ID uses the locally configured default contract; select an explicit ID whenever reconstruction depends on custom behavior. Provider IDs are unique within each role. A different implementation may serve an existing ID when it honors that contract. Use another version or ID for incompatible behavior or configuration.
+
+For historical scalar encodings use `simpleCodecProviders { ... }`; multiple wire-format versions can target the same JVM class. For a raw class-level codec use `rawCodecProvider(id, type, encoder = ..., decoder = ...)`. The typed reader selects providers using the object's exact layout revision and the JVM class selected by any `historicName` binding. Register a polymorphic strategy when one ID serves several target classes. Schema inspection requires only the built-in metadata reader. For class-free inspection of an application-specific wire format, pass its structural decoder to `readPayload`.
+
+### Reading historical classes
+
+Register a compatibility class by the stored JVM binary name and, for a multi-version layout history, an inclusive range of layout revisions.
+
+```kotlin
+val objects = bytes.objectStore {
+    referenceClass<OldReceipt> { historicName("example.Receipt", versions = 0u..2u) }
+    referenceClass<Receipt>()
+}
+```
+
+Use `session.get(oldId, OldReceipt::class)` to read the old revision, then `session.put(oldId.next(), migratedReceipt)` to write the converted value in the same object history. The compatibility registration is read-only. Stored fields are read in their historical order and matched by name. The ordinary constructor builder accepts additional optional parameters. Supply the original decoder for custom wire encodings. Omit `versions` for a single-layout history. If the original JVM class is unavailable, register a binding for each revision the application needs to materialize.
+
+## Implementation delta
+
+| Concept | Implemented today | Remaining scope |
+| --- | --- | --- |
+| Storage and transactions (§§3, 16) | `ByteStore` and `ByteStoreSession` abstract version-keyed reads, writes, deletes, scans, commit, and rollback. MVStore commits object records and class metadata together. Tests cover reopen, rollback, overlapping sessions, and cleanup of unfinished transactions. | Sorted range and batch APIs, an explicit snapshot API, and a documented object-level isolation contract. MVStore is the sole production backend. |
+| Entities, values, and immutable objects (§4) | `referenceClass` and `valueClass` set reference or inline encoding. Property and generic-argument overrides are available. The default builder reconstructs immutable Kotlin objects through their primary constructors. | General support for immutable Java domain classes. The extension points allow custom codecs and builders, and built-in codecs cover selected Java types. |
+| UUID identity and graph updates (§§4–6) | Default identity managers keep per-layout instance-to-version maps using reference equality and generate random history UUIDs. Hard references encode the exact version, and soft references encode the history UUID and resolve the latest visible revision. Reads of the same version within a session reuse its decoded instance. | Automatic identity transfer to immutable copies, matching original and replacement graph nodes, a graph-update API, compact internal reference IDs, and cyclic graphs. The loader explicitly rejects recursive construction. |
+| Binary format (§7) | Layout-ordered payloads omit property names. The codecs support signed and unsigned fixed-width integers, floating point, length-prefixed UTF-8 strings, nullable markers, arrays, collections, maps, and custom types. Final inline types omit runtime tags, polymorphic inline values carry a layout version ID, and stored references resolve their type from the target record. Each MVStore record has a header containing a format marker, layout version ID, and any generic type metadata. | Schema-selected UTF-16 or UTF-32, the illustrated null bitmap and variable-width integer encoding, and canonical encoding rules for unordered collections, Unicode normalization, and floating-point edge cases. |
+| Schema registry and evolution (§8) | Class layout metadata persists separately from object payloads. Stored layouts describe payload encoding, inline tagging, enum symbols, and ordered fields with nullability, storage kind, and generic arguments. Versions increment under the same layout history UUID and link to predecessors. Tests read records written with different compatible layout versions after reopening the store. Custom runtime provider contracts can be restored by role and exact version. | Stable property IDs, and general schema migrations. Historical decoding still resolves stored property names against the registered JVM class and uses the current construction machinery. |
+| Functional secondary indexes (§9) | `query` applies a predicate to decoded records, and `findAll` filters by stored layout ID. Both use scans. | Persisted computed keys and versioned index definitions, atomic index maintenance, index-backed queries, and rebuilding. |
+| Structural optimistic concurrency (§§10, 16) | MVStore provides storage transactions. `ServerSession` checks for conflicting class layout versions at commit. | Entity base revisions, structural stale-write detection, atomic validation of entity revisions, ABA detection, and three-way property merges. The layout check applies to schema metadata. |
+| ChangeSets, revisions, and content hashing (§§5, 11, 15) | Multiple revisions can coexist under one history UUID. Applications write a chosen revision with `put(versionId, value)`. | Automatic revision assignment for updates, unchanged-state detection, content hashes, property ChangeSets, commit IDs, and a transactional change log. |
+| Enhancement and lazy loading (§§12–13) | Registry configuration and reflection handle the default object construction and identity binding. References resolve during decoding. | A bytecode enhancer or compiler plugin, instrumented identity or base-revision fields, transparent lazy references, prefetch, and batch resolution. |
+| Distribution and caching (§14) | UUID references can represent identity independently of a JVM instance. The decoder reuses objects for the lifetime of a session. | Cross-process object transfer, replication protocols and replay, node authority and sharding, cache tiers and invalidation, offline sync, and multi-writer or distributed transactions. |
+| Benchmarks (§18) | The repository has correctness and integration tests. | A reproducible benchmark suite for storage, serialization, transaction sizes, and concurrent workloads. |
+
+## Development phases
+
+- **Phase 1 is substantially implemented.** The local core has UUIDs, persisted layouts, binary codecs, reference and value types, an identity map, and explicit MVStore transactions. The phase still calls for automatic identity-preserving graph updates.
+- **Phase 2 has some building blocks.** Collection codecs and shared-reference decoding work. Immutable graph reconciliation, cycles, structural comparison, ChangeSets, and object-level optimistic concurrency remain open.
+- **Phases 3–6 are unimplemented.** These cover functional indexes, enhancement, replication and caching, and advanced distribution.
+
+This assessment is based on the production code and existing tests. `./gradlew --offline check` passed across all three modules. The test suite validates current behavior, including reopening stores with historical layouts and committing or rolling back through JTA. No performance measurements were run.
