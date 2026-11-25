@@ -40,31 +40,38 @@ private class StoredPayloadReader(
 
     fun body(id: VersionId, arguments: List<StoredTypeRef>): Any {
         val layout = descriptor(id)
-        return when (val encoding = layout.payloadEncoding) {
-            PayloadEncoding.OrderedProperties -> (layout.propertyLayouts + layout.inheritedFields(::descriptor).map { it.field }).associate { it.name to value(it.type, arguments) }
-            is PayloadEncoding.Sequence -> buildList { source.readSequence { add(value(encoding.element, arguments)) } }
-            is PayloadEncoding.MapEntries -> buildList {
-                source.readSequence { add(value(encoding.key, arguments) to value(encoding.value, arguments)) }
+        return when (val body = schema.wireLayout(id).body) {
+            is WireBody.Fields -> {
+                val fields = layout.propertyLayouts + layout.inheritedFields(::descriptor).map { it.field }
+                fields.mapIndexed { index, field -> field.name to value(body.slots[index], field.type, arguments) }.toMap()
             }
-            is PayloadEncoding.EnumByName -> source.getString().also {
-                require(it in encoding.symbols) { "Unknown enum symbol '$it' for layout $id" }
+            is WireBody.Sequence -> buildList {
+                val element = (layout.payloadEncoding as PayloadEncoding.Sequence).element
+                source.readSequence { add(value(body.element, element, arguments)) }
             }
-            is PayloadEncoding.Codec -> {
-                val read = requireNotNull(codecs[encoding] ?: standardReaders[encoding]) { "Layout $id requires $encoding" }
+            is WireBody.MapEntries -> buildList {
+                val entries = layout.payloadEncoding as PayloadEncoding.MapEntries
+                source.readSequence { add(value(body.key, entries.key, arguments) to value(body.value, entries.value, arguments)) }
+            }
+            is WireBody.EnumByName -> source.getString().also {
+                require(it in body.symbols) { "Unknown enum symbol '$it' for layout $id" }
+            }
+            is WireBody.Codec -> {
+                val read = requireNotNull(codecs[body.format] ?: standardReaders[body.format]) { "Layout $id requires ${body.format}" }
                 source.read(arguments)
             }
         }
     }
 
-    private fun value(ref: StoredTypeRef, arguments: List<StoredTypeRef>): Any? {
+    private fun value(slot: WireSlot, ref: StoredTypeRef, arguments: List<StoredTypeRef>): Any? {
         val type = ref.substitute(arguments)
-        if (type.isNullable && !source.getBoolean()) return null
-        return when (requireNotNull(type.kind)) {
+        if ((slot.nullable || type.isNullable) && !source.getBoolean()) return null
+        return when (requireNotNull(slot.kind ?: type.kind)) {
             TypeKind.Primitive -> PrimitiveCodecs.codecFor(type.toTypeRef<Any>()).reader(source)
             TypeKind.ReferenceType -> source.getVersionId()
             TypeKind.SoftReferenceType -> source.getUuid()
             TypeKind.ValueType -> {
-                val runtime = when (descriptor(type.typeId).inlineTypeTag) {
+                val runtime = when (schema.wireLayout(type.typeId).inlineTypeTag) {
                     InlineTypeTag.None -> type.typeId
                     InlineTypeTag.RuntimeLayoutVersionId -> source.getVersionId()
                 }

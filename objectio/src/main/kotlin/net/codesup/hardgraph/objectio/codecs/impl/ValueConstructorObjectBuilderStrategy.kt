@@ -40,6 +40,17 @@ class ValueConstructorObjectBuilderFactory<T : Any>(private val kClass: KClass<T
         return ValueConstructorObjectBuilder(classLayout, id, constructor)
     }
 
+    override fun validateReadBinding(classLayout: ClassLayout<T>, properties: List<KProperty1<T, *>>) =
+        validateConstructorFields(classLayout.id, properties.map { it.name })
+
+    internal fun validateConstructorFields(id: VersionId, fields: List<String>) {
+        val parameters = constructor.parameters
+        require(fields.all { name -> parameters.any { it.name == name } } &&
+            parameters.all { it.isOptional || it.name in fields }) {
+            "Constructor of ${kClass.java.name} cannot bind fields $fields for layout $id"
+        }
+    }
+
     override fun resolveProperties(): Set<KProperty1<T, *>> {
         val parameters = kClass.primaryConstructor?.parameters ?: return emptySet()
         val propertiesByName = kClass.memberProperties.associateBy { it.name }

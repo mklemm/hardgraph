@@ -34,6 +34,15 @@ class StoredClassRegistry(classLayouts: List<StoredClassLayout>) {
 
     fun layout(id: VersionId): StoredClassLayout? = byId[id]
 
+    private val wireLayouts = java.util.concurrent.ConcurrentHashMap<VersionId, StoredWireLayout>()
+
+    /** Resolve a schema revision to the physical format shared with its wire-compatible predecessors. */
+    fun wireLayout(schemaId: VersionId): StoredWireLayout {
+        return wireLayouts.computeIfAbsent(byId.getValue(schemaId).wireLayoutId) { anchor ->
+            byId.getValue(anchor).layout.wireLayout({ byId.getValue(it).layout }, { byId[it]?.wireLayoutId ?: it })
+        }
+    }
+
     /** The exact direct superclass edge, including its type arguments. Interfaces have no superclass. */
     fun superclassOf(layout: StoredClassLayout): TypeBound? =
         if (layout.layout.classKind.isInterface) null else layout.layout.supertypes.singleOrNull { !parentKind(it).isInterface }

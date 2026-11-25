@@ -39,7 +39,7 @@ class OverrideCodecFactory<T : Any>(
             return delegateCodecFactory.createCodec(codecRegistryBuilder, classLayout)
         }
         require(format == classLayout.payloadEncoding) { "Layout ${classLayout.id} requires ${classLayout.payloadEncoding}, configured $format" }
-        val delegateLayout = classLayout.withEncoding(delegateCodecFactory.payloadEncoding(classLayout.kClass, sequence))
+        val delegateLayout = classLayout.copyWith(encoding = delegateCodecFactory.payloadEncoding(classLayout.kClass, sequence))
         return OverrideCodec(delegateCodecFactory.createCodec(codecRegistryBuilder, delegateLayout), encoder, decoder, classLayout)
     }
 }

@@ -55,12 +55,8 @@ class ClassRegistry internal constructor(
     }
 
     // Validate after resolving the layout so self-referential fields can inspect its JVM class.
-    private val validatedReads = deferredReads.mapValues { (_, deferred) ->
+    private val validatedReads = (deferredReads + historicalById).mapValues { (_, deferred) ->
         lazy { deferred.value.also(::validateReadFields) }
-    }
-
-    private val validatedProviderReads = historicalById.filterKeys { it in providerLayouts }.mapValues { (_, binding) ->
-        lazy { binding.value.also(::validateReadFields) }
     }
 
     init {
@@ -110,7 +106,7 @@ class ClassRegistry internal constructor(
         require(id in byId) { "Historical binding for layout $id is read-only" }
     }
 
-    internal fun layoutById(typeId: VersionId): ClassLayout<*>? = byId[typeId] ?: validatedProviderReads[typeId]?.value ?: historicalById[typeId]?.value ?: validatedReads[typeId]?.value
+    internal fun layoutById(typeId: VersionId): ClassLayout<*>? = byId[typeId] ?: validatedReads[typeId]?.value
 
     internal fun hasLayoutFor(kClass: KClass<out Any>): Boolean = byClass.containsKey(kClass)
 

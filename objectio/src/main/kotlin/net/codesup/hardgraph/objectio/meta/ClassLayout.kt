@@ -45,9 +45,9 @@ class ClassLayout<T : Any>(
     fun createCodec(codecRegistryBuilder: CodecRegistryBuilder): ClassValueCodec<T> =
         codecFactory.createCodec(codecRegistryBuilder, this)
 
-    internal fun withEncoding(encoding: PayloadEncoding) = ClassLayout(
+    internal fun copyWith(encoding: PayloadEncoding = payloadEncoding, revision: StoredClassLayout? = updatedVersion) = ClassLayout(
         versionId, kClass, kind, encoding, inlineTypeTag, propertyLayouts, codecFactory, objectBuilderFactory,
-        identityManager, updatedVersion, fixedCollectionArguments, typeParameters, supertypes, classKind, modality,
+        identityManager, revision, fixedCollectionArguments, typeParameters, supertypes, classKind, modality,
     )
 
     internal fun historicalLayout(version: StoredClassLayout): ClassLayout<T> {

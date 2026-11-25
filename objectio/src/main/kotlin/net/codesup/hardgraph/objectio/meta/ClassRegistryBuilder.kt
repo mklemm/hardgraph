@@ -1,5 +1,6 @@
 package net.codesup.hardgraph.objectio.meta
 
+import net.codesup.hardgraph.objectio.meta.persistent.assignWireLayouts
 import net.codesup.hardgraph.objectio.meta.persistent.providerKey
 import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayout
@@ -206,7 +207,16 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
             for (layout in layouts) {
                 if (classes.getValue(layout.kClass).advanceVersion(layout)) changed = true
             }
-            if (!changed) return ClassRegistry(layouts, history, bindings, ::bindStoredLayout)
+            if (!changed) {
+                val wireIds = history?.let { assignWireLayouts(layouts.mapNotNull { it.updatedVersion }, it) }.orEmpty()
+                val resolved = layouts.map { layout ->
+                    val revision = layout.updatedVersion
+                    val wireId = wireIds[layout.id]
+                    if (revision == null || wireId == null || wireId == revision.id) layout
+                    else layout.copyWith(revision = revision.copy(wireLayoutId = wireId))
+                }
+                return ClassRegistry(resolved, history, bindings, ::bindStoredLayout)
+            }
         }
     }
 

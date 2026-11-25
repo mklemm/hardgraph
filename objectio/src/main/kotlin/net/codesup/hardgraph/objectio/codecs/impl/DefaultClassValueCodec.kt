@@ -21,6 +21,14 @@ class DefaultClassValueCodec<T : Any>(
 ) : ClassValueCodec<T> {
     private val fields = registry?.let { lazy { resolveFields(it) } }
 
+    private fun readFields(registry: ClassRegistry): List<PropertyLayout<T, *>> {
+        val properties = fields?.value ?: resolveFields(registry)
+        supportedClassLayout.objectBuilderFactory.validateReadBinding(supportedClassLayout, properties.map { it.prop })
+        return properties
+    }
+
+    private val boundFields = registry?.let { lazy { readFields(it) } }
+
     private fun resolveFields(registry: ClassRegistry): List<PropertyLayout<T, *>> {
         val descriptor = registry.descriptor(supportedClassLayout.id)
         val inherited = descriptor.inheritedFields(registry::descriptor)
@@ -47,8 +55,9 @@ class DefaultClassValueCodec<T : Any>(
 
     override fun decode(context: CodecContext, id: VersionId, source: DataSource, arguments: List<CodecArgument<*>>): T =
         context.withLoadTracker {
+            val properties = boundFields?.value ?: readFields(context.classRegistry)
             val builder = supportedClassLayout.objectBuilderFactory.objectBuilder(supportedClassLayout, context, id)
-            decodeProperties(context, source, builder, arguments)
+            for (property in properties) decodeProperty(context, property, source, builder, arguments)
             builder.build()
         }
 

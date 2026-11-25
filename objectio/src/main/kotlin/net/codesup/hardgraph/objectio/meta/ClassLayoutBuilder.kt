@@ -249,11 +249,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         ).historicalLayout(historical)
         if (!kClass.isAbstract && !kClass.java.isInterface && builderFactory is ValueConstructorObjectBuilderFactory && selectedCodecFactory is DefaultClassValueCodecFactory && customDecoder == null) {
             val fields = layout.propertyLayouts.map { it.prop.name } + stored.inheritedPropertyNames
-            val parameters = builderFactory.constructor.parameters
-            require(fields.all { name -> parameters.any { it.name == name } } &&
-                parameters.all { it.isOptional || it.name in fields }) {
-                "Constructor of ${kClass.java.name} cannot bind fields $fields for layout ${historical.id}"
-            }
+            builderFactory.validateConstructorFields(historical.id, fields)
         }
         return layout
     }
