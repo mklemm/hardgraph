@@ -1,15 +1,19 @@
 package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs.idFor
+import net.codesup.hardgraph.objectio.store.StoredTypeRef
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
+import kotlin.reflect.KType
+import kotlin.reflect.KTypeParameter
 import kotlin.reflect.KVariance
 import kotlin.reflect.jvm.jvmErasure
 
-
 class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
     private val classRegistryBuilder: ClassRegistryBuilder,
+    private val owner: KClass<P>,
     val property: KProperty1<P, T?>,
+    private val storedType: StoredTypeRef? = null,
 ) {
     /** Overrides the element's declared kind for this property. Null uses the declared kind. */
     var elementTypeKind: TypeKind? = null
@@ -20,55 +24,80 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
     /** Overrides the property kind. Null uses the declared kind. */
     var typeKind: TypeKind? = null
 
+    private val argumentKinds = mutableMapOf<List<Int>, TypeKind>()
+
+    /** Overrides the kind at a zero-based path through the property's type arguments. */
+    fun argumentTypeKind(kind: TypeKind, vararg path: Int) {
+        require(path.isNotEmpty() && path.all { it >= 0 }) { "Expected a nonempty type argument path" }
+        argumentKinds[path.toList()] = kind
+    }
+
     fun build(): PropertyLayout<P, T> {
-        val returnType = property.returnType
-        require(returnType.classifier is KClass<*>) { "Unsupported type $returnType for property ${property.name}" }
-        val propertyTypeClass = returnType.jvmErasure
-        val declaredType = classRegistryBuilder.createTypeRef(propertyTypeClass, returnType.isMarkedNullable)
-        val propertyKind = typeKind ?: declaredType.typeKind
-        require((propertyKind == TypeKind.Primitive) == (declaredType.typeKind == TypeKind.Primitive)) {
-            "Property kind $propertyKind is incompatible with $returnType for ${property.name}"
-        }
-        val isMap = Map::class.java.isAssignableFrom(propertyTypeClass.java)
-        val elementTypeRef = checkedTypeArgumentRef(propertyKind, propertyTypeClass, elementTypeKind, if (isMap) 1 else 0)
-        require(elementTypeRef != null || elementTypeKind == null) {
+        val type = property.returnType
+        val klass = type.jvmErasure
+        val isMap = Map::class.java.isAssignableFrom(klass.java)
+        val isSequence = type.classifier is KClass<*> && idFor(klass) == null &&
+            classRegistryBuilder.classLayoutBuilder(klass).isSequence
+        require(elementTypeKind == null || isSequence) {
             "Element kind can only be set for sequence property ${property.name}"
         }
-        val keyType = if (isMap && elementTypeRef != null) checkedTypeArgumentRef(propertyKind, propertyTypeClass, mapKeyTypeKind, 0) else null
-        return PropertyLayout(property, TypeRef(declaredType.typeId, declaredType.isNullable, propertyKind), elementTypeRef, keyType)
+        require(mapKeyTypeKind == null || isMap) { "Map key kind requires a map property: ${property.name}" }
+
+        val overrides = argumentKinds.toMutableMap()
+        elementTypeKind?.let { overrides[listOf(if (isMap) 1 else 0)] = it }
+        mapKeyTypeKind?.let { overrides[listOf(0)] = it }
+        typeKind?.let { overrides[emptyList()] = it }
+        val ref = buildTypeRef<T>(type, storedType, emptyList(), overrides)
+        require(overrides.isEmpty()) { "Unknown type argument paths ${overrides.keys} for ${property.name}" }
+        return PropertyLayout(property, ref)
     }
 
-    private fun checkedTypeArgumentRef(
-        propertyTypeKind: TypeKind,
-        propertyTypeClass: KClass<*>,
-        overrideTypeKind: TypeKind?,
-        typeArgIndex: Int,
-    ): TypeRef<out Any>? = if (propertyTypeKind != TypeKind.Primitive &&
-        classRegistryBuilder.classLayoutBuilder(propertyTypeClass).isSequence
-    ) {
-        val componentType = propertyTypeClass.java.componentType
-        val declared = if (componentType != null && componentType.isPrimitive) {
-            classRegistryBuilder.createTypeRef(componentType.kotlin, false)
+    private fun <V : Any> buildTypeRef(
+        type: KType,
+        stored: StoredTypeRef?,
+        path: List<Int>,
+        overrides: MutableMap<List<Int>, TypeKind>,
+    ): TypeRef<V> {
+        val kind = overrides.remove(path) ?: stored?.kind
+        val classifier = type.classifier
+        if (classifier is KTypeParameter) {
+            val index = owner.typeParameters.indexOf(classifier)
+            require(index >= 0) { "Unresolved type parameter $classifier for ${property.name} on ${owner.qualifiedName}" }
+            return TypeRef(TypeRefTarget.Parameter(index), type.isMarkedNullable, kind)
+        }
+
+        require(classifier is KClass<*>) { "Unsupported type $type for ${property.name}" }
+        val klass = type.jvmErasure
+        val declared = classRegistryBuilder.createTypeRef(klass, type.isMarkedNullable)
+        val storedArguments = stored?.arguments.orEmpty()
+        val fixedArguments = fixedCollectionArgumentTypes(klass)
+        val arguments = if (fixedArguments.isNotEmpty()) {
+            fixedArguments.mapIndexed { index, argument ->
+                buildTypeRef<Any>(argument, storedArguments.getOrNull(index), path + index, overrides)
+            }
         } else {
-            typeArgumentRef(typeArgIndex)
+            type.arguments.mapIndexed { index, projection ->
+                val argument = projection.type
+                if (argument == null) {
+                    TypeRef<Any>(TypeRefTarget.Star, true, null)
+                } else {
+                    require(projection.variance != KVariance.IN) {
+                        "Property ${property.name} requires readable type arguments"
+                    }
+                    buildTypeRef<Any>(argument, storedArguments.getOrNull(index), path + index, overrides)
+                }
+            }
         }
-        val kind = overrideTypeKind ?: declared.typeKind
-        require((kind == TypeKind.Primitive) == (declared.typeKind == TypeKind.Primitive)) {
-            "Element kind $kind is incompatible with sequence element for property ${property.name}"
-        }
-        declared.copy(typeKind = kind)
-    } else null
-
-    private fun typeArgumentRef(index: Int): TypeRef<out Any> {
-        val projection = property.returnType.arguments.getOrNull(index)
-        val type = requireNotNull(projection?.type) { "Missing sequence type argument for ${property.name}" }
-        require(projection.variance != KVariance.IN) { "Sequence property ${property.name} requires readable type arguments" }
-        val klass = requireNotNull(type.classifier as? KClass<*>) {
-            "Unsupported sequence element type $type for property ${property.name}"
-        }
-        return classRegistryBuilder.createTypeRef(klass, type.isMarkedNullable)
+        return withKind(TypeRef(declared.target, declared.isNullable, declared.typeKind, arguments), kind)
     }
 
+    private fun <V : Any> withKind(ref: TypeRef<V>, override: TypeKind?): TypeRef<V> {
+        if (override == null) return ref
+        require((override == TypeKind.Primitive) == (ref.typeKind == TypeKind.Primitive)) {
+            "Type kind $override is incompatible with ${ref.typeId} for ${property.name}"
+        }
+        return ref.copy(typeKind = override)
+    }
 }
 
 fun <T : Any> ClassRegistryBuilder.createTypeRef(kClass: KClass<T>, isNullable: Boolean): TypeRef<T> {

@@ -1,13 +1,11 @@
 package net.codesup.hardgraph.store
 
-import net.codesup.hardgraph.objectio.DataSink
-import net.codesup.hardgraph.objectio.DataSource
-import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.store.ByteStoreSession
 import net.codesup.hardgraph.objectio.store.StorePartition
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StoredType
-import net.codesup.hardgraph.objectio.store.StoredTypeRef
+import net.codesup.hardgraph.objectio.store.getStoredTypeRefs
+import net.codesup.hardgraph.objectio.store.putStoredTypeRefs
 import net.codesup.hardgraph.objectio.stream.StreamDataSink
 import net.codesup.hardgraph.objectio.stream.StreamDataSource
 import org.h2.mvstore.MVStore
@@ -38,8 +36,7 @@ class MVSession internal constructor(
         StreamDataSink(record).use { sink ->
             sink.putByte(RECORD_VERSION)
             sink.putUuid(type.typeId)
-            sink.putTypeRef(type.elementType)
-            sink.putTypeRef(type.mapKeyType)
+            sink.putStoredTypeRefs(type.arguments)
             sink.putBytes(value)
         }
         partition(partition)[id] = record.toByteArray()
@@ -49,40 +46,30 @@ class MVSession internal constructor(
     override fun load(id: UUID, partition: StorePartition): StoredObject {
         checkOpen()
         val record = partition(partition)[id] ?: throw NoSuchElementException("No stored object for ID $id")
-        val input = ByteArrayInputStream(record)
+        return decodeRecord(id, record)
+    }
+
+    override fun queryBytes(
+        partition: StorePartition,
+        predicate: (StoredType, UUID, ByteArray) -> Boolean,
+    ): List<Pair<UUID, StoredObject>> {
+        checkOpen()
+        return partition(partition).entries.mapNotNull { (id, bytes) ->
+            val record = decodeRecord(id, bytes)
+            if (predicate(record.type, id, record.bytes)) id to record else null
+        }
+    }
+
+    override fun loadAll(storedType: StoredType, partition: StorePartition): List<Pair<UUID, StoredObject>> =
+        queryBytes(partition) { type, _, _ -> type.typeId == storedType.typeId }
+
+    private fun decodeRecord(id: UUID, bytes: ByteArray): StoredObject {
+        val input = ByteArrayInputStream(bytes)
         return StreamDataSource(input).use { source ->
             val version = source.getByte()
             check(version == RECORD_VERSION) { "Unsupported record version $version for object $id" }
-            val type = StoredType(source.getUuid(), source.getTypeRef(), source.getTypeRef())
+            val type = StoredType(source.getUuid(), source.getStoredTypeRefs())
             StoredObject(type, input.readAllBytes())
-        }
-    }
-
-    override fun queryBytes(partition: StorePartition, predicate:(StoredType,UUID,ByteArray) -> Boolean): List<Pair<UUID,StoredObject>> {
-        checkOpen()
-        return partition(partition).entries.map { (objectId, byteArray) ->
-            val input = ByteArrayInputStream(byteArray)
-            StreamDataSource(input).use { source ->
-                val version = source.getByte()
-                val type = StoredType(source.getUuid(), source.getTypeRef(), source.getTypeRef())
-                objectId to StoredObject(type, input.readAllBytes())
-            }
-        }.filter { (objectId, storedObject) ->
-            predicate(storedObject.type, objectId, storedObject.bytes)
-        }
-    }
-
-    override fun loadAll(storedType: StoredType, partition: StorePartition): List<Pair<UUID,StoredObject>> {
-        checkOpen()
-        return partition(partition).entries.map { (objectId, byteArray) ->
-            val input = ByteArrayInputStream(byteArray)
-            StreamDataSource(input).use { source ->
-                val version = source.getByte()
-                val type = StoredType(source.getUuid(), source.getTypeRef(), source.getTypeRef())
-                objectId to StoredObject(type, input.readAllBytes())
-            }
-        }.filter { (objectId, storedObject) ->
-            storedObject.type.typeId == storedType.typeId
         }
     }
 
@@ -117,18 +104,7 @@ class MVSession internal constructor(
         check(transaction.status == Transaction.STATUS_OPEN && !database.isClosed) { "Session is closed" }
     }
 
-    private fun DataSink.putTypeRef(type: StoredTypeRef?) {
-        nullable(type) {
-            putUuid(it.typeId)
-            putBoolean(it.isNullable)
-            putString(it.kind.name)
-        }
-    }
-
-    private fun DataSource.getTypeRef(): StoredTypeRef? =
-        nullable { StoredTypeRef(getUuid(), getBoolean(), TypeKind.valueOf(getString())) }
-
     private companion object {
-        const val RECORD_VERSION: Byte = 1
+        const val RECORD_VERSION: Byte = 2
     }
 }

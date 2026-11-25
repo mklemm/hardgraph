@@ -1,21 +1,170 @@
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSink
+import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
+import net.codesup.hardgraph.objectio.meta.StoredClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import net.codesup.hardgraph.objectio.meta.ClassRegistryBuilder
+import net.codesup.hardgraph.objectio.meta.MetadataTracker
+import net.codesup.hardgraph.objectio.meta.StoredClassLayoutStructure
 import net.codesup.hardgraph.objectio.meta.StoredClassRegistry
 import net.codesup.hardgraph.objectio.meta.StoredPropertyLayout
 import net.codesup.hardgraph.objectio.meta.TypeKind
+import net.codesup.hardgraph.objectio.meta.TypeRefTarget
+import net.codesup.hardgraph.objectio.meta.TypeRef
+import net.codesup.hardgraph.objectio.store.RegistryMetadata
+import net.codesup.hardgraph.objectio.store.StorePartition
+import net.codesup.hardgraph.objectio.store.StoredTypeRef
+import net.codesup.hardgraph.objectio.store.fixedClassRegistryMetaId
+import net.codesup.hardgraph.objectio.store.getStoredTypeRef
+import net.codesup.hardgraph.objectio.store.putStoredTypeRef
 import net.codesup.hardgraph.objectio.store.StoredObject
+import net.codesup.hardgraph.objectio.store.metaConfig
 import net.codesup.hardgraph.objectio.store.objectStore
 import java.nio.BufferUnderflowException
+import java.nio.ByteBuffer
 import java.util.UUID
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertSame
 
 class MetadataBootstrapTest {
+    @Test
+    fun restoresStarAsTheExistingSingletonAfterReopen() {
+        val objects = mutableMapOf<UUID, StoredObject>()
+        val metadata = mutableMapOf<UUID, StoredObject>()
+        val id = MemoryStore(objects, metadata).use { store ->
+            store.objectStore().session().use { session ->
+                session.put(TypeRefTarget.Star).also { session.commit() }
+            }
+        }
+
+        MemoryStore(objects, metadata).use { store ->
+            store.objectStore().session().use { session ->
+                assertSame(TypeRefTarget.Star, session.get(id, TypeRefTarget.Star::class))
+                assertEquals(id, session.put(TypeRefTarget.Star))
+            }
+        }
+    }
+
+    @Test
+    fun usesTheSameMetadataTypeIdsOnTheWireAcrossRegistries() {
+        val wireTypes = listOf(
+            StoredClassLayout::class,
+            TypeRefTarget.Layout::class,
+            TypeRefTarget.Parameter::class,
+            TypeRefTarget.Star::class,
+            List::class,
+            ArrayList::class,
+        )
+
+        fun openStoreAndReadLayoutIds() = MemoryStore().use { store ->
+            val registry = store.objectStore().classRegistry
+            assertFalse(registry.hasLayoutFor(StoredClassRegistry::class))
+            wireTypes.associateWith { registry.layoutFor(it).id }
+        }
+
+        val ids = openStoreAndReadLayoutIds()
+        assertEquals(fixedClassRegistryMetaId, ids.getValue(StoredClassLayout::class))
+        assertEquals(wireTypes.size, ids.values.toSet().size)
+        assertEquals(ids, openStoreAndReadLayoutIds())
+        val bootstrap = ClassRegistry.build(ClassRegistryBuilder::metaConfig)
+        assertFalse(bootstrap.hasLayoutFor(StoredClassRegistry::class))
+        assertEquals(ids, wireTypes.associateWith { bootstrap.layoutFor(it).id })
+    }
+
+    @Test
+    fun reopensMetadataWithAReferenceToTheUnchangedPreviousVersion() {
+        val objects = mutableMapOf<UUID, StoredObject>()
+        val metadata = mutableMapOf<UUID, StoredObject>()
+        val old = StoredClassLayout(
+            UUID.randomUUID(),
+            StoredClassLayoutStructure(Note::class.java.name, arrayListOf()),
+            null,
+        )
+        val type = StoredTypeRef(
+            UUID.randomUUID(), false, TypeKind.ValueType,
+            buildList {
+                add(StoredTypeRef(TypeRefTarget.Parameter(0), false, null))
+                add(StoredTypeRef(TypeRefTarget.Star, true, null))
+            },
+        )
+        val current = StoredClassLayout(
+            UUID.randomUUID(),
+            StoredClassLayoutStructure(Note::class.java.name, listOf(StoredPropertyLayout("title", type))),
+            old,
+        )
+
+        MemoryStore(objects, metadata).use { store ->
+            store.objectStore().session(StorePartition.Meta).use { session ->
+                assertEquals(old.id, session.put(old))
+                session.commit()
+            }
+        }
+        val originalRecord = metadata.getValue(old.id)
+
+        MemoryStore(objects, metadata).use { store ->
+            store.objectStore().session(StorePartition.Meta).use { session ->
+                assertEquals(current.id, session.put(current))
+                session.commit()
+            }
+        }
+        assertSame(originalRecord, metadata.getValue(old.id))
+        assertEquals(setOf(old.id, current.id), metadata.keys)
+
+        MemoryStore(objects, metadata).use { store ->
+            val bootstrap = ClassRegistry.build(ClassRegistryBuilder::metaConfig)
+            store.session(StorePartition.Meta).use { session ->
+                val context = CodecContext(
+                    bootstrap, MetadataTracker.empty(), bootstrap.createCodecs(), session, StorePartition.Meta,
+                )
+                val restored = context.load(current.id, StoredClassLayout::class)
+                assertEquals(current, restored)
+                assertSame(TypeRefTarget.Star, restored.layout.propertyLayouts.single().type.arguments[1].target)
+            }
+        }
+
+        metadata.remove(old.id)
+        MemoryStore(objects, metadata).use { store ->
+            assertFailsWith<NoSuchElementException> { RegistryMetadata(store).load() }
+        }
+    }
+
+    @Test
+    fun reflectsNestedArgumentsAndUnboundParameterSlots() {
+        val registry = ClassRegistry.build {
+            referenceClasses(GenericHolder::class, TripleBox::class, Note::class)
+            referenceClass(GenericHolder::class) {
+                property(GenericHolder::value) { argumentTypeKind(TypeKind.ValueType, 1, 0) }
+            }
+        }
+        val holderType = registry.layoutFor(GenericHolder::class).propertyLayouts.single().type
+        assertEquals(3, holderType.arguments.size)
+        val noteArgument = holderType.arguments[1].arguments.single()
+        assertEquals(registry.layoutFor(Note::class).id, noteArgument.typeId)
+        assertEquals(TypeKind.ValueType, noteArgument.typeKind)
+        assertEquals(true, noteArgument.isNullable)
+
+        val generic = registry.layoutFor(TripleBox::class)
+        val properties = generic.propertyLayouts.associateBy { it.prop.name }
+        assertEquals(TypeRef<Any>(TypeRefTarget.Parameter(0), false, null), properties.getValue("first").type)
+        val secondType = properties.getValue("second").type
+        assertEquals(TypeRef<Any>(TypeRefTarget.Parameter(1), true, null), secondType.arguments.single())
+        assertEquals(TypeRef<Any>(TypeRefTarget.Parameter(2), false, null), properties.getValue("third").type)
+        val stored = properties.getValue("second").toStoreVersion().type
+        assertEquals(StoredTypeRef(TypeRefTarget.Parameter(1), true, null), stored.arguments.single())
+
+        val buffer = ByteBuffer.allocate(128)
+        ByteBufferDataSink(buffer).putStoredTypeRef(stored)
+        buffer.flip()
+        assertEquals(stored, ByteBufferDataSource(buffer).getStoredTypeRef())
+        assertEquals(0, buffer.remaining())
+    }
+
     @Test
     fun resolvesPropertyElementAndMapKeyRefsToTheNewVersionId() {
         val initial = ClassRegistry.build { referenceClasses(Links::class, Note::class) }
@@ -36,10 +185,11 @@ class MetadataBootstrapTest {
         assertNotEquals(initial.layoutFor(Links::class).id, links.id)
         assertEquals(links.id, links.updatedVersion?.id)
         val properties = links.propertyLayouts.associateBy { it.prop.name }
-        assertEquals(finalNoteId, properties.getValue("direct").typeRef.typeId)
-        assertEquals(finalNoteId, properties.getValue("list").elementTypeRef?.typeId)
-        assertEquals(finalNoteId, properties.getValue("map").elementTypeRef?.typeId)
-        assertEquals(finalNoteId, properties.getValue("map").mapKeyTypeRef?.typeId)
+        assertEquals(finalNoteId, properties.getValue("direct").type.typeId)
+        val list = properties.getValue("list").type
+        val map = properties.getValue("map").type
+        assertEquals(finalNoteId, list.arguments.single().typeId)
+        assertEquals(listOf(finalNoteId, finalNoteId), map.arguments.map { it.typeId })
     }
 
     @Test
@@ -111,4 +261,6 @@ class MetadataBootstrapTest {
     data class Note(val title: String, val pinned: Boolean)
     data class Reading(val sensor: Int, val value: Double)
     data class Links(val direct: Note, val list: ArrayList<Note>, val map: HashMap<Note, Note>)
+    data class GenericHolder(val value: TripleBox<String, ArrayList<Note?>, Boolean>)
+    data class TripleBox<A, B, C>(val first: A, val second: ArrayList<B?>, val third: C)
 }

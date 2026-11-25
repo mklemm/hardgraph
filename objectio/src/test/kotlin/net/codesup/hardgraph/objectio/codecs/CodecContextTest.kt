@@ -14,8 +14,29 @@ import kotlin.test.*
 
 class CodecContextTest {
     @Test
+    fun usesTheSameSingletonForReferencesAndInlineValues() {
+        testClasses {
+            referenceClass<PrivateMarker>()
+            referenceClass<SingletonHolder> {
+                property(SingletonHolder::inline) { typeKind = TypeKind.ValueType }
+            }
+        }.use { (session) ->
+            val singletonId = session.put(PrivateMarker)
+            val holderId = session.put(SingletonHolder(PrivateMarker, PrivateMarker))
+            val restored = session.get(holderId, SingletonHolder::class)
+            assertSame(PrivateMarker, restored.byReference)
+            assertSame(PrivateMarker, restored.inline)
+            assertEquals(singletonId, session.put(PrivateMarker))
+        }
+    }
+
+    interface Marker
+    private data object PrivateMarker : Marker
+    data class SingletonHolder(val byReference: Marker, val inline: Marker)
+
+    @Test
     fun layoutBuildSkipsUnselectedGenericProperties() {
-        val (_, registry) = testClasses {
+        val registry = ClassRegistry.build {
             referenceClass(HasIndex::class) {}
             referenceClass(ClassRegistry::class) {}
         }

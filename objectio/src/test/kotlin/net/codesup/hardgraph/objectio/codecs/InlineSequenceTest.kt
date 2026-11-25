@@ -161,7 +161,7 @@ class InlineSequenceTest {
         assertSame(restored.first, restored.second)
         assertEquals<List<Any?>>(list, writer.load(listId, ArrayList::class))
 
-        store.store(listId, record.type.copy(elementType = checkNotNull(record.type.elementType).copy(isNullable = false)), record.bytes)
+        store.store(listId, record.type.copy(arguments = listOf(assertIs<StoredTypeRef>(record.type.arguments.single()).copy(isNullable = false))), record.bytes)
         assertFailsWith<IllegalArgumentException> { writer.load(holderId, StoredSequences::class) }
         store.store(listId, StoredType(record.type.typeId), record.bytes)
         assertFailsWith<IllegalArgumentException> { writer.load(listId, ArrayList::class) }
@@ -175,13 +175,12 @@ class InlineSequenceTest {
         }
         val (session, registry, _, writer) = fixture
         val store = session.storeSession
-        val builder = session.service.runtimeCodecRegistryBuilder
         val container = registry.layoutFor(ArrayList::class)
         val entityLayout = registry.layoutFor(Entity::class)
         val referenceType = TypeRef<Entity>(entityLayout.id, true, TypeKind.ReferenceType)
         val valueType = referenceType.copy(typeKind = TypeKind.ValueType)
-        val referenceSequence = builder.createSequenceCodec(container, referenceType)
-        val valueSequence = builder.createSequenceCodec(container, valueType)
+        val referenceSequence = TypeRef<ArrayList<*>>(container.id, false, container.kind, listOf(referenceType))
+        val valueSequence = referenceSequence.copy(arguments = listOf(valueType))
 
         val entity = Entity(27)
         val inlineId = writer.store(arrayListOf(entity, null), valueSequence)

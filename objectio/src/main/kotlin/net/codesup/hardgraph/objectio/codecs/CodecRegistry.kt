@@ -3,27 +3,18 @@ package net.codesup.hardgraph.objectio.codecs
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import java.util.UUID
 
-class CodecRegistry(
-    private val entries: MutableMap<UUID, Codec<*>> = mutableMapOf(),
-) {
-    fun <T : Any> getOrCreate(layout: ClassLayout<T>, create: () -> Codec<T>): Codec<T> {
-        find(layout)?.let { return it }
-        val codec = create()
-        require(codec.supportedClassLayout.id == layout.id &&
-            codec.supportedClassLayout.kClass == layout.kClass) {
-            "Codec factory returned a codec for a different layout than ${layout.id}"
-        }
-        entries[layout.id] = codec
-        return codec
-    }
+class CodecRegistry internal constructor(private val entries: Map<UUID, ClassValueCodec<*>>) {
+    fun <T : Any> find(layout: ClassLayout<T>): ClassValueCodec<T>? = entries.findCodec(layout)
 
-    fun <T : Any> find(layout: ClassLayout<T>): Codec<T>? {
-        val codec = entries[layout.id] ?: return null
-        require(codec.supportedClassLayout.id == layout.id && codec.supportedClassLayout.kClass == layout.kClass) {
-            "Codec for type ID ${layout.id} does not match ${layout.kClass.qualifiedName}"
-        }
-        @Suppress("UNCHECKED_CAST")
-        return codec as Codec<T>
-    }
+    internal fun <T : Any> requireCodec(layout: ClassLayout<T>): ClassValueCodec<T> =
+        checkNotNull(find(layout)) { "No prebuilt codec for layout ${layout.id} (${layout.kClass.qualifiedName})" }
+}
 
+internal fun <T : Any> Map<UUID, ClassValueCodec<*>>.findCodec(layout: ClassLayout<T>): ClassValueCodec<T>? {
+    val codec = this[layout.id] ?: return null
+    require(codec.supportedClassLayout.kClass == layout.kClass) {
+        "Codec for type ID ${layout.id} does not match ${layout.kClass.qualifiedName}"
+    }
+    @Suppress("UNCHECKED_CAST")
+    return codec as ClassValueCodec<T>
 }

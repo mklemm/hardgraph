@@ -70,16 +70,16 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         kClasses.forEach { kClass -> referenceClass(kClass, null, block) }
     }
 
-    fun <T : Any> valueClass(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
-        classLayoutBuilder(kClass, null).kind(TypeKind.ValueType).apply(block)
+    fun <T : Any> valueClass(kClass: KClass<T>, fixedId: UUID? = null, block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
+        classLayoutBuilder(kClass, fixedId).kind(TypeKind.ValueType).apply(block)
 
-    inline fun <reified T : Any> valueClass(noinline block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
-        valueClass(T::class, block)
+    inline fun <reified T : Any> valueClass(fixedId: UUID? = null, noinline block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
+        valueClass(T::class, fixedId, block)
 
     fun valueClasses(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit = {}) {
         kClasses.forEach { kClass ->
             val cls = kClass as KClass<Any>
-            valueClass(kClass, block)
+            valueClass(kClass, null, block)
         }
     }
 
@@ -101,14 +101,14 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
             .setCodecFactory(SimpleCodecAdapterFactory(codec))
     }
 
-    fun <T : Any> type(kClass: KClass<T>, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
-        classLayoutBuilder(kClass, null).apply(block)
+    fun <T : Any> type(kClass: KClass<T>, fixedId: UUID? = null, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+        classLayoutBuilder(kClass, fixedId).apply(block)
 
-    inline fun <reified T : Any> type(noinline block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
-        type(T::class, block)
+    inline fun <reified T : Any> type(fixedId: UUID? = null, noinline block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
+        type(T::class, fixedId, block)
 
     fun types(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit) {
-        kClasses.forEach { kClass -> type(kClass, block) }
+        kClasses.forEach { kClass -> type(kClass, null, block) }
     }
 
     fun build(): ClassRegistry {

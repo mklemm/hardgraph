@@ -1,17 +1,18 @@
 package net.codesup.hardgraph.objectio.codecs.impl
 
-import net.codesup.hardgraph.objectio.meta.ElementLayout
+import net.codesup.hardgraph.objectio.meta.TypeRefLayout
 import net.codesup.hardgraph.objectio.meta.PropertyLayout
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilder
 import java.lang.reflect.Array
-import java.util.ArrayList
+import java.util.IdentityHashMap
 import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
 import kotlin.reflect.full.primaryConstructor
 
 class InlineSequenceObjectBuilder<T : Any>(private val kClass: KClass<T>) : ObjectBuilder<T> {
-    private val aggregator = mutableListOf<Any?>()
-    private val entries = linkedMapOf<Any?, Any?>()
+    private val elements = DecodedSequenceElements()
+    private val entries: MutableMap<Any?, Any?> =
+        if (kClass == IdentityHashMap::class) IdentityHashMap() else DecodedMapEntries()
 
     override fun mapEntry(key: Any?, value: Any?) {
         require(!entries.containsKey(key)) { "Duplicate map key $key" }
@@ -22,24 +23,30 @@ class InlineSequenceObjectBuilder<T : Any>(private val kClass: KClass<T>) : Obje
         error("Inline sequence builders accept only the synthetic contents property")
     }
 
-    override fun <E: Any> elementValue(propertyLayout: ElementLayout<in T, E>, element: E?) {
-        aggregator.add(element)
+    override fun <E: Any> elementValue(propertyLayout: TypeRefLayout<in T, E>, element: E?) {
+        elements.add(element)
+    }
+
+    internal fun setElementClass(elementClass: KClass<*>) {
+        elements.elementClass = elementClass
+    }
+
+    internal fun setMapKeyClass(keyClass: KClass<*>) {
+        (entries as? DecodedMapEntries)?.keyClass = keyClass
     }
 
     override fun build(): T {
+        standardMapFactories[kClass]?.let { return kClass.cast(it(entries)) }
+        standardSequenceFactories[kClass]?.let { return kClass.cast(it(elements)) }
         return when {
             kClass.java.isArray -> {
-                val array = Array.newInstance(kClass.java.componentType, aggregator.size)
-                aggregator.forEachIndexed { index, value -> Array.set(array, index, value) }
+                val array = Array.newInstance(kClass.java.componentType, elements.size)
+                elements.forEachIndexed { index, value -> Array.set(array, index, value) }
                 kClass.cast(array)
             }
-            kClass == Map::class || kClass == LinkedHashMap::class -> kClass.cast(entries)
-            kClass == HashMap::class -> kClass.cast(HashMap(entries))
-            kClass.java == ArrayList::class.java -> kClass.cast(ArrayList(aggregator))
-            kClass.java == LinkedHashSet::class.java -> kClass.cast(LinkedHashSet(aggregator))
             else -> requireNotNull(kClass.primaryConstructor) {
                 "Sequence type ${kClass.qualifiedName} requires a primary constructor"
-            }.call(aggregator)
+            }.call(if (Map::class.java.isAssignableFrom(kClass.java)) entries else elements)
         }
     }
 }

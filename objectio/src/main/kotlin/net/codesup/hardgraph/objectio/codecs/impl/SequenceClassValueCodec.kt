@@ -2,28 +2,23 @@ package net.codesup.hardgraph.objectio.codecs.impl
 
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
-import net.codesup.hardgraph.objectio.meta.ClassLayout
-import net.codesup.hardgraph.objectio.meta.ElementLayout
-import net.codesup.hardgraph.objectio.codecs.ObjectBuilder
-import net.codesup.hardgraph.objectio.codecs.Codec
+import net.codesup.hardgraph.objectio.codecs.ClassValueCodec
 import net.codesup.hardgraph.objectio.codecs.CodecContext
-import java.util.*
+import net.codesup.hardgraph.objectio.codecs.ObjectBuilder
+import net.codesup.hardgraph.objectio.codecs.CodecArgument
+import net.codesup.hardgraph.objectio.meta.ClassLayout
+import net.codesup.hardgraph.objectio.meta.TypeRefLayout
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.lang.reflect.Array as JvmArray
 
-internal class SequenceClassValueCodec<C : Any, E: Any>(
-    override val supportedClassLayout: ClassLayout<C>,
-    override val supportedElementLayout: ElementLayout<in C,E>,
-    private val elementCodec: ElementCodec<in C,E>
-) : Codec<C> {
-    override fun deriveRuntimeTypeCodec(context: CodecContext, typeId: UUID): Codec<out C> {
-        if (typeId == supportedClassLayout.id) return this
-        val layout = context.classRegistry.runtimeLayoutFor(typeId, supportedClassLayout.kClass)
-        /* Derived sequence and map codecs are transient and won't be cached, so no need to call the builder here */
-        return SequenceClassValueCodec(layout, supportedElementLayout, elementCodec)
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    override fun encode(context: CodecContext, value: C, sink: DataSink) {
+internal class SequenceClassValueCodec<C : Any>(override val supportedClassLayout: ClassLayout<C>) : ClassValueCodec<C> {
+    override fun encode(context: CodecContext, value: C, sink: DataSink, arguments: List<CodecArgument<*>>) {
+        val elementArgument = elementArgument(arguments)
+        if (valueClass == ConcurrentHashMap.KeySetView::class && value is ConcurrentHashMap.KeySetView<*, *>) {
+            require(value.mappedValue == true) { "A concurrent key set requires true as its mapped value" }
+        }
+        val elementCodec = context.typeRefCodec(elementArgument)
         val elements = when (value) {
             is Array<*> -> value.asList()
             is Collection<*> -> value
@@ -33,24 +28,46 @@ internal class SequenceClassValueCodec<C : Any, E: Any>(
                 List(JvmArray.getLength(value)) { JvmArray.get(value, it) }
             }
         }
-        sink.writeSequence(elements) { element ->
-            /* No need to call KClass.cast() here, since it will only throw a ClassCastException which will happen anyway later on */
-            elementCodec.encode(context, element as E?, sink)
-        }
+        sink.writeSequence(elements) { elementCodec.encodeChecked(context, elementArgument, it, sink) }
     }
 
-    override fun decode(context: CodecContext, id: UUID, source: DataSource): C = context.withLoadTracker {
-        val objectBuilder = supportedClassLayout.objectBuilderFactory.objectBuilder(supportedClassLayout, context, id)
-        decodeProperties(context, source, objectBuilder)
-        objectBuilder.build()
-    }
+    override fun decode(context: CodecContext, id: UUID, source: DataSource, arguments: List<CodecArgument<*>>): C =
+        context.withLoadTracker {
+            val builder = supportedClassLayout.objectBuilderFactory.objectBuilder(supportedClassLayout, context, id)
+            decodeProperties(context, source, builder, arguments)
+            builder.build()
+        }
 
     override fun <Child : C> decodeProperties(
         context: CodecContext,
         source: DataSource,
         objectBuilder: ObjectBuilder<Child>,
+        arguments: List<CodecArgument<*>>,
     ) {
-        source.readSequence { elementCodec.decode(context, source, objectBuilder) }
+        val elementArgument = elementArgument(arguments)
+        if (objectBuilder is InlineSequenceObjectBuilder<*>) {
+            objectBuilder.setElementClass(elementArgument.codec.valueClass)
+        }
+        decodeElements(context, source, objectBuilder, elementArgument)
+    }
+
+    private fun elementArgument(arguments: List<CodecArgument<*>>): CodecArgument<*> {
+        if (valueClass == ConcurrentHashMap.KeySetView::class) {
+            require(arguments.size == 2 && arguments[1].codec.valueClass == Boolean::class) {
+                "A concurrent key set requires a key delegate and Boolean backing values"
+            }
+            return arguments.first()
+        }
+        require(arguments.size == 1) { "A sequence requires one element delegate" }
+        return arguments.single()
+    }
+
+    private fun <Child : C, E : Any> decodeElements(
+        context: CodecContext, source: DataSource, builder: ObjectBuilder<Child>, elementArgument: CodecArgument<E>,
+    ) {
+        val elementCodec = context.typeRefCodec(elementArgument)
+        val elementLayout = TypeRefLayout<C, E>(elementArgument.type)
+        source.readSequence { builder.elementValue(elementLayout, elementCodec.decode(context, elementArgument, source)) }
     }
 }
 

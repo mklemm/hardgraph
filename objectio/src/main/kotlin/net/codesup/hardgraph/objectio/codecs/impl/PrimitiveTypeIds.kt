@@ -3,6 +3,9 @@ package net.codesup.hardgraph.objectio.codecs.impl
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.TypeRef
+import net.codesup.hardgraph.objectio.codecs.CodecContext
+import net.codesup.hardgraph.objectio.codecs.CodecArgument
+import net.codesup.hardgraph.objectio.codecs.ValueCodec
 import java.util.UUID
 import kotlin.reflect.KClass
 
@@ -13,7 +16,14 @@ class PrimitiveCodec<T : Any> internal constructor(
     val nullableWriter: DataSink.(T?) -> DataSink,
     val reader: DataSource.() -> T,
     val nullableReader: DataSource.() -> T?,
-)
+) : ValueCodec<T> {
+    override val valueClass: KClass<T> get() = type
+    override fun encode(context: CodecContext, value: T, sink: DataSink, arguments: List<CodecArgument<*>>) {
+        sink.writer(value)
+    }
+    override fun decode(context: CodecContext, id: UUID, source: DataSource, arguments: List<CodecArgument<*>>): T =
+        source.reader()
+}
 
 /** Stable UUIDs and codecs for the built-in scalar types. */
 object PrimitiveCodecs {

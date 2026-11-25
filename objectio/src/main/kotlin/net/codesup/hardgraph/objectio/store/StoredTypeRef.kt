@@ -1,6 +1,69 @@
 package net.codesup.hardgraph.objectio.store
 
+import net.codesup.hardgraph.objectio.DataSink
+import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.TypeKind
+import net.codesup.hardgraph.objectio.meta.TypeRef
+import net.codesup.hardgraph.objectio.meta.TypeRefTarget
 import java.util.UUID
 
-data class StoredTypeRef(val typeId: UUID, val isNullable: Boolean, val kind: TypeKind)
+data class StoredTypeRef(
+    val target: TypeRefTarget,
+    val isNullable: Boolean,
+    val kind: TypeKind?,
+    val arguments: List<StoredTypeRef> = emptyList(),
+) {
+    init {
+        when (target) {
+            is TypeRefTarget.Layout -> require(kind != null) { "A stored layout requires a type kind" }
+            is TypeRefTarget.Parameter -> require(arguments.isEmpty()) { "A stored type parameter cannot have arguments" }
+            TypeRefTarget.Star -> require(isNullable && kind == null && arguments.isEmpty()) {
+                "Invalid stored star projection"
+            }
+        }
+    }
+
+    constructor(typeId: UUID, isNullable: Boolean, kind: TypeKind, arguments: List<StoredTypeRef> = emptyList()) :
+        this(TypeRefTarget.Layout(typeId), isNullable, kind, arguments)
+
+    val typeId: UUID
+        get() = requireNotNull((target as? TypeRefTarget.Layout)?.id) { "Unbound stored type reference $target" }
+}
+
+internal fun TypeRef<*>.toStoredTypeRef(): StoredTypeRef =
+    StoredTypeRef(target, isNullable, typeKind, arguments.map { it.toStoredTypeRef() })
+
+internal fun <T : Any> StoredTypeRef.toTypeRef(): TypeRef<T> =
+    TypeRef(target, isNullable, kind, arguments.map { it.toTypeRef<Any>() })
+
+fun DataSink.putStoredTypeRefs(refs: List<StoredTypeRef>) {
+    putInt(refs.size)
+    for (ref in refs) putStoredTypeRef(ref)
+}
+
+fun DataSource.getStoredTypeRefs(): List<StoredTypeRef> {
+    val count = getInt()
+    require(count >= 0) { "Negative type argument count: $count" }
+    return buildList { repeat(count) { add(getStoredTypeRef()) } }
+}
+
+fun DataSink.putStoredTypeRef(ref: StoredTypeRef) {
+    when (val target = ref.target) {
+        is TypeRefTarget.Layout -> putByte(0).putUuid(target.id)
+        is TypeRefTarget.Parameter -> putByte(1).putInt(target.index)
+        TypeRefTarget.Star -> putByte(2)
+    }
+    putBoolean(ref.isNullable)
+    putNullableString(ref.kind?.name)
+    putStoredTypeRefs(ref.arguments)
+}
+
+fun DataSource.getStoredTypeRef(): StoredTypeRef {
+    val target = when (val tag = getByte().toInt()) {
+        0 -> TypeRefTarget.Layout(getUuid())
+        1 -> TypeRefTarget.Parameter(getInt())
+        2 -> TypeRefTarget.Star
+        else -> throw IllegalArgumentException("Unknown stored type reference tag $tag")
+    }
+    return StoredTypeRef(target, getBoolean(), getNullableString()?.let(TypeKind::valueOf), getStoredTypeRefs())
+}

@@ -11,6 +11,14 @@ class SimpleCodecRegistry() {
         fun build(block: SimpleCodecRegistry.() -> Unit): SimpleCodecRegistry =
             SimpleCodecRegistry().apply(block)
 
+        fun <T : Any> enumCodec(type: KClass<T>): SimpleCodec<T> {
+            val constants = requireNotNull(type.java.enumConstants) { "${type.qualifiedName} is not an enum class" }
+            val constantsByName = constants.associateBy { (it as Enum<*>).name }
+            return SimpleCodec(type, { putString((it as Enum<*>).name) }) {
+                val name = getString()
+                requireNotNull(constantsByName[name]) { "Unknown enum constant '$name' for ${type.qualifiedName}" }
+            }
+        }
     }
 
 
@@ -48,15 +56,11 @@ class SimpleCodecRegistry() {
         fun build(): SimpleCodec<T> = SimpleCodec(type, putFunc, getFunc)
     }
 
-    inline fun <reified T : Any> codec(allowSubclasses: Boolean, noinline writer: SimpleEncoder<T>, noinline reader: SimpleDecoder<T>) =
-        SimpleCodec(T::class, writer, reader).also { codecs[T::class] = it }
-
     inline fun <reified T : Any> codec(noinline writer: SimpleEncoder<T>, noinline reader: SimpleDecoder<T>) =
         SimpleCodec(T::class, writer, reader).also { codecs[T::class] = it }
 
     inline fun <reified T : Any> codec(noinline block: SimpleCodecBuilder<T>.() -> Unit) =
         SimpleCodecBuilder(T::class).apply(block).build().also { codecs[T::class] = it }
-
 
 
     inline fun <reified T : Any> baseCodec(): SimpleCodec<T> = codecs[T::class] as SimpleCodec<T>

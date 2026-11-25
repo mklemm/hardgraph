@@ -1,0 +1,85 @@
+package net.codesup.hardgraph.objectio.codecs
+
+import net.codesup.hardgraph.objectio.DataSink
+import net.codesup.hardgraph.objectio.DataSource
+import net.codesup.hardgraph.objectio.meta.TypeKind
+import kotlin.reflect.full.cast
+
+/** Applies a type reference's storage and nullability rules to a value codec. */
+sealed class TypeRefCodec {
+
+    fun <T : Any> encode(context: CodecContext, value: CodecArgument<T>, input: T?, sink: DataSink) {
+        if (value.type.isNullable) {
+            sink.nullable(input) { encodeValue(context, value, it, this) }
+        } else {
+            encodeValue(context, value, requireNotNull(input) { "Null value for ${value.codec.valueClass.qualifiedName}" }, sink)
+        }
+    }
+
+    internal fun <T : Any> encodeChecked(context: CodecContext, value: CodecArgument<T>, input: Any?, sink: DataSink) =
+        encode(context, value, input?.let(value.codec.valueClass::cast), sink)
+
+    fun <T : Any> decode(context: CodecContext, value: CodecArgument<T>, source: DataSource): T? =
+        if (value.type.isNullable) source.nullable { decodeValue(context, value, this) } else decodeValue(context, value, source)
+
+    protected abstract fun <T : Any> encodeValue(context: CodecContext, value: CodecArgument<T>, input: T, sink: DataSink)
+    protected abstract fun <T : Any> decodeValue(context: CodecContext, value: CodecArgument<T>, source: DataSource): T
+
+    companion object {
+        internal fun forArgument(value: CodecArgument<*>): TypeRefCodec = when (requireNotNull(value.type.typeKind) { "A bound type reference requires a type kind" }) {
+            TypeKind.Primitive -> PrimitiveTypeRefCodec
+            TypeKind.ReferenceType -> ReferenceTypeRefCodec
+            TypeKind.ValueType -> if (value.classLayout().isNotFinal) {
+                OpenValueTypeRefCodec
+            } else {
+                FinalValueTypeRefCodec
+            }
+        }
+    }
+}
+
+private object PrimitiveTypeRefCodec : TypeRefCodec() {
+    override fun <T : Any> encodeValue(context: CodecContext, value: CodecArgument<T>, input: T, sink: DataSink) =
+        value.codec.encode(context, input, sink, value.arguments)
+
+    override fun <T : Any> decodeValue(context: CodecContext, value: CodecArgument<T>, source: DataSource): T =
+        value.codec.decode(context, inlineObjectId, source, value.arguments)
+}
+
+private object ReferenceTypeRefCodec : TypeRefCodec() {
+    override fun <T : Any> encodeValue(context: CodecContext, value: CodecArgument<T>, input: T, sink: DataSink) {
+        val runtime = context.forRuntimeValue(value, input)
+        sink.putUuid(context.storeOrReferenceChecked(input, runtime))
+    }
+
+    override fun <T : Any> decodeValue(context: CodecContext, value: CodecArgument<T>, source: DataSource): T =
+        context.loadReference(source.getUuid(), value)
+}
+
+private object FinalValueTypeRefCodec : TypeRefCodec() {
+    override fun <T : Any> encodeValue(context: CodecContext, value: CodecArgument<T>, input: T, sink: DataSink) {
+        context.storeClassLayout(value.classLayout())
+        value.codec.encode(context, input, sink, value.arguments)
+    }
+
+    override fun <T : Any> decodeValue(context: CodecContext, value: CodecArgument<T>, source: DataSource): T =
+        value.codec.decode(context, inlineObjectId, source, value.arguments)
+}
+
+private object OpenValueTypeRefCodec : TypeRefCodec() {
+    override fun <T : Any> encodeValue(context: CodecContext, value: CodecArgument<T>, input: T, sink: DataSink) {
+        val runtime = context.forRuntimeValue(value, input)
+        sink.putUuid(runtime.type.typeId)
+        context.storeClassLayout(runtime.classLayout())
+        encodeRuntimeValue(context, runtime, input, sink)
+    }
+
+    override fun <T : Any> decodeValue(context: CodecContext, value: CodecArgument<T>, source: DataSource): T {
+        val runtime = context.forRuntimeId(value, source.getUuid())
+        return runtime.codec.decode(context, inlineObjectId, source, runtime.arguments)
+    }
+
+    private fun <V : Any> encodeRuntimeValue(context: CodecContext, runtime: CodecArgument<V>, input: Any, sink: DataSink) {
+        runtime.codec.encode(context, runtime.codec.valueClass.cast(input), sink, runtime.arguments)
+    }
+}

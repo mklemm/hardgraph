@@ -1,14 +1,18 @@
 package net.codesup.hardgraph.objectio.store
 
-import net.codesup.hardgraph.objectio.codecs.CodecRegistryBuilder
 import net.codesup.hardgraph.objectio.meta.MetadataTracker
+import net.codesup.hardgraph.objectio.codecs.impl.DefaultClassValueCodecFactory
 import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.codecs.impl.SingletonObjectBuilderFactory
+import net.codesup.hardgraph.objectio.codecs.impl.standardMapFactories
+import net.codesup.hardgraph.objectio.codecs.impl.standardSequenceFactories
 import net.codesup.hardgraph.objectio.meta.*
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.sql.Timestamp
 import java.time.*
 import java.util.Date
+import java.util.UUID
 import kotlin.reflect.KClass
 
 /**
@@ -17,15 +21,30 @@ import kotlin.reflect.KClass
  */
 
 internal fun ClassRegistryBuilder.metaConfig() {
-    referenceClass<ClassLayoutVersion>(fixedClassRegistryMetaId) {
+    registerCollection(List::class, metadataLayoutId("list"))
+    registerCollection(ArrayList::class, metadataLayoutId("array-list"))
+
+    referenceClass<StoredClassLayout>(fixedClassRegistryMetaId) {
         identityManager(IdentifiableIdentityManager())
-        setCodecFactory(layoutVersionCodecFactory)
     }
+    valueClass<StoredClassLayoutStructure>()
+    valueClass<StoredPropertyLayout>()
+    valueClass<StoredTypeRef>()
+    valueClass<TypeRefTarget>()
+    valueClass<TypeRefTarget.Layout>(fixedId = metadataLayoutId("type-ref-target-layout"))
+    valueClass<TypeRefTarget.Parameter>(fixedId = metadataLayoutId("type-ref-target-parameter"))
+    valueClass<TypeRefTarget.Star>(fixedId = metadataLayoutId("type-ref-target-star")) {
+        setObjectBuilderFactory(SingletonObjectBuilderFactory(TypeRefTarget.Star))
+    }
+    valueClass<TypeKind>() {  }
 }
+
+private fun metadataLayoutId(name: String): UUID =
+    UUID.nameUUIDFromBytes("hardgraph.registry-metadata.$name.v1".encodeToByteArray())
 
 fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Unit): ClassRegistryBuilder {
 
-    valueClasses(
+    val arrayClasses = listOf(
         CharArray::class,
         ByteArray::class,
         ShortArray::class,
@@ -35,18 +54,8 @@ fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Uni
         DoubleArray::class,
         BooleanArray::class,
         Array<Any>::class,
-        ArrayList::class,
-        List::class,
-        Collection::class,
-        Iterable::class,
-        MutableList::class,
-        MutableSet::class,
-        Set::class,
-        LinkedHashSet::class,
-    ) {
-        sequence(true)
-        setObjectBuilderFactory(InlineSequenceObjectBuilderStrategy.factory(kClass))
-    }
+    )
+    (arrayClasses + standardSequenceFactories.keys + standardMapFactories.keys).forEach { registerCollection(it) }
 
     metaConfig()
 
@@ -161,6 +170,15 @@ fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Uni
     return this
 }
 
+private fun <T : Any> ClassRegistryBuilder.registerCollection(type: KClass<T>, fixedId: UUID? = null) {
+    classLayoutBuilder(type, fixedId).apply {
+        kind(TypeKind.ValueType)
+        sequence(true)
+        setCodecFactory(DefaultClassValueCodecFactory())
+        setObjectBuilderFactory(InlineSequenceObjectBuilderStrategy.factory(type))
+    }
+}
+
 private fun createDefaultRegistry(metadata: StoredClassRegistry, configure: ClassRegistryBuilder.() -> Unit) =
     ClassRegistry.fromStored(metadata) {
         defaultConfig(configure)
@@ -171,7 +189,6 @@ fun ByteStore.objectStore(block: ClassRegistryBuilder.() -> Unit = {}): ObjectSt
     val metadata = RegistryMetadata(this).load()
     val layoutRegistry = createDefaultRegistry(metadata, block)
     val codecRegistry = layoutRegistry.createCodecs()
-    val runtimeCodecRegistryBuilder = CodecRegistryBuilder(layoutRegistry, codecRegistry)
-    return ObjectStore(this, layoutRegistry, MetadataTracker(metadata), runtimeCodecRegistryBuilder)
+    return ObjectStore(this, layoutRegistry, MetadataTracker(metadata), codecRegistry)
 }
 

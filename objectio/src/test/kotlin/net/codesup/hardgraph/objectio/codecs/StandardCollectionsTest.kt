@@ -1,0 +1,164 @@
+package net.codesup.hardgraph.objectio.codecs
+
+import com.sun.net.httpserver.Headers
+import net.codesup.hardgraph.objectio.store.StoredObject
+import net.codesup.hardgraph.objectio.store.objectStore
+import java.time.DayOfWeek
+import java.util.Collections
+import java.util.EnumMap
+import java.util.EnumSet
+import java.util.IdentityHashMap
+import java.util.Properties
+import java.util.TreeMap
+import java.util.UUID
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.enums.EnumEntries
+import kotlin.enums.enumEntries
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+@OptIn(ExperimentalUnsignedTypes::class)
+class StandardCollectionsTest {
+    @Test
+    fun roundTripsStandardIterableImplementations() {
+        testClasses { referenceClass<Sequences>() }.use { (session) ->
+            val lists = listOf(
+                emptyList(),
+                listOf(null),
+                listOf("first", null),
+                java.util.List.of("first", "second", "third"),
+                buildList { add("first"); add(null) },
+                Collections.unmodifiableList(listOf("first", null)),
+                arrayListOf("unused", "first", null).subList(1, 3),
+                listOf("first", null).asReversed(),
+            )
+            val queue = ArrayBlockingQueue(4, false, listOf(3, 1, 2))
+            val keys = ConcurrentHashMap.newKeySet<String>().apply { add("key") }
+            for (list in lists) {
+                val input = Sequences(
+                    list, queue, ArrayDeque(list), 9 downTo 1 step 2, 2u..4u, uintArrayOf(0u, UInt.MAX_VALUE),
+                    EnumSet.noneOf(DayOfWeek::class.java), EnumSet.of(DayOfWeek.MONDAY), keys,
+                )
+                val restored = session.get(session.put(input), Sequences::class)
+                assertEquals(list, restored.list)
+                assertEquals(list.javaClass, restored.list.javaClass)
+                assertEquals(input.queue.toList(), restored.queue.toList())
+                assertEquals(input.deque.toList(), restored.deque.toList())
+                assertEquals(input.progression.toList(), restored.progression.toList())
+                assertEquals(input.range, restored.range)
+                assertEquals(input.unsigned.toList(), restored.unsigned.toList())
+                assertEquals(input.empty, restored.empty)
+                assertEquals(input.days, restored.days)
+                assertEquals(keys, restored.keys)
+                assertEquals(true, restored.keys.mappedValue)
+            }
+            val range = 4..7
+            assertEquals(range, session.get(session.put(range), IntRange::class))
+        }
+    }
+
+    @Test
+    fun roundTripsStandardMapImplementations() {
+        testClasses { referenceClass<Maps>() }.use { (session) ->
+            val properties = Properties().apply { setProperty("name", "hardgraph") }
+            val headers = Headers().apply {
+                add("x-test", "first")
+                add("x-test", "second")
+            }
+            val maps = listOf(
+                emptyMap(),
+                mapOf("key" to null),
+                java.util.Map.of("key", 1, "other", 2),
+                buildMap { put("key", null) },
+                Collections.unmodifiableMap(linkedMapOf("key" to null)),
+            )
+            for (map in maps) {
+                val input = Maps(
+                    map, TreeMap(mapOf(3 to null, 1 to "first")), properties, Headers.of(headers),
+                    EnumMap(DayOfWeek::class.java),
+                    EnumMap<DayOfWeek, String?>(DayOfWeek::class.java).apply { put(DayOfWeek.FRIDAY, null) },
+                )
+                val restored = session.get(session.put(input), Maps::class)
+                assertEquals(input, restored)
+                assertEquals(map.javaClass, restored.map.javaClass)
+                assertEquals(listOf(1, 3), restored.sorted.keys.toList())
+                restored.empty[DayOfWeek.MONDAY] = "typed empty map"
+                assertEquals("typed empty map", restored.empty[DayOfWeek.MONDAY])
+            }
+            assertEquals(properties, session.get(session.put(properties), Properties::class))
+        }
+    }
+
+    @Test
+    fun preservesEqualButDistinctKeysInAnIdentityHashMap() {
+        testClasses { referenceClass<IdentityKeys>() }.use { (session) ->
+            val input = IdentityKeys(IdentityHashMap<Key, String>().apply {
+                put(Key(1), "first")
+                put(Key(1), "second")
+            })
+            val restored = session.get(session.put(input), IdentityKeys::class)
+            assertEquals(2, restored.map.size)
+            assertEquals(setOf("first", "second"), restored.map.values.toSet())
+        }
+    }
+
+    @Test
+    fun restoresFactoryProducedCollectionsWithAFreshRegistry() {
+        val objects = mutableMapOf<UUID, StoredObject>()
+        val metadata = mutableMapOf<UUID, StoredObject>()
+        val input = Views(
+            Collections.unmodifiableList(listOf("first", "second")),
+            linkedMapOf("first" to 1, "second" to 2).reversed(),
+            intArrayOf(3, 1, 2).asList(),
+            enumEntries<DayOfWeek>(),
+        )
+        val id = MemoryStore(objects, metadata).use { store ->
+            store.objectStore { referenceClass<Views>() }.session().use { session ->
+                session.put(input).also { session.commit() }
+            }
+        }
+        MemoryStore(objects, metadata).use { store ->
+            store.objectStore().session().use { session ->
+                val restored = session.get(id, Views::class)
+                assertEquals(input.list, restored.list)
+                assertEquals(input.map.entries.toList(), restored.map.entries.toList())
+                assertEquals(input.list.javaClass, restored.list.javaClass)
+                assertEquals(input.map.javaClass, restored.map.javaClass)
+                assertEquals(input.numbers, restored.numbers)
+                assertEquals(input.numbers.javaClass, restored.numbers.javaClass)
+                assertEquals(input.days, restored.days)
+            }
+        }
+    }
+
+    data class Sequences(
+        val list: List<String?>,
+        val queue: ArrayBlockingQueue<Int>,
+        val deque: ArrayDeque<String?>,
+        val progression: IntProgression,
+        val range: UIntRange,
+        val unsigned: UIntArray,
+        val empty: EnumSet<DayOfWeek>,
+        val days: EnumSet<DayOfWeek>,
+        val keys: ConcurrentHashMap.KeySetView<String, Boolean>,
+    )
+
+    data class Maps(
+        val map: Map<String, Int?>,
+        val sorted: TreeMap<Int, String?>,
+        val properties: Properties,
+        val headers: Headers,
+        val empty: EnumMap<DayOfWeek, String?>,
+        val days: EnumMap<DayOfWeek, String?>,
+    )
+
+    data class Key(val id: Int)
+    data class IdentityKeys(val map: IdentityHashMap<Key, String>)
+    data class Views(
+        val list: List<String>,
+        val map: Map<String, Int>,
+        val numbers: List<Int>,
+        val days: EnumEntries<DayOfWeek>,
+    )
+}

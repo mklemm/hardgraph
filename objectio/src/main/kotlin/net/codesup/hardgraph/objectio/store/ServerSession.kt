@@ -4,6 +4,7 @@ import kotlinx.serialization.SerializationException
 import net.codesup.hardgraph.objectio.Session
 import net.codesup.hardgraph.objectio.codecs.CodecContext
 import net.codesup.hardgraph.objectio.meta.ClassLayout
+import net.codesup.hardgraph.objectio.meta.storedObjectClass
 import java.util.*
 import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
@@ -62,7 +63,7 @@ class ServerSession internal constructor(
     }
 
     override fun <T : Any> delete(value: T) {
-        delete(obtainId(service.classRegistry.layoutFor(value::class), value))
+        delete(obtainId(service.classRegistry.layoutFor(value.storedObjectClass()), value))
     }
 
     private fun <T : Any> obtainId(layout: ClassLayout<T>, value: Any): UUID =

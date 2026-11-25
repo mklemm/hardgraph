@@ -2,48 +2,33 @@ package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
-import net.codesup.hardgraph.objectio.meta.ElementLayout
-import net.codesup.hardgraph.objectio.meta.TypeRef
+import java.util.UUID
 
-class CodecRegistryBuilder internal constructor(
-    val classRegistry: ClassRegistry,
-    private val codecRegistry: CodecRegistry,
-) {
+/** Builds base codecs during registry initialization. */
+class CodecRegistryBuilder internal constructor(val classRegistry: ClassRegistry) {
+    private val entries = mutableMapOf<UUID, ClassValueCodec<*>>()
+    private val constructing = mutableSetOf<UUID>()
+    private var finished = false
 
-    fun <T : Any> getOrCreateCodec(classLayout: ClassLayout<T>): Codec<T> =
-        codecRegistry.getOrCreate(classLayout) { classLayout.createCodec(this) }
-
-    fun <T : Any> getOrCreateCodec(type: TypeRef<T>): Codec<T> =
-        getOrCreateCodec(classRegistry.layoutFor(type))
-
-    internal fun <T : Any, E: Any> createSequenceCodec(type: TypeRef<T>, elementType: TypeRef<E>): Codec<T> {
-        return createSequenceCodec(classRegistry.layoutFor(type), elementType)
+    fun <T : Any> getOrCreateCodec(layout: ClassLayout<T>): ClassValueCodec<T> {
+        entries.findCodec(layout)?.let { return it }
+        check(!finished) { "The codec registry has already been built" }
+        check(constructing.add(layout.id)) { "Recursive codec construction for ${layout.id}" }
+        try {
+            val codec = layout.createCodec(this)
+            require(codec.supportedClassLayout.id == layout.id && codec.valueClass == layout.kClass) {
+                "Codec factory returned a codec for a different layout than ${layout.id}"
+            }
+            entries[layout.id] = codec
+            return codec
+        } finally {
+            constructing.remove(layout.id)
+        }
     }
 
-    internal fun <T : Any, E : Any> createSequenceCodec(layout: ClassLayout<T>, elementType: TypeRef<E>): Codec<T> {
-        require(layout.isSequence) { "${layout.kClass.qualifiedName} is not a sequence type" }
-        val elementLayout = ElementLayout<T,E>(elementType)
-        // Bind per property since the raw container layout is shared across element types.
-        val codec = layout.codecFactory.createSequenceCodec(this, layout, elementLayout)
-        require(codec.supportedClassLayout.id == layout.id &&
-            codec.supportedClassLayout.kClass == layout.kClass) {
-            "Sequence codec factory returned a codec for a different layout than ${layout.id}"
-        }
-        return codec
+    internal fun build(): CodecRegistry {
+        classRegistry.layoutsForCodecs().forEach { getOrCreateCodec(it) }
+        finished = true
+        return CodecRegistry(entries.toMap())
     }
-
-    internal fun <T : Any, K : Any, V : Any> createMapCodec(
-        layout: ClassLayout<T>, key: TypeRef<K>, value: TypeRef<V>,
-    ): Codec<T> {
-        require(layout.isSequence && Map::class.java.isAssignableFrom(layout.kClass.java)) {
-            "${layout.kClass.qualifiedName} is not a map layout"
-        }
-        val codec = layout.codecFactory.createMapCodec(this, layout, ElementLayout(key), ElementLayout(value))
-        require(codec.supportedClassLayout.id == layout.id && codec.supportedClassLayout.kClass == layout.kClass) {
-            "Map codec factory returned a codec for a different layout than ${layout.id}"
-        }
-        return codec
-    }
-
-    fun build(): CodecRegistry = codecRegistry
 }

@@ -2,7 +2,6 @@ package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.codecs.CodecRegistry
 import net.codesup.hardgraph.objectio.codecs.CodecRegistryBuilder
-import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.full.isSubclassOf
@@ -56,14 +55,9 @@ class ClassRegistry internal constructor(
         return layout as ClassLayout<out T>
     }
 
-    internal fun elementTypeFor(typeId: UUID, nullable: Boolean, kind: TypeKind): TypeRef<Any> {
-        val isPrimitive = PrimitiveCodecs.classFor(typeId) != null
-        require(isPrimitive == (kind == TypeKind.Primitive)) {
-            "Sequence element type ID $typeId is incompatible with $kind"
-        }
-        require(isPrimitive || typeId in byId || typeId in historicalById) { "Unknown sequence element type ID $typeId" }
-        return TypeRef(typeId, nullable, kind)
-    }
+    internal fun layoutsForCodecs(): List<ClassLayout<*>> = classes + historicalById.values.map { it.value }
 
-    fun createCodecs():CodecRegistry = CodecRegistryBuilder(this, CodecRegistry()).build()
+    private val codecs by lazy { CodecRegistryBuilder(this).build() }
+
+    fun createCodecs(): CodecRegistry = codecs
 }

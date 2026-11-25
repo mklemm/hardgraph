@@ -1,12 +1,13 @@
 package net.codesup.hardgraph.objectio.codecs.impl
 
 import net.codesup.hardgraph.objectio.meta.ClassLayout
-import net.codesup.hardgraph.objectio.meta.ElementLayout
+import net.codesup.hardgraph.objectio.meta.TypeRefLayout
 import net.codesup.hardgraph.objectio.meta.PropertyLayout
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilder
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilderFactory
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.codecs.CodecContext
+import net.codesup.hardgraph.objectio.codecs.inlineObjectId
 import java.util.*
 import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
@@ -21,7 +22,7 @@ import kotlin.reflect.full.primaryConstructor
  */
 class ValueConstructorObjectBuilderStrategy : ObjectBuilderStrategy {
     override fun <T : Any> factory(kClass: KClass<T>): ObjectBuilderFactory<T> =
-        ValueConstructorObjectBuilderFactory<T>(kClass)
+        SingletonObjectBuilderFactory.forClass(kClass) ?: ValueConstructorObjectBuilderFactory(kClass)
 
 }
 
@@ -59,7 +60,7 @@ class ValueConstructorObjectBuilder<P : Any>(
     }
 
     override fun <T : Any> elementValue(
-        propertyLayout: ElementLayout<in P, T>,
+        propertyLayout: TypeRefLayout<in P, T>,
         element: T?
     ) {
         error("Non-collection objects cannot be built with elements")
@@ -67,7 +68,7 @@ class ValueConstructorObjectBuilder<P : Any>(
 
     override fun build(): P {
         val result = constructor.callBy(propertyValues)
-        classLayout.identityManager.assignId(result, id)
+        if (id != inlineObjectId) classLayout.identityManager.assignId(result, id)
         return result
     }
 

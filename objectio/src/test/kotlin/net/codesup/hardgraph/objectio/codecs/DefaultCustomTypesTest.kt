@@ -1,7 +1,10 @@
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
+import net.codesup.hardgraph.objectio.meta.TypeKind
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.nio.ByteBuffer
 import java.sql.Timestamp
 import java.time.*
 import java.util.*
@@ -9,9 +12,42 @@ import kotlin.reflect.KClass
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class DefaultCustomTypesTest {
+    @Test
+    fun roundsTripAutomaticallyDiscoveredEnums() {
+        testClasses { referenceClass<EnumValues>() }.use { (session, registry) ->
+            val layout = registry.layoutFor(Mode::class)
+            assertEquals(TypeKind.ValueType, layout.kind)
+            assertTrue(layout.propertyLayouts.isEmpty())
+
+            for (mode in listOf(Mode.Custom, null)) {
+                val input = EnumValues(mode, arrayListOf(Mode.Plain, Mode.Custom))
+                assertEquals(input, session.get(session.put(input), EnumValues::class))
+            }
+
+            val id = session.put(Mode.Custom)
+            val stored = session.storeSession.load(id)
+            assertEquals(layout.id, stored.type.typeId)
+            assertEquals("Custom", ByteBufferDataSource(ByteBuffer.wrap(stored.bytes)).getString())
+            assertSame(Mode.Custom, session.get(id, Mode::class))
+            session.delete(Mode.Custom)
+            assertNull(session.find(id, Mode::class))
+        }
+    }
+
+    enum class Mode {
+        Plain,
+        Custom {
+            override fun toString() = "custom display name"
+        },
+    }
+
+    data class EnumValues(val selected: Mode?, val modes: ArrayList<Mode>)
+
     @Test
     fun roundsTripScalarCustomTypes() {
         val (_, registry, codecs, context) = testClasses()

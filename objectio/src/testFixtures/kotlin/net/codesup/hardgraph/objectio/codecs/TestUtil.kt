@@ -24,9 +24,7 @@ fun testClasses(
 
 fun testClasses(store: ByteStore, registry: ClassRegistry): TestSession {
     val codecs = registry.createCodecs()
-    val builder = CodecRegistryBuilder(registry, codecs)
-    registry.classes.filterNot { it.isSequence }.forEach { builder.getOrCreateCodec(it) }
-    val server = ObjectStore(store, registry, MetadataTracker.empty(), builder)
+    val server = ObjectStore(store, registry, MetadataTracker.empty(), codecs)
     val session = server.session()
     return TestSession(session, registry, codecs, session.codecContext)
 }

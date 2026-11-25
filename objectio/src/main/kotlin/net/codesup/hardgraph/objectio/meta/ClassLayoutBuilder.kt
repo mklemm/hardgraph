@@ -5,11 +5,18 @@ import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.IdentityManager
 import net.codesup.hardgraph.objectio.codecs.*
 import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.codecs.impl.fixedMapArgumentTypes
+import net.codesup.hardgraph.objectio.codecs.impl.fixedSequenceElementClasses
+import net.codesup.hardgraph.objectio.codecs.impl.standardMapFactories
+import net.codesup.hardgraph.objectio.codecs.impl.standardSequenceFactories
 import java.util.*
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
+import kotlin.reflect.KType
+import kotlin.reflect.full.createType
 import kotlin.reflect.full.isSubclassOf
 import kotlin.reflect.full.memberProperties
+import kotlin.reflect.jvm.jvmErasure
 
 typealias Encoder<T> = DataSink.(CodecContext, T) -> Unit
 typealias Decoder<T> = DataSource.(CodecContext, UUID) -> T
@@ -18,7 +25,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     val registryBuilder: ClassRegistryBuilder,
     initialId: UUID,
     val kClass: KClass<T>,
-    val storedVersion: ClassLayoutVersion? = null,
+    val storedVersion: StoredClassLayout? = null,
 ) {
 
 
@@ -26,13 +33,13 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         fun <T : Any> fromStored(
             registryBuilder: ClassRegistryBuilder,
             kClass: KClass<T>,
-            classLayoutVersion: ClassLayoutVersion
+            storedClassLayout: StoredClassLayout
         ) =
             ClassLayoutBuilder(
                 registryBuilder,
-                classLayoutVersion.id,
+                storedClassLayout.id,
                 kClass,
-                classLayoutVersion
+                storedClassLayout
             )
     }
 
@@ -42,10 +49,11 @@ class ClassLayoutBuilder<T : Any> internal constructor(
             kClass == LinkedHashMap::class || kClass.java == ArrayList::class.java ||
             (kClass.java.isArray && !kClass.java.componentType.isPrimitive)
     internal var typeKind: TypeKind =
-        if (kClass.isValue || builtInSequence) TypeKind.ValueType else TypeKind.ReferenceType
+        if (kClass.isValue || kClass.java.isEnum || builtInSequence) TypeKind.ValueType else TypeKind.ReferenceType
     private var customEncoder: Encoder<T>? = null
     private var customDecoder: Decoder<T>? = null
-    internal var isSequence: Boolean = builtInSequence || kClass.isSubclassOf(Iterable::class)
+    internal var isSequence: Boolean =
+        builtInSequence || kClass in standardMapFactories || (!kClass.java.isEnum && kClass.isSubclassOf(Iterable::class))
         private set
     private var fixedId: UUID? = null
     var id: UUID = initialId
@@ -69,13 +77,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     private val properties: Map<KProperty1<T, *>, PropertyLayoutBuilder<T, out Any>> by lazy {
         val storedProperties = storedVersion?.layout?.propertyLayouts.orEmpty().associateBy { it.name }
         kClass.memberProperties.associateWith { property ->
-            PropertyLayoutBuilder(registryBuilder, property).apply {
-                storedProperties[property.name]?.let { stored ->
-                    typeKind = stored.type.kind
-                    elementTypeKind = stored.elementType?.kind
-                    mapKeyTypeKind = stored.mapKeyType?.kind
-                }
-            }
+            PropertyLayoutBuilder(registryBuilder, kClass, property, storedProperties[property.name]?.type)
         }
     }
 
@@ -120,12 +122,15 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     }
 
     internal fun build(): ClassLayout<T> {
-        val builderFactory = objectBuilderFactory ?: if (builtInSequence) {
+        val selectedCodecFactory = codecFactory ?: registryBuilder.codecStrategy.factory(kClass)
+        val builderFactory = objectBuilderFactory ?: if (isSequence &&
+            (builtInSequence || kClass in standardSequenceFactories || kClass in standardMapFactories)
+        ) {
             InlineSequenceObjectBuilderStrategy.factory(kClass)
         } else {
             registryBuilder.objectBuilderStrategy.factory(kClass)
         }
-        val reflectMembers = !isSequence && codecFactory !is SimpleCodecAdapterFactory<*>
+        val reflectMembers = !isSequence && selectedCodecFactory !is SimpleCodecAdapterFactory<*>
         val selectedNames = if (reflectMembers) {
             builderFactory.resolveProperties().map { it.name }
         } else {
@@ -136,12 +141,12 @@ class ClassLayoutBuilder<T : Any> internal constructor(
             .filterKeys { it.name in selectedNames }.values.map { it.build() }
 
         val codecFactory = OverrideCodecFactory(
-            (codecFactory ?: registryBuilder.codecStrategy.factory(kClass)),
+            selectedCodecFactory,
             customEncoder,
             customDecoder
         )
 
-        val newStoredVersion = StoredClassLayout(
+        val newStoredVersion = StoredClassLayoutStructure(
             kClass.java.name,
             propertyLayouts.map {
                 it.toStoreVersion()
@@ -149,7 +154,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         ).takeIf {
             storedVersion?.layout != it
         }?.let {
-            ClassLayoutVersion(id, it, storedVersion)
+            StoredClassLayout(id, it, storedVersion)
         }
 
         return ClassLayout(
@@ -161,8 +166,21 @@ class ClassLayoutBuilder<T : Any> internal constructor(
             codecFactory,
             builderFactory,
             identityManager ?: registryBuilder.identityManagerFactory.identityManager(),
-            newStoredVersion
+            newStoredVersion,
+            if (isSequence) fixedCollectionArgumentTypes(kClass).map { registryBuilder.concreteTypeRef(it) } else emptyList(),
         )
     }
 }
+
+internal fun fixedCollectionArgumentTypes(kClass: KClass<*>): List<KType> {
+    fixedMapArgumentTypes[kClass]?.let { return it }
+    val component = kClass.java.componentType
+    val element = if (component?.isPrimitive == true) component.kotlin else fixedSequenceElementClasses[kClass]
+    return element?.let { listOf(it.createType()) }.orEmpty()
+}
+
+private fun ClassRegistryBuilder.concreteTypeRef(type: KType): TypeRef<*> =
+    createTypeRef(type.jvmErasure, type.isMarkedNullable).copy(
+        arguments = type.arguments.map { concreteTypeRef(requireNotNull(it.type)) },
+    )
 
