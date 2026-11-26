@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.objectio.store
 
+import net.codesup.hardgraph.objectio.meta.persistent.slots
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
@@ -30,14 +31,8 @@ internal class PendingSchemaChanges(
         if (partition != StorePartition.Objects) return
         if (!visited.add(layout.id)) return
         layout.updatedVersion?.let { pending[it.id] = it }
-        when (val encoding = layout.payloadEncoding) {
-            is PayloadEncoding.Sequence -> collectType(encoding.element.toTypeRef<Any>())
-            is PayloadEncoding.MapEntries -> {
-                collectType(encoding.key.toTypeRef<Any>())
-                collectType(encoding.value.toTypeRef<Any>())
-            }
-            else -> Unit
-        }
+        val content = layout.payloadEncoding as? PayloadEncoding.Content
+        content?.root?.slots()?.forEach { collectType(it.toTypeRef<Any>()) }
         layout.supertypes.forEach(::collectBound)
         layout.typeParameters.forEach { it.upperBounds.forEach(::collectBound) }
         for (property in layout.propertyLayouts) {

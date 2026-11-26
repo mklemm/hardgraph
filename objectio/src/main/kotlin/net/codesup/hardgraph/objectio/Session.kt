@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.objectio
 
+import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.store.VersionId
 import java.util.UUID
 import net.codesup.hardgraph.objectio.store.StorePartition
@@ -31,6 +32,8 @@ interface Session: AutoCloseable {
     fun <T: Any> findAll(type: StoredType): List<Pair<VersionId,T>>
     /** Writes a revision and optionally pins it as a root. An existing pin is preserved. */
     fun <T : Any> put(value: T, topLevel: Boolean = true): VersionId
+    /** Writes using the supplied class layout and concrete type arguments, optionally pinning the revision. */
+    fun <T : Any> put(value: T, type: TypeRef<T>, topLevel: Boolean = true): VersionId
     fun <T : Any> put(id: VersionId, value: T, topLevel: Boolean = true): VersionId
 
     /** Pins an existing revision. Returns whether its root status changed. */

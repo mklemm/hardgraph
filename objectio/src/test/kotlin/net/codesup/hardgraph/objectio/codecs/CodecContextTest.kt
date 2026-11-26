@@ -5,6 +5,8 @@
 
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.IdentityManager
+import net.codesup.hardgraph.objectio.codecs.impl.ReferenceTableIdentityManager
 import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.store.getVersionId
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
@@ -38,6 +40,41 @@ class CodecContextTest {
             assertSame(PrivateMarker, restored.byReference)
             assertSame(PrivateMarker, restored.inline)
             assertEquals(singletonId, session.put(PrivateMarker))
+        }
+    }
+
+    @Test
+    fun assignsEachDecodedRecordIdOnce() {
+        val identities = ReferenceTableIdentityManager<Any>()
+        val assignments = mutableListOf<Pair<VersionId, Any>>()
+        val manager = object : IdentityManager<Any> by identities {
+            override fun assignId(any: Any, id: VersionId) {
+                assignments.add(id to any)
+                identities.assignId(any, id)
+            }
+        }
+        testClasses {
+            referenceClass<PrivateMarker> { identityManager(manager) }
+            referenceClass<SingletonHolder> {
+                identityManager(manager)
+                property(SingletonHolder::inline) { typeKind = TypeKind.ValueType }
+            }
+        }.use { (writer) ->
+            val markerId = writer.put(PrivateMarker)
+            val holderId = writer.put(SingletonHolder(PrivateMarker, PrivateMarker))
+            writer.commit()
+            assignments.clear()
+
+            writer.service.session().use { reader ->
+                val holder = reader.get(holderId, SingletonHolder::class)
+                assertSame(PrivateMarker, holder.byReference)
+                assertSame(PrivateMarker, holder.inline)
+                assertSame(holder, reader.get(holderId, SingletonHolder::class))
+                assertSame(PrivateMarker, reader.get(markerId, PrivateMarker::class))
+                assertEquals(2, assignments.size)
+                assertSame(holder, assignments.single { it.first == holderId }.second)
+                assertSame(PrivateMarker, assignments.single { it.first == markerId }.second)
+            }
         }
     }
 

@@ -20,8 +20,11 @@ internal fun ClassRegistryBuilder.metaConfig() {
     }
     valueClass<PayloadEncoding>(metadataLayoutId("PayloadEncoding"))
     valueClass<PayloadEncoding.OrderedProperties>(metadataLayoutId("encoding-properties"))
-    valueClass<PayloadEncoding.Sequence>(metadataLayoutId("encoding-sequence"))
-    valueClass<PayloadEncoding.MapEntries>(metadataLayoutId("encoding-map"))
+    valueClass<PayloadEncoding.Content>(metadataLayoutId("encoding-content"))
+    valueClass(Content::class, metadataLayoutId("content"))
+    valueClass(Content.Slot::class, metadataLayoutId("content-slot"))
+    valueClass(Content.Group::class, metadataLayoutId("content-group"))
+    valueClass(Content.Repeat::class, metadataLayoutId("content-repeat"))
     valueClass<PayloadEncoding.EnumByName>(metadataLayoutId("encoding-enum"))
     valueClass<PayloadEncoding.Codec>(metadataLayoutId("encoding-codec"))
     valueClass<ProviderId>(metadataLayoutId("provider-id"))

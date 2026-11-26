@@ -159,7 +159,6 @@ internal fun SimpleCodecRegistry.registerStandardScalars() {
 internal fun <T : Any> ClassRegistryBuilder.registerCollection(type: KClass<T>, fixedId: UUID? = null) {
     classLayoutBuilder(type, fixedId).apply {
         kind(TypeKind.ValueType)
-        sequence(true)
         setCodecFactory(DefaultClassValueCodecFactory())
         setObjectBuilderFactory(InlineSequenceObjectBuilderStrategy.factory(type))
     }

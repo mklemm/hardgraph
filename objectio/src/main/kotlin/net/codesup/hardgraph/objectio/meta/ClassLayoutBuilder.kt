@@ -10,15 +10,12 @@ import net.codesup.hardgraph.objectio.meta.persistent.InlineTypeTag
 import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayout
 import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayoutStructure
-import net.codesup.hardgraph.objectio.meta.persistent.isContainer
 import net.codesup.hardgraph.objectio.meta.persistent.requiresProvider
 import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.IdentityManager
 import net.codesup.hardgraph.objectio.codecs.*
-import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderFactory
-import net.codesup.hardgraph.objectio.codecs.impl.DefaultClassValueCodecFactory
 import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.codecs.impl.fixedMapArgumentTypes
 import net.codesup.hardgraph.objectio.codecs.impl.fixedSequenceElementClasses
@@ -29,7 +26,6 @@ import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
 import kotlin.reflect.KType
 import kotlin.reflect.full.createType
-import kotlin.reflect.full.isSubclassOf
 import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.jvm.jvmErasure
 
@@ -106,10 +102,6 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         storedVersion?.layout?.kind ?: if (kClass.isValue || kClass.java.isEnum || builtInSequence) TypeKind.ValueType else TypeKind.ReferenceType
     private var customEncoder: Encoder<T>? = null
     private var customDecoder: Decoder<T>? = null
-    internal var isSequence: Boolean =
-        storedVersion?.layout?.payloadEncoding?.isContainer ?:
-            (builtInSequence || kClass in standardMapFactories || (!kClass.java.isEnum && kClass.isSubclassOf(Iterable::class)))
-        private set
     private var fixedId: UUID? = null
     var id: VersionId = initialId
         private set
@@ -137,6 +129,13 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         kClass.declaredMemberProperties.associateWith { property ->
             PropertyLayoutBuilder(registryBuilder, kClass, property, storedProperties[property.name]?.type)
         }
+    }
+
+    /** Registers both factories and selects their respective provider IDs for this layout. */
+    fun providers(codec: CodecFactory<T>, builder: ObjectBuilderFactory<T>) {
+        val (codecId, builderId) = registryBuilder.providers(kClass, codec, builder)
+        codecProvider(codecId)
+        builderProvider(builderId)
     }
 
     fun setCodecFactory(factory: CodecFactory<T>): ClassLayoutBuilder<T> {
@@ -167,11 +166,6 @@ class ClassLayoutBuilder<T : Any> internal constructor(
             "Configure inherited property ${property.name} on its declaring class"
         }
         return (declared as PropertyLayoutBuilder<T, out V>).apply(block)
-    }
-
-    fun sequence(s: Boolean): ClassLayoutBuilder<T> {
-        this.isSequence = s
-        return this
     }
 
     private var customFormat: PayloadEncoding.Codec? = null
@@ -205,8 +199,8 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         return this
     }
 
-    private fun builderFactory(sequence: Boolean): ObjectBuilderFactory<T> =
-        objectBuilderFactory ?: if (sequence &&
+    private fun builderFactory(encoding: PayloadEncoding): ObjectBuilderFactory<T> =
+        objectBuilderFactory ?: if (encoding is PayloadEncoding.Content &&
             (builtInSequence || kClass in standardSequenceFactories || kClass in standardMapFactories)
         ) {
             InlineSequenceObjectBuilderStrategy.factory(kClass)
@@ -237,7 +231,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
             "Register raw codec provider ${wire.providerKey} to compose with ${stored.codecProvider} for layout $layout"
         }
         return if (wireFactory is OverrideCodecFactory) {
-            wireFactory.withDelegate(selected ?: codecFactory ?: registryBuilder.codecStrategy.factory(kClass), isSequence)
+            wireFactory.withDelegate(selected ?: codecFactory ?: registryBuilder.codecStrategy.factory(kClass))
         } else wireFactory
     }
 
@@ -254,45 +248,43 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     internal fun bindStored(historical: StoredClassLayout): ClassLayout<T> {
         val stored = historical.layout
         val selectedCodecFactory = storedCodec(stored, historical.id)
-        val builderFactory = stored.builderProvider?.let { builder(it, historical.id) } ?: builderFactory(stored.payloadEncoding.isContainer)
+        val builderFactory = stored.builderProvider?.let { builder(it, historical.id) } ?: builderFactory(stored.payloadEncoding)
         val manager = stored.identityProvider?.let { identity(it, historical.id) } ?: identityManager ?: registryBuilder.identityManagerFactory.identityManager()
-        val configuredCodec = OverrideCodecFactory(selectedCodecFactory, null, null, null, isSequence)
-        val layout = ClassLayout(
+        val configuredCodec = OverrideCodecFactory(selectedCodecFactory, null, null, null)
+        return ClassLayout(
             historical.id, kClass, historical.layout.kind, historical.layout.payloadEncoding, historical.layout.inlineTypeTag, emptyList(),
             configuredCodec, builderFactory, manager, null, classKind = stored.classKind, modality = stored.modality,
         ).historicalLayout(historical)
-        if (!kClass.isAbstract && !kClass.java.isInterface && builderFactory is ValueConstructorObjectBuilderFactory && selectedCodecFactory is DefaultClassValueCodecFactory && customDecoder == null) {
-            val fields = layout.propertyLayouts.map { it.prop.name } + stored.inheritedPropertyNames
-            builderFactory.validateConstructorFields(historical.id, fields)
-        }
-        return layout
     }
+
+    private fun writeCodecFactory(): CodecFactory<T> {
+        val stored = storedVersion?.layout
+        return codecFactory ?: when {
+            codecId != null -> codec(requireNotNull(codecId), id)
+            stored != null && stored.requiresProvider && customFormat == null -> storedCodec(stored, id)
+            else -> registryBuilder.codecStrategy.factory(kClass)
+        }
+    }
+
+    internal fun propertyPayloadEncoding(): PayloadEncoding = writeCodecFactory().payloadEncoding(kClass)
 
     internal fun buildWriteLayout(): ClassLayout<T> {
         val stored = storedVersion?.layout
         val selectedCodecId = codecId ?: stored?.codecProvider?.takeIf { codecFactory == null && customFormat == null }
         val selectedBuilderId = builderId ?: stored?.builderProvider?.takeIf { objectBuilderFactory == null }
         val selectedIdentityId = identityId ?: stored?.identityProvider?.takeIf { identityManager == null }
-        val selectedCodecFactory = codecFactory ?: when {
-            codecId != null -> codec(requireNotNull(codecId), id)
-            stored != null && stored.requiresProvider && customFormat == null -> storedCodec(stored, id)
-            else -> registryBuilder.codecStrategy.factory(kClass)
-        }
-        val builderFactory = selectedBuilderId?.let { builder(it, id) } ?: builderFactory(isSequence)
+        val selectedCodecFactory = writeCodecFactory()
+        val configuredCodec = OverrideCodecFactory(selectedCodecFactory, customEncoder, customDecoder, customFormat)
+        val encoding = configuredCodec.payloadEncoding(kClass)
+        val constructionEncoding = if (customEncoder != null || customDecoder != null) selectedCodecFactory.payloadEncoding(kClass) else encoding
+        val builderFactory = selectedBuilderId?.let { builder(it, id) } ?: builderFactory(constructionEncoding)
         val manager = selectedIdentityId?.let { identity(it, id) } ?: identityManager ?: registryBuilder.identityManagerFactory.identityManager()
-        val configuredCodec = OverrideCodecFactory(selectedCodecFactory, customEncoder, customDecoder, customFormat, isSequence)
-        val encoding = configuredCodec.payloadEncoding(kClass, isSequence)
         val classKind = kClass.declarationKind()
         val modality = kClass.declarationModality()
         val tag = if (kClass.isFinal || kClass.java.isEnum) InlineTypeTag.None else InlineTypeTag.RuntimeLayoutVersionId
-        val reflectMembers = !isSequence && selectedCodecFactory !is SimpleCodecAdapterFactory<*>
+        val reflectMembers = constructionEncoding !is PayloadEncoding.Content && selectedCodecFactory.includesBuilderProperties
         val selectedNames = if (reflectMembers) {
-            buildSet {
-                builderFactory.resolveProperties().mapTo(this) { it.name }
-                if (builderFactory is ValueConstructorObjectBuilderFactory && (kClass.isAbstract || kClass.java.isInterface)) {
-                    kClass.declaredMemberProperties.filter { it.isAbstract }.mapTo(this) { it.name }
-                }
-            }
+            builderFactory.resolveProperties().mapTo(mutableSetOf()) { it.name }
         } else {
             emptySet()
         }
@@ -337,7 +329,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
             builderFactory,
             manager,
             newStoredVersion,
-            if (isSequence) fixedCollectionArgumentTypes(kClass).map { registryBuilder.concreteTypeRef(it) } else emptyList(),
+            if (constructionEncoding is PayloadEncoding.Content) fixedCollectionArgumentTypes(kClass).map { registryBuilder.concreteTypeRef(it) } else emptyList(),
             parameters,
             supertypes,
             classKind, modality,

@@ -6,14 +6,13 @@
 package net.codesup.hardgraph.objectio.codecs.impl
 
 import net.codesup.hardgraph.objectio.meta.ProviderId
-import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilder
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilderFactory
-import net.codesup.hardgraph.objectio.codecs.CodecContext
 import kotlin.reflect.KClass
 import kotlin.reflect.KFunction
 import kotlin.reflect.KProperty1
+import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.full.primaryConstructor
 
@@ -29,25 +28,29 @@ class ValueConstructorObjectBuilderFactory<T : Any>(private val kClass: KClass<T
         }
     }
 
-    override fun objectBuilder(classLayout: ClassLayout<T>, codecContext: CodecContext, id: VersionId): ObjectBuilder<T> {
-        return ValueConstructorObjectBuilder(classLayout, id, constructor)
+    override fun objectBuilder(classLayout: ClassLayout<T>): ObjectBuilder<T> {
+        return ValueConstructorObjectBuilder(classLayout, constructor)
     }
 
-    override fun validateReadBinding(classLayout: ClassLayout<T>, properties: List<KProperty1<T, *>>) =
-        validateConstructorFields(classLayout.id, properties.map { it.name })
-
-    internal fun validateConstructorFields(id: VersionId, fields: List<String>) {
+    override fun validateReadBinding(classLayout: ClassLayout<T>, properties: List<KProperty1<T, *>>) {
+        val fields = properties.map { it.name }
         val parameters = constructor.parameters
         require(fields.all { name -> parameters.any { it.name == name } } &&
             parameters.all { it.isOptional || it.name in fields }) {
-            "Constructor of ${kClass.java.name} cannot bind fields $fields for layout $id"
+            "Constructor of ${kClass.java.name} cannot bind fields $fields for layout ${classLayout.id}"
         }
     }
 
     override fun resolveProperties(): Set<KProperty1<T, *>> {
-        val parameters = kClass.primaryConstructor?.parameters ?: return emptySet()
-        val propertiesByName = kClass.memberProperties.associateBy { it.name }
-        return parameters.mapNotNull { parameter -> propertiesByName[parameter.name] }.toSet()
+        val parameters = kClass.primaryConstructor?.parameters.orEmpty()
+        return buildSet {
+            if (parameters.isNotEmpty()) {
+                val byName = kClass.memberProperties.associateBy { it.name }
+                parameters.mapNotNullTo(this) { byName[it.name] }
+            }
+            if (kClass.isAbstract || kClass.java.isInterface) {
+                kClass.declaredMemberProperties.filterTo(this) { it.isAbstract }
+            }
+        }
     }
-
 }

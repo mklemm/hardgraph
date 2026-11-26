@@ -11,8 +11,9 @@ import net.codesup.hardgraph.objectio.meta.ClassLayout
 
 /** Binds a simple codec to a layout after checking that their payload encodings agree. */
 class SimpleCodecAdapterFactory<T : Any>(val simpleCodec: SimpleCodecRegistry.SimpleCodec<T>) : CodecFactory<T> {
+    override val includesBuilderProperties: Boolean get() = false
     override val providerId: ProviderId? get() = null
-    override fun payloadEncoding(type: KClass<T>, sequence: Boolean) = simpleCodec.encoding
+    override fun payloadEncoding(type: KClass<T>) = simpleCodec.encoding
 
     override fun createCodec(codecRegistryBuilder: CodecRegistryBuilder, classLayout: ClassLayout<T>): ClassValueCodec<T> {
         val encoding = classLayout.payloadEncoding

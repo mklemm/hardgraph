@@ -9,6 +9,8 @@ import net.codesup.hardgraph.objectio.store.getVersionId
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.meta.TypeRef
+import net.codesup.hardgraph.objectio.codecs.impl.DefaultClassValueCodecFactory
+import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import net.codesup.hardgraph.objectio.store.StoredType
@@ -29,11 +31,26 @@ import kotlin.test.assertSame
  */
 class InlineSequenceTest {
     @Test
+    fun iterableCanUseItsConstructorPropertiesWhenTheCodecSelectsOrderedProperties() {
+        testClasses {
+            referenceClass<Scalars>()
+            valueClass(Values::class) {
+                setCodecFactory(DefaultClassValueCodecFactory(PayloadEncoding.OrderedProperties))
+            }
+        }.use { (session, registry) ->
+            val layout = registry.layoutFor(Values::class)
+            assertEquals(PayloadEncoding.OrderedProperties, layout.payloadEncoding)
+            assertEquals(listOf("elements"), layout.propertyLayouts.map { it.prop.name })
+            val value = Scalars(Values(listOf(1, 2)), null)
+            assertEquals(value.numbers.elements, session.get(session.put(value), Scalars::class).numbers.elements)
+        }
+    }
+
+    @Test
     fun bindsElementTypesAndNullabilityPerProperty() {
         val fixture = testClasses {
             referenceClass(Scalars::class) {}
             valueClass(Values::class) {
-                sequence(true)
                 setObjectBuilderFactory(InlineSequenceObjectBuilderStrategy.factory(Values::class))
             }
         }
@@ -70,7 +87,6 @@ class InlineSequenceTest {
             valueClass(Value::class) {}
             valueClass(DerivedValue::class) {}
             valueClass(Values::class) {
-                sequence(true)
                 setObjectBuilderFactory(InlineSequenceObjectBuilderStrategy.factory(Values::class))
             }
         }

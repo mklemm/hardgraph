@@ -30,8 +30,7 @@ internal fun StoredClassLayoutStructure.wireLayout(
         PayloadEncoding.OrderedProperties -> WireBody.Fields(java.util.List.copyOf(
             propertyLayouts.map { slot(it.type) } + inheritedFields(descriptor).map { slot(it.field.type) }
         ))
-        is PayloadEncoding.Sequence -> WireBody.Sequence(slot(encoding.element))
-        is PayloadEncoding.MapEntries -> WireBody.MapEntries(slot(encoding.key), slot(encoding.value))
+        is PayloadEncoding.Content -> WireBody.Content(encoding.root.mapSlots(::slot))
         is PayloadEncoding.EnumByName -> WireBody.EnumByName(encoding.symbols)
         is PayloadEncoding.Codec -> WireBody.Codec(encoding)
     }

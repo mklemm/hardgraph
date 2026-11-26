@@ -8,13 +8,9 @@ package net.codesup.hardgraph.objectio.codecs
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
-import net.codesup.hardgraph.objectio.codecs.impl.standardMapFactories
-import net.codesup.hardgraph.objectio.codecs.impl.standardSequenceFactories
 import net.codesup.hardgraph.objectio.meta.*
 import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import net.codesup.hardgraph.objectio.store.VersionId
-import java.util.EnumSet
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.reflect.KClass
 
 internal class CodecArgumentResolver(
@@ -99,16 +95,12 @@ internal class CodecArgumentResolver(
         return CodecArgument(TypeRef(layout.id, false, layout.kind, refs), codec, delegates)
     }
 
-    internal fun <T : Any> forRuntimeValue(argument: CodecArgument<T>, value: T): CodecArgument<out T> {
+      internal fun <T : Any> forRuntimeValue(argument: CodecArgument<T>, value: T): CodecArgument<out T> {
         val runtimeClass = value.storedObjectClass()
-        val declaredClass = argument.codec.valueClass
-        if (declaredClass == EnumSet::class) return argument
-        // A registered factory can rebuild a declared collection from an unknown implementation.
-        // KeySetView's second type parameter cannot be inferred from a Set declaration.
-        if ((declaredClass in standardSequenceFactories || declaredClass in standardMapFactories) &&
-            declaredClass != runtimeClass &&
-            (!classRegistry.hasLayoutFor(runtimeClass) || runtimeClass == ConcurrentHashMap.KeySetView::class)
-        ) return argument
+        if (runtimeClass != argument.codec.valueClass) {
+            val factory = argument.classLayout().codecFactory
+            if (factory.useDeclaredType(argument, runtimeClass, classRegistry.hasLayoutFor(runtimeClass))) return argument
+        }
         return forRuntimeId(argument, classRegistry.layoutFor(runtimeClass).id)
     }
 
@@ -134,12 +126,7 @@ internal class CodecArgumentResolver(
     }
 
     private fun validateArity(layout: ClassLayout<*>, count: Int) {
-        val expected = when {
-            !layout.isSequence -> layout.kClass.typeParameters.size
-            layout.payloadEncoding is PayloadEncoding.MapEntries -> 2
-            layout.kClass == ConcurrentHashMap.KeySetView::class -> 2
-            else -> 1
-        }
+        val expected = layout.codecArgumentCount
         require(count == expected) { "${layout.kClass.qualifiedName} requires $expected type arguments, got $count" }
     }
 }

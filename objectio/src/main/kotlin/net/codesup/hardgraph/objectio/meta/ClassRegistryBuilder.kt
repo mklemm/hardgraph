@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.objectio.meta
 
+import net.codesup.hardgraph.objectio.meta.persistent.slots
 import net.codesup.hardgraph.objectio.meta.persistent.assignWireLayouts
 import net.codesup.hardgraph.objectio.meta.persistent.providerKey
 import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
@@ -62,6 +63,22 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
 
     fun <T : Any> builderProvider(id: ProviderId, type: KClass<T>, create: (KClass<T>) -> ObjectBuilderFactory<T>) =
         builderProviders.register(id, type, create)
+
+    /**
+     * Makes both factories available to stored layouts of [type]. Returns the codec and builder
+     * IDs in that order. Use this overload at reopen when the schema already selects the IDs.
+     */
+    fun <T : Any> providers(
+        type: KClass<T>, codec: CodecFactory<T>, builder: ObjectBuilderFactory<T>,
+    ): Pair<ProviderId, ProviderId> {
+        val codecId = requireNotNull(codec.providerId) { "Codec factory for ${type.java.name} requires a provider ID" }
+        val builderId = requireNotNull(builder.providerId) { "Object builder factory for ${type.java.name} requires a provider ID" }
+        // Check the second registration before installing the first so the pair succeeds together.
+        require(builderId !in builderProviders) { "Duplicate object builder provider $builderId" }
+        codecProvider(codecId, type) { codec }
+        builderProvider(builderId, type) { builder }
+        return codecId to builderId
+    }
 
     fun <T : Any> identityProvider(id: ProviderId, type: KClass<T>, create: (KClass<T>) -> IdentityManager<T>) =
         identityProviders.register(id, type, create)
@@ -137,7 +154,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
     ) {
         require(encoder != null || decoder != null) { "Supply an encoder or decoder for $id" }
         codecProvider(id, type) {
-            OverrideCodecFactory(codecStrategy.factory(it), encoder, decoder, PayloadEncoding.Codec(id.name, id.version), false)
+            OverrideCodecFactory(codecStrategy.factory(it), encoder, decoder, PayloadEncoding.Codec(id.name, id.version))
         }
     }
 
@@ -259,8 +276,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
                     layout.identityProvider?.let { it !in identityProviders } == true
                 val encodingMissing = when (val encoding = layout.payloadEncoding) {
                     is PayloadEncoding.Codec -> (layout.rawCodecOverride || layout.codecProvider == null) && encoding.providerKey !in codecProviders
-                    is PayloadEncoding.Sequence -> requiresUnavailableType(encoding.element)
-                    is PayloadEncoding.MapEntries -> requiresUnavailableType(encoding.key) || requiresUnavailableType(encoding.value)
+                    is PayloadEncoding.Content -> encoding.root.slots().any(::requiresUnavailableType)
                     else -> false
                 }
                 val missingBound = layout.typeParameters.any { it.upperBounds.any(::requiresUnavailableBound) }

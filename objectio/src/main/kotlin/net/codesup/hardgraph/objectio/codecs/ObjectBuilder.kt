@@ -5,9 +5,6 @@
 
 package net.codesup.hardgraph.objectio.codecs
 
-import net.codesup.hardgraph.objectio.meta.TypeRefLayout
-import net.codesup.hardgraph.objectio.meta.PropertyLayout
-
 /**
  * Receives decoded fields or container contents and constructs the object once those values are
  * available.
@@ -16,13 +13,12 @@ import net.codesup.hardgraph.objectio.meta.PropertyLayout
  *
  */
 interface ObjectBuilder<P:Any> {
-    /** Supplies a decoded property declared on the class or one of its supertypes. */
-    fun <T:Any> propertyValue(propertyLayout: PropertyLayout<in P, T>, value: T?)
-    fun <T: Any> elementValue(propertyLayout: TypeRefLayout<in P, T>, element: T?)
+    /** Called once by the owning decoder before any values or build(), including for empty payloads. */
+    fun beginObject(input: BuilderInput) {}
 
-    fun mapEntry(key: Any?, value: Any?) {
-        error("This builder does not accept map entries")
-    }
+    /** Receives one value after beginObject and before build. */
+    fun accept(value: BuilderValue<P>)
 
+    /** Returns the decoded instance. The record reader assigns its stored ID after decoding. */
     fun build():P
 }

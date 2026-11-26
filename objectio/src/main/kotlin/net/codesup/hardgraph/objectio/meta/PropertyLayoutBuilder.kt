@@ -6,6 +6,7 @@
 package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs.idFor
+import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
@@ -50,10 +51,11 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
         val type = property.returnType
         val klass = type.jvmErasure
         val isMap = Map::class.java.isAssignableFrom(klass.java)
-        val isSequence = type.classifier is KClass<*> && idFor(klass) == null &&
-            classRegistryBuilder.classLayoutBuilder(klass).isSequence
-        require(elementTypeKind == null || isSequence) {
-            "Element kind can only be set for sequence property ${property.name}"
+        if (elementTypeKind != null) {
+            require(type.classifier is KClass<*> && idFor(klass) == null &&
+                classRegistryBuilder.classLayoutBuilder(klass).propertyPayloadEncoding() is PayloadEncoding.Content) {
+                "Element kind requires a content payload for property ${property.name}"
+            }
         }
         require(mapKeyTypeKind == null || isMap) { "Map key kind requires a map property: ${property.name}" }
 

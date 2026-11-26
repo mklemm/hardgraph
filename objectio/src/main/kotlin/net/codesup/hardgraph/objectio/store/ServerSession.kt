@@ -10,6 +10,7 @@ import java.util.UUID
 import net.codesup.hardgraph.objectio.Session
 import net.codesup.hardgraph.objectio.codecs.CodecContext
 import net.codesup.hardgraph.objectio.meta.ClassLayout
+import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.meta.storedObjectClass
 import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
@@ -84,6 +85,9 @@ class ServerSession internal constructor(
 
     override fun <T : Any> put(value: T, topLevel: Boolean): VersionId =
         codecContext.store(value).also { if (topLevel) pin(it) }
+
+    override fun <T : Any> put(value: T, type: TypeRef<T>, topLevel: Boolean): VersionId =
+        codecContext.store(value, type).also { if (topLevel) pin(it) }
 
     override fun delete(id: VersionId) {
         storeSession.delete(id, codecContext.partition)

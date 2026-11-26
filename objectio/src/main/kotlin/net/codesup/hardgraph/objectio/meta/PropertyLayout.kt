@@ -28,8 +28,6 @@ class PropertyLayout<P : Any, T : Any>(
     val visibility: KVisibility? = prop.visibility,
     val isVar: Boolean = prop is KMutableProperty1<*, *>,
 ) {
-
-
     constructor(prop: KProperty1<P, T?>, type: TypeRef<T>, declaredType: TypeBound = type.toStoredTypeRef().asInvariantDeclaration()) :
         this(prop, TypeRefLayout(type), declaredType)
 

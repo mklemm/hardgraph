@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSink
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
@@ -255,7 +256,7 @@ class MetadataBootstrapTest {
         layout.kClass to LayoutSignature(
             layout.id,
             layout.kind,
-            layout.isSequence,
+            layout.payloadEncoding,
             layout.propertyLayouts.map { it.toStoreVersion() },
         )
     }
@@ -263,7 +264,7 @@ class MetadataBootstrapTest {
     private data class LayoutSignature(
         val id: VersionId,
         val kind: TypeKind,
-        val isSequence: Boolean,
+        val payloadEncoding: PayloadEncoding,
         val properties: List<StoredPropertyLayout>,
     )
 

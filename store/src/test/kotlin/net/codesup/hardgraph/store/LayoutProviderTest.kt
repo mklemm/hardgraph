@@ -15,6 +15,7 @@ import net.codesup.hardgraph.objectio.meta.*
 import net.codesup.hardgraph.objectio.store.*
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
+import kotlin.reflect.KClass
 import kotlin.test.*
 
 /**
@@ -28,6 +29,49 @@ class LayoutProviderTest {
     data class Envelope(val invoice: Invoice)
     data class Unrelated(val message: String)
     data class LegacyInvoice(val number: Int)
+
+    open class Box<T>(val item: T)
+    class PrivateBox<T>(item: T) : Box<T>(item)
+    class TaggedBox<T>(item: T, val tag: String) : Box<T>(item)
+    data class Boxes(val inline: Box<String>, val reference: Box<String>, val tagged: Box<String>)
+
+    @Test
+    fun genericFactoryChoosesDeclaredLayoutForUnknownSubtypesAndRuntimeLayoutForRegisteredOnes() {
+        val path = directory.resolve("generic-policy.mv")
+        val factory = object : CodecFactory<Box<*>> by DefaultClassValueCodecFactory<Box<*>>() {
+            override val providerId = ProviderId("test.box")
+            override fun useDeclaredType(declared: CodecArgument<Box<*>>, runtimeClass: KClass<*>, runtimeRegistered: Boolean): Boolean {
+                assertEquals(String::class, declared.arguments.single().codec.valueClass)
+                assertEquals(runtimeClass == TaggedBox::class, runtimeRegistered)
+                return !runtimeRegistered
+            }
+        }
+        val id = MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore {
+                valueClass(Box::class) { setCodecFactory(factory) }
+                valueClass(TaggedBox::class)
+                referenceClass<Boxes> {
+                    property(Boxes::reference) { typeKind = TypeKind.ReferenceType }
+                }
+            }.session().use { session ->
+                session.put(Boxes(PrivateBox("inline"), PrivateBox("reference"), TaggedBox("registered", "tag")))
+                    .also { session.commit() }
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val schema = bytes.readSchema()
+            assertNull(schema.latest(PrivateBox::class.java.name))
+            bytes.objectStore(schema) { codecProvider(factory.providerId, Box::class) { factory } }.session().use { session ->
+                val boxes = session.get(id, Boxes::class)
+                assertEquals<KClass<*>>(Box::class, boxes.inline::class)
+                assertEquals("inline", boxes.inline.item)
+                assertEquals<KClass<*>>(Box::class, boxes.reference::class)
+                assertEquals("reference", boxes.reference.item)
+                assertEquals("registered", boxes.tagged.item)
+                assertEquals("tag", assertIs<TaggedBox<*>>(boxes.tagged).tag)
+            }
+        }
+    }
 
     @Test
     fun duplicateWritesRequireBothTheOriginalHeaderAndPayload() {

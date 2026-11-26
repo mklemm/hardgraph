@@ -13,6 +13,7 @@ import net.codesup.hardgraph.objectio.meta.persistent.requiresProvider
 import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.codecs.CodecRegistry
 import net.codesup.hardgraph.objectio.codecs.CodecRegistryBuilder
+import net.codesup.hardgraph.objectio.codecs.impl.resolvePropertyFields
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import kotlin.reflect.KType
 import kotlin.reflect.KVariance
@@ -100,7 +101,11 @@ class ClassRegistry internal constructor(
         }
     }
 
-    private fun validateReadFields(layout: ClassLayout<*>) {
+    private fun <T : Any> validateReadFields(layout: ClassLayout<T>) {
+        if (layout.payloadEncoding == PayloadEncoding.OrderedProperties && layout.codecFactory.usesPropertyBuilder &&
+            !layout.kClass.isAbstract && !layout.kClass.java.isInterface) {
+            layout.objectBuilderFactory.validateReadBinding(layout, layout.resolvePropertyFields(this).map { it.prop })
+        }
         for (field in layout.propertyLayouts) {
             require(acceptsStoredType(layout.kClass, field.prop.returnType, field.declaredType)) {
                 "Incompatible property ${layout.kClass.java.name}.${field.prop.name} for layout ${layout.id}"

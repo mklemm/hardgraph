@@ -14,7 +14,8 @@ interface ClassValueCodec<T : Any> : ValueCodec<T> {
     val supportedClassLayout: ClassLayout<T>
     override val valueClass: KClass<T> get() = supportedClassLayout.kClass
 
-    fun <Child : T> decodeProperties(
+    /** Supplies values to a builder already initialized by its owning decoder. */
+    fun <Child : T> decodeInto(
         context: CodecContext,
         source: DataSource,
         objectBuilder: ObjectBuilder<Child>,

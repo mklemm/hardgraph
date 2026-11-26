@@ -9,7 +9,6 @@ import net.codesup.hardgraph.objectio.meta.persistent.InlineTypeTag
 import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayout
 import net.codesup.hardgraph.objectio.meta.persistent.StoredPropertyLayout
-import net.codesup.hardgraph.objectio.meta.persistent.isContainer
 import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.IdentityManager
 import net.codesup.hardgraph.objectio.codecs.ClassValueCodec
@@ -48,7 +47,14 @@ class ClassLayout<T : Any>(
 ) {
     val id: VersionId get() = versionId
 
-    val isSequence: Boolean get() = payloadEncoding.isContainer
+    // Fixed-argument collections also carry their codec bindings in record headers. A historical
+    // layout can receive these bindings from the header without having current write defaults.
+    internal val codecArgumentCount: Int = when {
+        typeParameters.isNotEmpty() -> typeParameters.size
+        fixedCollectionArguments.isNotEmpty() -> fixedCollectionArguments.size
+        payloadEncoding is PayloadEncoding.Content -> fixedCollectionArgumentTypes(kClass).size
+        else -> 0
+    }
 
     fun createCodec(codecRegistryBuilder: CodecRegistryBuilder): ClassValueCodec<T> =
         codecFactory.createCodec(codecRegistryBuilder, this)

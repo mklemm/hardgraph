@@ -29,11 +29,15 @@ sealed class TypeRefCodec {
         }
     }
 
-    internal fun <T : Any> encodeChecked(context: CodecContext, value: CodecArgument<T>, input: Any?, sink: DataSink) =
+    /** Encodes a slot from an erased container after checking its value against the bound class. */
+    fun <T : Any> encodeChecked(context: CodecContext, value: CodecArgument<T>, input: Any?, sink: DataSink) =
         encode(context, value, input?.let(value.codec.valueClass::cast), sink)
 
     fun <T : Any> decode(context: CodecContext, value: CodecArgument<T>, source: DataSource): T? =
         if (value.type.isNullable) source.nullable { decodeValue(context, value, this) } else decodeValue(context, value, source)
+
+    internal fun <T : Any> decodeSlot(context: CodecContext, argument: CodecArgument<T>, source: DataSource): DecodedValue<T> =
+        DecodedValue(argument, decode(context, argument, source))
 
     protected abstract fun <T : Any> encodeValue(context: CodecContext, value: CodecArgument<T>, input: T, sink: DataSink)
     protected abstract fun <T : Any> decodeValue(context: CodecContext, value: CodecArgument<T>, source: DataSource): T

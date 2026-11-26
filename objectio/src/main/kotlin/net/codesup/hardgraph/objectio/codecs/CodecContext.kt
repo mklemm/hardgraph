@@ -7,6 +7,8 @@ package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.meta.*
 import net.codesup.hardgraph.objectio.meta.persistent.RegistryMetadata
+import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
+import net.codesup.hardgraph.objectio.meta.persistent.toTypeRef
 import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayout
 import net.codesup.hardgraph.objectio.store.*
 import java.util.UUID
@@ -49,9 +51,14 @@ class CodecContext internal constructor(
     /** Apply a type reference's nullability and storage rules to its argument codec. */
     fun typeRefCodec(argument: CodecArgument<*>): TypeRefCodec = TypeRefCodec.forArgument(argument)
 
-    internal fun <T : Any> bindArgument(
+    /** Resolves a layout slot, including nested parameter references, against the enclosing codec arguments. */
+    fun <T : Any> bindArgument(
         type: TypeRef<T>, arguments: List<CodecArgument<*>>, expectedClass: KClass<*> = Any::class,
     ): CodecArgument<T> = resolver.bindArgument(type, arguments, expectedClass)
+
+    /** Binds a slot directly from a stored payload descriptor. */
+    fun bindArgument(slot: StoredTypeRef, arguments: List<CodecArgument<*>>): CodecArgument<*> =
+        bindArgument(slot.toTypeRef<Any>(), arguments)
 
     internal fun <T : Any> forRuntimeValue(argument: CodecArgument<T>, value: T) =
         resolver.forRuntimeValue(argument, value)

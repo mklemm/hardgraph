@@ -11,6 +11,7 @@ import kotlin.reflect.KMutableProperty1
 import kotlin.reflect.KProperty1
 import kotlin.test.*
 import net.codesup.hardgraph.objectio.codecs.*
+import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderFactory
 import net.codesup.hardgraph.objectio.meta.*
 import net.codesup.hardgraph.objectio.meta.persistent.readPayload
 import net.codesup.hardgraph.objectio.store.*
@@ -69,6 +70,56 @@ class WireLayoutTest {
         }
     }
 
+    interface Named { val name: String }
+    open class NamedBase(override val name: String) : Named
+    class NamedRecord(name: String, val count: Int) : NamedBase(name)
+    class HistoricalRecord(name: String, val count: Int) : NamedBase(name)
+    class IncompatibleRecord(name: String, val count: Int, val required: Boolean) : NamedBase(name)
+
+    private fun <T : Any> delegatingFactory(type: KClass<T>) =
+        object : ObjectBuilderFactory<T> by ValueConstructorObjectBuilderFactory(type) {}
+
+    @Test
+    fun delegatingFactorySelectsAbstractPropertiesAndValidatesHistoricalConstructors() {
+        val path = directory.resolve("delegating-constructor.mv")
+        val id = MVStoreByteStore(path).use { bytes ->
+            val writer = bytes.objectStore {
+                referenceClass<Named> { setObjectBuilderFactory(delegatingFactory(Named::class)) }
+                referenceClass<NamedRecord>()
+            }
+            writer.session().use { session ->
+                session.put(NamedRecord("old", 7)).also { session.commit() }
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val schema = bytes.readSchema()
+            val contract = requireNotNull(schema.latest(Named::class.java.name))
+            assertEquals(listOf("name"), contract.layout.propertyLayouts.map { it.name })
+            val record = requireNotNull(schema.latest(NamedRecord::class.java.name))
+            assertEquals(listOf("name"), record.layout.inheritedPropertyNames)
+            bytes.objectStore(schema) {
+                referenceClass<HistoricalRecord> {
+                    historicName(NamedRecord::class.java.name)
+                    setObjectBuilderFactory(delegatingFactory(HistoricalRecord::class))
+                }
+            }.session().use { session ->
+                val restored = session.get(id, HistoricalRecord::class)
+                assertEquals("old", restored.name)
+                assertEquals(7, restored.count)
+            }
+            val failure = assertFailsWith<IllegalArgumentException> {
+                bytes.objectStore(schema) {
+                    referenceClass<IncompatibleRecord> {
+                        historicName(NamedRecord::class.java.name)
+                        setObjectBuilderFactory(delegatingFactory(IncompatibleRecord::class))
+                    }
+                }
+            }
+            assertContains(failure.message.orEmpty(), "cannot bind fields")
+            assertContains(failure.message.orEmpty(), record.id.toString())
+        }
+    }
+
     data class Leaf(val number: Int)
     data class InlineLeaf(val leaf: Leaf)
     data class ReferencedLeaf(val leaf: Leaf, val latest: Leaf)
@@ -123,13 +174,13 @@ class WireLayoutTest {
             }
         }
 
-        override fun objectBuilder(classLayout: ClassLayout<T>, codecContext: CodecContext, id: VersionId) =
+        override fun objectBuilder(classLayout: ClassLayout<T>) =
             object : ObjectBuilder<T> {
                 private val instance = create()
-                override fun <V : Any> propertyValue(propertyLayout: PropertyLayout<in T, V>, value: V?) {
-                    (propertyLayout.prop as KMutableProperty1<*, *>).setter.call(instance, value)
+                override fun accept(value: BuilderValue<T>) {
+                    require(value is BuilderValue.Property<T, *>)
+                    (value.layout.prop as KMutableProperty1<*, *>).setter.call(instance, value.decoded.value)
                 }
-                override fun <V : Any> elementValue(propertyLayout: TypeRefLayout<in T, V>, element: V?) = error("Unexpected element")
                 override fun build() = instance
             }
     }

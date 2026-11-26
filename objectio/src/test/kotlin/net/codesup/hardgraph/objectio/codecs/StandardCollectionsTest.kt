@@ -9,6 +9,10 @@ import net.codesup.hardgraph.objectio.store.VersionId
 import com.sun.net.httpserver.Headers
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.objectStore
+import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.meta.ClassLayout
+import net.codesup.hardgraph.objectio.meta.ProviderId
+import kotlin.reflect.KClass
 import java.time.DayOfWeek
 import java.util.Collections
 import java.util.EnumMap
@@ -18,6 +22,7 @@ import java.util.Properties
 import java.util.TreeMap
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentHashMap.KeySetView
 import kotlin.enums.EnumEntries
 import kotlin.enums.enumEntries
 import kotlin.test.Test
@@ -29,6 +34,89 @@ import kotlin.test.assertEquals
  */
 @OptIn(ExperimentalUnsignedTypes::class)
 class StandardCollectionsTest {
+    data class EmptyEnumCollections(val days: EnumSet<DayOfWeek>, val labels: EnumMap<DayOfWeek, String>)
+
+    data class KeySetHolder(val keys: KeySetView<String, Boolean>)
+
+    @Test
+    fun sequenceBuilderReceivesBothClassArgumentsAndOnlyTheElementPayloadSlot() {
+        val type = KeySetView::class
+        val factory = InlineSequenceObjectBuilderStrategy.factory(type)
+        val inputs = mutableListOf<BuilderInput>()
+        testClasses {
+            valueClass(type) {
+                setObjectBuilderFactory(object : ObjectBuilderFactory<KeySetView<*, *>> by factory {
+                    override fun objectBuilder(classLayout: ClassLayout<KeySetView<*, *>>): ObjectBuilder<KeySetView<*, *>> {
+                        val delegate = factory.objectBuilder(classLayout)
+                        return object : ObjectBuilder<KeySetView<*, *>> by delegate {
+                            override fun beginObject(input: BuilderInput) {
+                                inputs.add(input)
+                                delegate.beginObject(input)
+                            }
+                        }
+                    }
+                })
+            }
+            referenceClass<KeySetHolder>()
+        }.use { (session) ->
+            val keys = ConcurrentHashMap.newKeySet<String>().apply { add("key") }
+            val restored = session.get(session.put(KeySetHolder(keys)), KeySetHolder::class)
+            assertEquals(keys, restored.keys)
+            val input = inputs.single()
+            assertEquals(listOf(String::class, Boolean::class), input.typeArguments.map { it.codec.valueClass })
+            assertEquals(listOf(String::class), input.payloadArguments.map { it.codec.valueClass })
+        }
+    }
+
+    @Test
+    fun reopensEmptyEnumCollectionsWithDelegatingBuilders() {
+        val objects = mutableMapOf<VersionId, StoredObject>()
+        val metadata = mutableMapOf<VersionId, StoredObject>()
+        val built = mutableListOf<KClass<*>>()
+
+        fun <T : Any> delegatingFactory(type: KClass<T>): ObjectBuilderFactory<T> {
+            val factory = InlineSequenceObjectBuilderStrategy.factory(type)
+            return object : ObjectBuilderFactory<T> by factory {
+                override val providerId = ProviderId("test.delegating." + type.java.name)
+                override fun objectBuilder(classLayout: ClassLayout<T>): ObjectBuilder<T> {
+                    val delegate = factory.objectBuilder(classLayout)
+                    return object : ObjectBuilder<T> by delegate {
+                        override fun build(): T = delegate.build().also { built.add(type) }
+                    }
+                }
+            }
+        }
+
+        val setFactory = delegatingFactory(EnumSet::class)
+        val mapFactory = delegatingFactory(EnumMap::class)
+        val id = MemoryStore(objects, metadata).use { store ->
+            store.objectStore {
+                valueClass(EnumSet::class) { setObjectBuilderFactory(setFactory) }
+                valueClass(EnumMap::class) { setObjectBuilderFactory(mapFactory) }
+                referenceClass<EmptyEnumCollections>()
+            }.session().use { session ->
+                session.put(EmptyEnumCollections(EnumSet.noneOf(DayOfWeek::class.java), EnumMap(DayOfWeek::class.java)))
+                    .also { session.commit() }
+            }
+        }
+        MemoryStore(objects, metadata).use { store ->
+            store.objectStore {
+                builderProvider(requireNotNull(setFactory.providerId), EnumSet::class) { setFactory }
+                builderProvider(requireNotNull(mapFactory.providerId), EnumMap::class) { mapFactory }
+            }.session().use { session ->
+                val restored = session.get(id, EmptyEnumCollections::class)
+                assertEquals(1, built.count { it == EnumSet::class })
+                assertEquals(1, built.count { it == EnumMap::class })
+                assertEquals(emptySet(), restored.days)
+                assertEquals(emptyMap(), restored.labels)
+                restored.days.add(DayOfWeek.FRIDAY)
+                restored.labels[DayOfWeek.MONDAY] = "Monday"
+                assertEquals(setOf(DayOfWeek.FRIDAY), restored.days)
+                assertEquals("Monday", restored.labels[DayOfWeek.MONDAY])
+            }
+        }
+    }
+
     @Test
     fun roundTripsStandardIterableImplementations() {
         testClasses { referenceClass<Sequences>() }.use { (session) ->
@@ -150,7 +238,7 @@ class StandardCollectionsTest {
         val unsigned: UIntArray,
         val empty: EnumSet<DayOfWeek>,
         val days: EnumSet<DayOfWeek>,
-        val keys: ConcurrentHashMap.KeySetView<String, Boolean>,
+        val keys: KeySetView<String, Boolean>,
     )
 
     data class Maps(

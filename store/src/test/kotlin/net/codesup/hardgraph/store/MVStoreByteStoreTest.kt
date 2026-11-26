@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.store
 
+import net.codesup.hardgraph.objectio.meta.persistent.Content
 import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.codecs.testClasses
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilderFactory
@@ -158,10 +159,11 @@ class MVStoreByteStoreTest {
             assertEquals(InlineTypeTag.None, status.layout.inlineTypeTag)
             val map = requireNotNull(schema.latest(Map::class.java.name)).layout
             assertEquals(InlineTypeTag.RuntimeLayoutVersionId, map.inlineTypeTag)
-            val slots = assertIs<PayloadEncoding.MapEntries>(map.payloadEncoding)
-            assertEquals(TypeRefTarget.Parameter(0), slots.key.target)
-            assertEquals(TypeRefTarget.Parameter(1), slots.value.target)
-            assertEquals(mapOf("groups" to listOf("today" to listOf("Done", null, "Waiting"))),
+            val root = assertIs<PayloadEncoding.Content>(map.payloadEncoding).root
+            val entry = (root as Content.Repeat).item as Content.Group
+            assertEquals(listOf(TypeRefTarget.Parameter(0), TypeRefTarget.Parameter(1)),
+                entry.members.map { (it as Content.Slot).type.target })
+            assertEquals(mapOf("groups" to listOf(listOf("today", listOf("Done", null, "Waiting")))),
                 schema.readPayload(bytes.load(id)))
             bytes.objectStore(schema).session().use { assertEquals(report, it.get(id, StatusReport::class)) }
         }

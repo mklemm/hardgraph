@@ -11,7 +11,6 @@ import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
 import net.codesup.hardgraph.objectio.codecs.SimpleCodecRegistry
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
-import net.codesup.hardgraph.objectio.codecs.impl.readSequence
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.store.*
 
@@ -19,7 +18,7 @@ import net.codesup.hardgraph.objectio.store.*
 fun StoredSchema.readPayload(
     record: StoredObject,
     codecs: Map<PayloadEncoding.Codec, DataSource.(List<StoredTypeRef>) -> Any> = emptyMap(),
-): Any {
+): Any? {
     val buffer = ByteBuffer.wrap(record.bytes)
     val reader = StoredPayloadReader(this, ByteBufferDataSource(buffer), codecs)
     return reader.body(record.type.typeId, record.type.arguments).also {
@@ -43,20 +42,16 @@ private class StoredPayloadReader(
 ) {
     private fun descriptor(id: VersionId) = requireNotNull(schema.layout(id)) { "Missing layout $id" }.layout
 
-    fun body(id: VersionId, arguments: List<StoredTypeRef>): Any {
+    fun body(id: VersionId, arguments: List<StoredTypeRef>): Any? {
         val layout = descriptor(id)
         return when (val body = schema.wireLayout(id).body) {
             is WireBody.Fields -> {
                 val fields = layout.propertyLayouts + layout.inheritedFields(::descriptor).map { it.field }
-                fields.mapIndexed { index, field -> field.name to value(body.slots[index], field.type, arguments) }.toMap()
+                fields.map { field -> field.name to value(field.type, arguments) }.toMap()
             }
-            is WireBody.Sequence -> buildList {
-                val element = (layout.payloadEncoding as PayloadEncoding.Sequence).element
-                source.readSequence { add(value(body.element, element, arguments)) }
-            }
-            is WireBody.MapEntries -> buildList {
-                val entries = layout.payloadEncoding as PayloadEncoding.MapEntries
-                source.readSequence { add(value(body.key, entries.key, arguments) to value(body.value, entries.value, arguments)) }
+            is WireBody.Content -> {
+                val root = (layout.payloadEncoding as PayloadEncoding.Content).root
+                root.read<StoredTypeRef, Any?>(source, { value(it, arguments) }, { it }, { it })
             }
             is WireBody.EnumByName -> source.getString().also {
                 require(it in body.symbols) { "Unknown enum symbol '$it' for layout $id" }
@@ -68,10 +63,10 @@ private class StoredPayloadReader(
         }
     }
 
-    private fun value(slot: WireSlot, ref: StoredTypeRef, arguments: List<StoredTypeRef>): Any? {
+    private fun value(ref: StoredTypeRef, arguments: List<StoredTypeRef>): Any? {
         val type = ref.substitute(arguments)
-        if ((slot.nullable || type.isNullable) && !source.getBoolean()) return null
-        return when (requireNotNull(slot.kind ?: type.kind)) {
+        if (type.isNullable && !source.getBoolean()) return null
+        return when (requireNotNull(type.kind)) {
             TypeKind.Primitive -> PrimitiveCodecs.codecFor(type.toTypeRef<Any>()).reader(source)
             TypeKind.ReferenceType -> source.getVersionId()
             TypeKind.SoftReferenceType -> source.getUuid()
