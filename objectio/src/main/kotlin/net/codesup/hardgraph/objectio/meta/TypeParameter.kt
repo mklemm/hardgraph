@@ -37,20 +37,24 @@ internal fun ClassRegistryBuilder.declaredParameters(owner: KClass<*>): List<Typ
     }
 }
 
-internal fun ClassRegistryBuilder.declarationType(owner: KClass<*>, type: KType, variance: KVariance = KVariance.INVARIANT): TypeBound {
-    val target = when (val classifier = type.classifier) {
-        is KClass<*> -> createTypeRef(classifier, type.isMarkedNullable).target
-        is KTypeParameter -> declarationParameters(owner).indexOf(classifier).takeIf { it >= 0 }?.let(TypeRefTarget::Parameter)
-            ?: error("Unresolved bound parameter ${classifier.name} on ${owner.java.name}")
-        else -> error("Unsupported bound $type on ${owner.java.name}")
+internal fun ClassRegistryBuilder.declarationType(owner: KClass<*>, type: KType, propertyType: TypeRef<*>? = null): TypeBound {
+    fun node(type: KType, variance: KVariance, slot: TypeRef<*>?): TypeBound {
+        val target = when (val classifier = type.classifier) {
+            is KClass<*> -> createTypeRef(classifier, type.isMarkedNullable).let { ref ->
+                if (propertyType == null) ref.target else ref.target.forProperty(slot?.typeKind ?: ref.typeKind)
+            }
+            is KTypeParameter -> declarationParameters(owner).indexOf(classifier).takeIf { it >= 0 }?.let(TypeRefTarget::Parameter)
+                ?: error("Unresolved bound parameter ${classifier.name} on ${owner.java.name}")
+            else -> error("Unsupported bound $type on ${owner.java.name}")
+        }
+        val arguments = type.arguments.mapIndexed { index, projection ->
+            projection.type?.let { node(it, requireNotNull(projection.variance), slot?.arguments?.getOrNull(index)) }
+                ?: TypeBound(TypeRefTarget.Star, true, null, emptyList())
+        }
+        return TypeBound(target, type.isMarkedNullable, variance, arguments, type.collectionClassifier(owner))
     }
-    val arguments = type.arguments.map { projection ->
-        projection.type?.let { declarationType(owner, it, requireNotNull(projection.variance)) }
-            ?: TypeBound(TypeRefTarget.Star, true, null, emptyList())
-    }
-    return TypeBound(target, type.isMarkedNullable, variance, arguments, type.collectionClassifier(owner))
+    return node(type, KVariance.INVARIANT, propertyType)
 }
-
 
 // KClass maps both Kotlin interfaces to the same JVM class. KType subtyping retains the distinction.
 private val mutableCollectionTypes = mapOf(

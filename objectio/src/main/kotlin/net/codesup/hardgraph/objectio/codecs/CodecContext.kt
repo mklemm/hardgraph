@@ -6,6 +6,7 @@ import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayout
 import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
 import net.codesup.hardgraph.objectio.meta.persistent.toStoredTypeRef
 import net.codesup.hardgraph.objectio.meta.persistent.toTypeRef
+import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
@@ -47,7 +48,11 @@ class CodecContext internal constructor(
         loadTracker?.objects?.remove(id)
     }
 
+    private val historyReadCodecs = mutableMapOf<VersionId, ClassValueCodec<*>>()
+    private val visitedWriteLayouts = mutableSetOf<VersionId>()
+
     internal fun clearReads() {
+        visitedWriteLayouts.clear()
         loadTracker = null
     }
 
@@ -72,7 +77,7 @@ class CodecContext internal constructor(
     internal fun <T : Any> bindArgument(
         type: TypeRef<T>, arguments: List<CodecArgument<*>>, expectedClass: KClass<*> = Any::class,
     ): CodecArgument<T> = when (val target = type.target) {
-        is TypeRefTarget.Layout -> bind(type, arguments)
+        is TypeRefTarget.History, is TypeRefTarget.Layout -> bind(type, arguments)
         is TypeRefTarget.Parameter -> {
             val binding = arguments.getOrNull(target.index)
                 ?: throw IllegalArgumentException("Unbound type parameter ${target.index}")
@@ -97,6 +102,23 @@ class CodecContext internal constructor(
             require(type.arguments.isEmpty()) { "A primitive type cannot have arguments" }
             return CodecArgument(type, PrimitiveCodecs.codecFor(type), emptyList())
         }
+        val history = type.target as? TypeRefTarget.History
+        if (history != null && loadTracker != null && classRegistry.needsDeferredHistoryCodec(history)) {
+            // The header selects the read codec. Binding the head here would require its provider
+            // even when the referenced record was written with an older, available provider.
+            val id = classRegistry.historyHead(history)
+            @Suppress("UNCHECKED_CAST")
+            val codec = historyReadCodecs.getOrPut(id) {
+                HistoryReadCodec(classRegistry.historyClass(history) as KClass<T>) {
+                    codecRegistry.requireCodec(classRegistry.layoutFor(type))
+                }
+            } as ClassValueCodec<T>
+            val opaque = type.arguments.any { it.target == TypeRefTarget.Star } &&
+                classRegistry.descriptor(id).payloadEncoding is PayloadEncoding.Codec
+            val delegates = if (opaque) emptyList() else type.arguments.map { bindArgument(it, parentArguments) }
+            val refs = if (opaque) type.arguments else delegates.map { it.type }
+            return CodecArgument(type.copy(target = TypeRefTarget.Layout(id), arguments = refs), codec, delegates)
+        }
         val codec = codecRegistry.requireCodec(classRegistry.layoutFor(type))
         val layout = codec.supportedClassLayout
         val refs = type.arguments.ifEmpty { layout.fixedCollectionArguments }
@@ -107,7 +129,8 @@ class CodecContext internal constructor(
         } else {
             refs.map { bindArgument(it, parentArguments) }
         }
-        val resolved = if (delegates.size == refs.size) type.copy(arguments = delegates.map { it.type }) else type
+        val resolved = type.copy(target = TypeRefTarget.Layout(layout.id),
+            arguments = if (delegates.size == refs.size) delegates.map { it.type } else refs)
         return CodecArgument(resolved, codec, delegates)
     }
 
@@ -209,9 +232,8 @@ class CodecContext internal constructor(
     internal fun storeClassLayout(layout: ClassLayout<*>) {
         classRegistry.requireWritableLayout(layout.id)
         if (partition != StorePartition.Objects) return
-        val version = layout.updatedVersion ?: return
-        if (version.id in pendingLayoutVersions) return
-        pendingLayoutVersions[version.id] = version
+        if (!visitedWriteLayouts.add(layout.id)) return
+        layout.updatedVersion?.let { pendingLayoutVersions[it.id] = it }
         when (val encoding = layout.payloadEncoding) {
             is PayloadEncoding.Sequence -> storeTypeDependencies(encoding.element.toTypeRef<Any>())
             is PayloadEncoding.MapEntries -> {
@@ -222,6 +244,7 @@ class CodecContext internal constructor(
         }
         fun storeBound(bound: TypeBound) {
             val target = bound.target
+            if (target is TypeRefTarget.History) storeClassLayout(requireNotNull(classRegistry.layoutById(classRegistry.historyHead(target))))
             if (target is TypeRefTarget.Layout && PrimitiveCodecs.classFor(target.id) == null) {
                 storeClassLayout(requireNotNull(classRegistry.layoutById(target.id)))
             }
@@ -237,7 +260,7 @@ class CodecContext internal constructor(
     }
 
     internal fun storeTypeDependencies(argument: TypeRef<*>) {
-        if (argument.target !is TypeRefTarget.Layout) return
+        if (argument.target !is TypeRefTarget.Layout && argument.target !is TypeRefTarget.History) return
         if (argument.typeKind != TypeKind.Primitive) {
             storeClassLayout(classRegistry.layoutFor(argument))
         }
@@ -256,7 +279,7 @@ class CodecContext internal constructor(
         } catch (_: NoSuchElementException) {
             return storeChecked(value, binding)
         }
-        require(type == forRuntimeId(binding, type.typeId).storedType()) { "Object $id is already stored with incompatible type metadata" }
+        require(type.matchesReference(forRuntimeId(binding, type.typeId).storedType())) { "Object $id is already stored with incompatible type metadata" }
         return id
     }
 
@@ -316,7 +339,13 @@ class CodecContext internal constructor(
             ?: throw NoSuchElementException("No stored versions for object $objectId")
 
     internal fun <T : Any> loadReference(id: VersionId, declared: CodecArgument<T>): T =
-        loadStored(id) { forRuntimeId(declared, it.typeId) }
+        loadStored(id) { record ->
+            val expected = forRuntimeId(declared, record.typeId)
+            if (record == expected.storedType()) expected else {
+                require(record.matchesReference(expected.storedType())) { "Incompatible type arguments for referenced object $id" }
+                codecForStoredType(expected.classLayout(), record.arguments)
+            }
+        }
 
     private fun <T : Any> loadStored(
         id: VersionId,
@@ -373,4 +402,30 @@ class CodecContext internal constructor(
         StoredType(type.typeId, type.arguments.map { it.toStoredTypeRef() })
 
     operator fun <T> invoke(block: CodecContext.() -> T): T = block()
+}
+
+// A generic record keeps the exact arguments used by its writer. A referring declaration may
+// have been bound against a newer revision of the same referenced argument class.
+private fun StoredType.matchesReference(expected: StoredType): Boolean {
+    fun matches(actual: StoredTypeRef, declared: StoredTypeRef): Boolean =
+        actual.kind == declared.kind && actual.isNullable == declared.isNullable &&
+            actual.target.forProperty(actual.kind) == declared.target.forProperty(declared.kind) &&
+            actual.arguments.size == declared.arguments.size &&
+            actual.arguments.indices.all { matches(actual.arguments[it], declared.arguments[it]) }
+
+    return typeId == expected.typeId && arguments.size == expected.arguments.size &&
+        arguments.indices.all { matches(arguments[it], expected.arguments[it]) }
+}
+
+/** Supplies a declared class for reference checks while deferring the head's provider until its payload is used. */
+private class HistoryReadCodec<T : Any>(
+    override val valueClass: KClass<T>,
+    resolve: () -> ClassValueCodec<T>,
+) : ClassValueCodec<T> {
+    private val delegate by lazy(resolve)
+    override val supportedClassLayout get() = delegate.supportedClassLayout
+    override fun encode(context: CodecContext, value: T, sink: DataSink, arguments: List<CodecArgument<*>>) =
+        delegate.encode(context, value, sink, arguments)
+    override fun decode(context: CodecContext, id: VersionId, source: DataSource, arguments: List<CodecArgument<*>>) =
+        delegate.decode(context, id, source, arguments)
 }

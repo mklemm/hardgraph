@@ -215,7 +215,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
                     if (revision == null || wireId == null || wireId == revision.id) layout
                     else layout.copyWith(revision = revision.copy(wireLayoutId = wireId))
                 }
-                return ClassRegistry(resolved, history, bindings, ::bindStoredLayout)
+                return ClassRegistry(resolved, history, bindings, bindingClasses, ::bindStoredLayout)
             }
         }
     }
@@ -231,16 +231,15 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         val explicit = (explicitModel ?: classes.keys).mapTo(mutableSetOf()) { it.java.name }
         val unavailable = mutableSetOf<String>()
         val schema = history ?: return emptySet()
-        fun requiresUnavailableType(ref: StoredTypeRef): Boolean {
-            val id = (ref.target as? TypeRefTarget.Layout)?.id
-            return (id != null && schema.layout(id)?.layout?.className in unavailable) ||
-                ref.arguments.any(::requiresUnavailableType)
+        fun unavailableTarget(target: TypeRefTarget): Boolean = when (target) {
+            is TypeRefTarget.Layout -> schema.layout(target.id)?.layout?.className in unavailable
+            is TypeRefTarget.History -> schema.history(target.objectId).lastOrNull()?.layout?.className in unavailable
+            else -> false
         }
-        fun requiresUnavailableBound(bound: TypeBound): Boolean {
-            val id = (bound.target as? TypeRefTarget.Layout)?.id
-            return (id != null && schema.layout(id)?.layout?.className in unavailable) ||
-                bound.arguments.any(::requiresUnavailableBound)
-        }
+        fun requiresUnavailableType(ref: StoredTypeRef): Boolean =
+            unavailableTarget(ref.target) || ref.arguments.any(::requiresUnavailableType)
+        fun requiresUnavailableBound(bound: TypeBound): Boolean =
+            unavailableTarget(bound.target) || bound.arguments.any(::requiresUnavailableBound)
         do {
             val size = unavailable.size
             for ((name, head) in heads) {

@@ -78,9 +78,9 @@ class TypeParameterSchemaTest {
             val schema = bytes.readSchema()
             val layout = requireNotNull(schema.latest(Projected::class.java.name))
             val field = layout.layout.propertyLayouts.single()
-            val box = TypeRefTarget.Layout(requireNotNull(schema.latest(Box::class.java.name)).id)
-            val lower = TypeRefTarget.Layout(requireNotNull(schema.latest(Lower::class.java.name)).id)
-            val pair = TypeRefTarget.Layout(requireNotNull(schema.latest(Pair::class.java.name)).id)
+            val box = TypeRefTarget.History(requireNotNull(schema.latest(Box::class.java.name)).id.objectId)
+            val lower = TypeRefTarget.History(requireNotNull(schema.latest(Lower::class.java.name)).id.objectId)
+            val pair = TypeRefTarget.History(requireNotNull(schema.latest(Pair::class.java.name)).id.objectId)
             val expected = TypeBound(box, true, KVariance.INVARIANT, listOf(
                 TypeBound(pair, false, KVariance.OUT, listOf(
                     TypeBound(box, true, KVariance.INVARIANT, listOf(TypeBound(lower, true, KVariance.IN, emptyList()))),

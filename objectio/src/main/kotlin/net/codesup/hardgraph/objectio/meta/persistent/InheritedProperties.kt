@@ -11,7 +11,7 @@ internal fun StoredTypeRef.substitute(parameters: List<StoredTypeRef>): StoredTy
         val bound = requireNotNull(parameters.getOrNull(slot.index)) { "Unbound type parameter ${slot.index}" }
         bound.copy(isNullable = isNullable || bound.isNullable, kind = kind ?: bound.kind)
     }
-    is TypeRefTarget.Layout -> copy(arguments = arguments.map { it.substitute(parameters) })
+    is TypeRefTarget.History, is TypeRefTarget.Layout -> copy(arguments = arguments.map { it.substitute(parameters) })
     TypeRefTarget.Star -> this
 }
 

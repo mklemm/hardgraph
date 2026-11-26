@@ -166,7 +166,7 @@ class MetadataBootstrapTest {
     }
 
     @Test
-    fun resolvesPropertyElementAndMapKeyRefsToTheNewVersionId() {
+    fun retainsPropertyElementAndMapKeyHistoriesAcrossTargetRevisions() {
         val initial = ClassRegistry.build { referenceClasses(Links::class, Note::class) }
         val originalNoteId = initial.layoutFor(Note::class).id
         val history = StoredClassRegistry(initial.classes.map { layout ->
@@ -182,14 +182,13 @@ class MetadataBootstrapTest {
         val finalNoteId = restored.layoutFor(Note::class).id
         val links = restored.layoutFor(Links::class)
         assertNotEquals(originalNoteId, finalNoteId)
-        assertNotEquals(initial.layoutFor(Links::class).id, links.id)
-        assertEquals(links.id, links.updatedVersion?.id)
+        assertEquals(initial.layoutFor(Links::class).id, links.id)
+        assertEquals(null, links.updatedVersion)
+        val note = TypeRefTarget.History(originalNoteId.objectId)
         val properties = links.propertyLayouts.associateBy { it.prop.name }
-        assertEquals(finalNoteId, properties.getValue("direct").type.typeId)
-        val list = properties.getValue("list").type
-        val map = properties.getValue("map").type
-        assertEquals(finalNoteId, list.arguments.single().typeId)
-        assertEquals(listOf(finalNoteId, finalNoteId), map.arguments.map { it.typeId })
+        assertEquals(note, properties.getValue("direct").type.target)
+        assertEquals(note, properties.getValue("list").type.arguments.single().target)
+        assertEquals(listOf(note, note), properties.getValue("map").type.arguments.map { it.target })
     }
 
     @Test

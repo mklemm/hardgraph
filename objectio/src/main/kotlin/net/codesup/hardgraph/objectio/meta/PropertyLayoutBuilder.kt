@@ -54,7 +54,7 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
         typeKind?.let { overrides[emptyList()] = it }
         val ref = buildTypeRef<T>(type, storedType, emptyList(), overrides)
         require(overrides.isEmpty()) { "Unknown type argument paths ${overrides.keys} for ${property.name}" }
-        return PropertyLayout(property, ref, classRegistryBuilder.declarationType(owner, type))
+        return PropertyLayout(property, ref, classRegistryBuilder.declarationType(owner, type, propertyType = ref))
     }
 
     private fun <V : Any> buildTypeRef(
@@ -91,7 +91,8 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
                 }
             }
         }
-        return withKind(TypeRef(declared.target, declared.isNullable, declared.typeKind, arguments), kind)
+        val ref = withKind(TypeRef<V>(declared.target, declared.isNullable, declared.typeKind, arguments), kind)
+        return ref.copy(target = ref.target.forProperty(ref.typeKind))
     }
 
     private fun <V : Any> withKind(ref: TypeRef<V>, override: TypeKind?): TypeRef<V> {

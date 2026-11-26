@@ -53,6 +53,7 @@ private fun matchTypeArgument(
             }
             for ((nested, bound) in pattern.arguments.zip(argument.arguments)) matchTypeArgument(nested, bound, exact, nullable)
         }
+        is TypeRefTarget.History -> error("Supertype arguments must use exact layout revisions")
         TypeRefTarget.Star -> throw IllegalArgumentException("Cannot infer type arguments from a star projection")
     }
 }

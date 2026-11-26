@@ -21,6 +21,31 @@ class LayoutProviderTest {
     data class LegacyInvoice(val number: Int)
 
     @Test
+    fun readingAHardReferenceRequiresOnlyTheRecordedTargetCodec() {
+        val path = directory.resolve("target-codec.mv")
+        val original = Envelope(Invoice(7))
+        fun SimpleCodecRegistry.invoice(version: UInt) =
+            codec<Invoice>({ putInt(it.number) }, { Invoice(getInt()) }, "invoice.history", version)
+        val id = MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore {
+                simpleReferenceClasses { invoice(1u) }
+                referenceClass<Envelope>()
+            }.session().use { session -> session.put(original).also { session.commit() } }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore { simpleReferenceClasses { invoice(2u) } }.publishSchema()
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val schema = bytes.readSchema()
+            val envelope = requireNotNull(schema.latest(Envelope::class.java.name))
+            assertEquals(listOf(envelope), schema.history(envelope.id.objectId))
+            bytes.objectStore(schema) { simpleCodecProviders { invoice(1u) } }.session().use {
+                assertEquals(original, it.get(id, Envelope::class))
+            }
+        }
+    }
+
+    @Test
     fun namedCodecInstancesCanKeepTheStandardEnumWireFormat() {
         val key = ProviderId("billing.stage")
         var constructions = 0

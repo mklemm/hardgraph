@@ -668,7 +668,7 @@ class MVStoreByteStoreTest {
             val registry = server.classRegistry
             val parentId = registry.layoutFor(VersionedEnvelope::class).id
             val childId = registry.layoutFor(VersionedReceipt::class).id
-            assertEquals(originalParentId.next(), parentId)
+            assertEquals(originalParentId, parentId)
             assertEquals(originalChildId.next(), childId)
             val id = server.session().use { session -> session.put(updated).also { session.commit() } }
             Triple(id, parentId, childId)
@@ -683,7 +683,7 @@ class MVStoreByteStoreTest {
             server.session().use { session ->
                 fun checkGraph(id: VersionId, parentId: VersionId, childId: VersionId, expected: VersionedEnvelope) {
                     val parent = registry.layoutFor(TypeRef<VersionedEnvelope>(parentId, false, TypeKind.ReferenceType))
-                    assertEquals(childId, assertIs<TypeRef<*>>(parent.propertyLayouts.single().type).typeId)
+                    assertEquals(TypeRefTarget.History(childId.objectId), parent.propertyLayouts.single().type.target)
                     assertEquals(parentId, session.storeSession.load(id).type.typeId)
                     val restored = session.get(id, VersionedEnvelope::class)
                     assertEquals(expected, restored)
@@ -692,6 +692,54 @@ class MVStoreByteStoreTest {
                 }
                 checkGraph(originalId, originalParentId, originalChildId, original)
                 checkGraph(updatedId, updatedParentId, updatedChildId, updated)
+            }
+        }
+    }
+
+    data class ReceiptBox<T>(val value: T)
+    data class ReceiptLinks(val hard: ReceiptBox<VersionedReceipt>, val soft: VersionedReceipt)
+
+    @Test
+    fun targetEvolutionPreservesReferenceDeclarationsAndReadsTheTargetRecordSchema() {
+        val path = directory.resolve("reference-histories.mv")
+        val before = VersionedReceipt(7)
+        val after = VersionedReceipt(8, "updated")
+        val (rootId, receiptId) = MVStoreByteStore(path).use { store ->
+            val writer = store.objectStore {
+                referenceClass<ReceiptLinks> { property(ReceiptLinks::soft) { softReference() } }
+                registerOriginalReceiptLayout()
+            }
+            writer.session().use { session ->
+                val receipt = session.put(before)
+                val root = session.put(ReceiptLinks(ReceiptBox(before), before))
+                session.commit()
+                root to receipt
+            }
+        }
+        val original = MVStoreByteStore(path).use { store ->
+            val schema = store.readSchema()
+            // Only the referring class is explicitly published. Its target still needs the new revision.
+            store.objectStore(schema) { referenceClass<ReceiptLinks>() }.publishSchema()
+            val previousTarget = requireNotNull(schema.latest(VersionedReceipt::class.java.name))
+            assertEquals(previousTarget.id.next(), store.readSchema().latest(VersionedReceipt::class.java.name)?.id)
+            store.objectStore().session().use { session ->
+                session.put(receiptId.next(), after)
+                session.commit()
+            }
+            schema
+        }
+        MVStoreByteStore(path).use { store ->
+            val schema = store.readSchema()
+            val oldTarget = requireNotNull(original.latest(VersionedReceipt::class.java.name))
+            assertEquals(oldTarget.id.next(), schema.latest(VersionedReceipt::class.java.name)?.id)
+            val root = requireNotNull(original.latest(ReceiptLinks::class.java.name))
+            assertEquals(listOf(root), schema.history(root.id.objectId))
+            val fields = root.layout.propertyLayouts.associateBy { it.name }
+            val history = TypeRefTarget.History(oldTarget.id.objectId)
+            assertEquals(history, fields.getValue("soft").declaredType.target)
+            assertEquals(history, fields.getValue("hard").type.arguments.single().target)
+            store.objectStore(schema).session().use { session ->
+                assertEquals(ReceiptLinks(ReceiptBox(before), after), session.get(rootId, ReceiptLinks::class))
             }
         }
     }

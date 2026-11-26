@@ -19,7 +19,7 @@ sealed interface WireBody {
 data class WireSlot(val target: TypeRefTarget?, val nullable: Boolean, val kind: TypeKind?, val arguments: List<WireSlot>)
 
 private fun StoredTypeRef.wireSlot(wireId: (VersionId) -> VersionId): WireSlot {
-    if (target is TypeRefTarget.Layout && (kind == TypeKind.ReferenceType || kind == TypeKind.SoftReferenceType)) {
+    if ((target is TypeRefTarget.Layout || target is TypeRefTarget.History) && (kind == TypeKind.ReferenceType || kind == TypeKind.SoftReferenceType)) {
         return WireSlot(null, isNullable, kind, emptyList())
     }
     val wireTarget = if (target is TypeRefTarget.Layout) TypeRefTarget.Layout(wireId(target.id)) else target

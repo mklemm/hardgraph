@@ -32,6 +32,7 @@ internal fun ClassRegistryBuilder.metaConfig() {
     valueClass<StoredTypeRef>(metadataLayoutId("StoredTypeRef"))
     valueClass<TypeRefTarget>(metadataLayoutId("TypeRefTarget"))
     valueClass<TypeRefTarget.Layout>(fixedId = metadataLayoutId("type-ref-target-layout"))
+    valueClass<TypeRefTarget.History>(fixedId = metadataLayoutId("type-ref-target-history"))
     valueClass<TypeRefTarget.Parameter>(fixedId = metadataLayoutId("type-ref-target-parameter"))
     valueClass<TypeRefTarget.Star>(fixedId = metadataLayoutId("type-ref-target-star")) {
         setObjectBuilderFactory(SingletonObjectBuilderFactory(TypeRefTarget.Star))

@@ -62,7 +62,7 @@ class WireLayoutTest {
 
     data class Leaf(val number: Int)
     data class InlineLeaf(val leaf: Leaf)
-    data class ReferencedLeaf(val leaf: Leaf)
+    data class ReferencedLeaf(val leaf: Leaf, val latest: Leaf)
 
     @Test
     fun aChangedScalarFormatPropagatesThroughInlineFieldsOnly() {
@@ -74,20 +74,29 @@ class WireLayoutTest {
                 }
                 referenceClass<InlineLeaf>()
                 referenceClass<ReferencedLeaf> {
+                    property(ReferencedLeaf::latest) { softReference() }
                     property(ReferencedLeaf::leaf) { typeKind = TypeKind.ReferenceType }
                 }
             }.publishSchema()
         }
         publish(1u)
+        val first = MVStoreByteStore(path).use { requireNotNull(it.readSchema().latest(ReferencedLeaf::class.java.name)) }
         publish(2u)
         MVStoreByteStore(path).use { bytes ->
             val schema = bytes.readSchema()
-            for (type in listOf(Leaf::class, InlineLeaf::class, ReferencedLeaf::class)) {
+            val leaf = requireNotNull(schema.latest(Leaf::class.java.name))
+            val referring = requireNotNull(schema.latest(ReferencedLeaf::class.java.name))
+            assertEquals(listOf(first), schema.history(referring.id.objectId))
+            for (field in referring.layout.propertyLayouts) {
+                assertEquals(TypeRefTarget.History(leaf.id.objectId), field.declaredType.target)
+                assertEquals(field.declaredType.target, field.type.target)
+                assertEquals(if (field.name == "latest") TypeKind.SoftReferenceType else TypeKind.ReferenceType, field.type.kind)
+            }
+            for (type in listOf(Leaf::class, InlineLeaf::class)) {
                 val head = requireNotNull(schema.latest(type.java.name))
                 val previous = requireNotNull(head.previousVersion)
                 assertEquals(previous.id.next(), head.id)
-                if (type == ReferencedLeaf::class) assertEquals(previous.wireLayoutId, head.wireLayoutId)
-                else assertNotEquals(previous.wireLayoutId, head.wireLayoutId)
+                assertNotEquals(previous.wireLayoutId, head.wireLayoutId)
             }
         }
     }

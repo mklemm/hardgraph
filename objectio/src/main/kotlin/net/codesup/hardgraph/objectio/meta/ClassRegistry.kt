@@ -19,6 +19,7 @@ class ClassRegistry internal constructor(
     val classes: List<ClassLayout<*>>,
     history: StoredClassRegistry?,
     bindings: Map<VersionId, Lazy<ClassLayout<*>>>,
+    bindingClasses: Map<VersionId, KClass<*>>,
     bindStored: (StoredClassLayout) -> ClassLayout<*>,
 ) {
     companion object {
@@ -29,8 +30,32 @@ class ClassRegistry internal constructor(
             return ClassRegistryBuilder(stored).apply(block).build()
         }
     }
+    private val historicalClasses = bindingClasses
     private val storedHistory = history
     private val byId = classes.associateBy { it.id }
+    private val byHistory = classes.associateBy { it.id.objectId }
+
+    internal fun historyHead(target: TypeRefTarget.History): VersionId =
+        byHistory[target.objectId]?.id ?: requireNotNull(storedHistory?.history(target.objectId)?.lastOrNull()?.id) {
+            "Unknown class history ${target.objectId}"
+        }
+
+    internal fun needsDeferredHistoryCodec(target: TypeRefTarget.History): Boolean =
+        target.objectId !in byHistory && historyHead(target) in providerLayouts
+
+    /** Resolve the declared JVM type without constructing a codec for a different record's revision. */
+    internal fun historyClass(target: TypeRefTarget.History): KClass<*> {
+        val id = historyHead(target)
+        byId[id]?.let { return it.kClass }
+        historicalClasses[id]?.let { return it }
+        val name = requireNotNull(storedHistory?.layout(id)).layout.className
+        return try {
+            Class.forName(name, false, javaClass.classLoader).kotlin
+        } catch (missing: ClassNotFoundException) {
+            throw IllegalArgumentException("No JVM binding for $name at layout $id", missing)
+        }
+    }
+
     private val byClass = classes.associateBy { it.kClass }
     private val byName = classes.associateBy { it.kClass.java.name }
     private val deferredReads = history?.classLayouts.orEmpty()
@@ -80,9 +105,13 @@ class ClassRegistry internal constructor(
         return when (val ref = stored.target) {
             TypeRefTarget.Star -> true
             is TypeRefTarget.Parameter -> owner.typeParameters.getOrNull(ref.index) == target.classifier
-            is TypeRefTarget.Layout -> {
-                val bound = PrimitiveCodecs.classFor(ref.id) ?: (byId[ref.id] ?: historicalById[ref.id]?.value
-                    ?: deferredReads[ref.id]?.value)?.kClass ?: return false
+            is TypeRefTarget.Layout, is TypeRefTarget.History -> {
+                val bound = when (ref) {
+                    is TypeRefTarget.History -> historyClass(ref)
+                    is TypeRefTarget.Layout -> PrimitiveCodecs.classFor(ref.id) ?: (byId[ref.id] ?:
+                        historicalById[ref.id]?.value ?: deferredReads[ref.id]?.value)?.kClass ?: return false
+                    else -> error("Expected a concrete type")
+                }
                 val declared = target.classifier as? KClass<*> ?: return false
                 val compatible = if (reverse) declared.isSubclassOf(bound) else bound.isSubclassOf(declared)
                 if (!compatible) return false
@@ -117,7 +146,8 @@ class ClassRegistry internal constructor(
     }
 
     fun <T : Any> layoutFor(type: TypeRef<T>): ClassLayout<T> {
-        val layout = requireNotNull(layoutById(type.typeId)) { "Unknown type ID ${type.typeId}" }
+        val id = (type.target as? TypeRefTarget.History)?.let(::historyHead) ?: type.typeId
+        val layout = requireNotNull(layoutById(id)) { "Unknown type ID $id" }
         @Suppress("UNCHECKED_CAST")
         return layout as ClassLayout<T>
     }

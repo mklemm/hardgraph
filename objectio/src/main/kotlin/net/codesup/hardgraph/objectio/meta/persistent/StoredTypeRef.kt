@@ -18,6 +18,7 @@ data class StoredTypeRef(
     init {
         when (target) {
             is TypeRefTarget.Layout -> require(kind != null) { "A stored layout requires a type kind" }
+            is TypeRefTarget.History -> require(kind == TypeKind.ReferenceType || kind == TypeKind.SoftReferenceType)
             is TypeRefTarget.Parameter -> require(arguments.isEmpty()) { "A stored type parameter cannot have arguments" }
             TypeRefTarget.Star -> require(isNullable && kind == null && arguments.isEmpty()) {
                 "Invalid stored star projection"
@@ -52,6 +53,7 @@ fun DataSource.getStoredTypeRefs(): List<StoredTypeRef> {
 fun DataSink.putStoredTypeRef(ref: StoredTypeRef) {
     when (val target = ref.target) {
         is TypeRefTarget.Layout -> putByte(0).putVersionId(target.id)
+        is TypeRefTarget.History -> putByte(3).putUuid(target.objectId)
         is TypeRefTarget.Parameter -> putByte(1).putInt(target.index)
         TypeRefTarget.Star -> putByte(2)
     }
@@ -65,6 +67,7 @@ fun DataSource.getStoredTypeRef(): StoredTypeRef {
         0 -> TypeRefTarget.Layout(getVersionId())
         1 -> TypeRefTarget.Parameter(getInt())
         2 -> TypeRefTarget.Star
+        3 -> TypeRefTarget.History(getUuid())
         else -> throw IllegalArgumentException("Unknown stored type reference tag $tag")
     }
     return StoredTypeRef(target, getBoolean(), getNullableString()?.let(TypeKind::valueOf), getStoredTypeRefs())
