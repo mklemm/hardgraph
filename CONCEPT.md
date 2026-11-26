@@ -1,216 +1,187 @@
-# Architekturkonzept: JVM-native, verteilbare Objektdatenbank
+# Architecture concept for a JVM-native object database with support for distribution
 
-**Status:** Konzept- und Anforderungsdefinition  
-**Zielplattform:** Kotlin/JVM und Java  
-**Mögliche Storage-Engines:** H2 MVStore, alternativ HSQLDB-nahe Ansätze, RocksDB oder andere Key-Value-Engines  
-**Zweck dieses Dokuments:** Technischer Projektkontext für die Architektur, Planung und Implementierung einer neuen Objektdatenbank.
+**Status** — Concept and requirements definition
 
----
+**Target platform** — Kotlin/JVM and Java
 
-# 1. Projektvision
+**Candidate storage engines** — H2 MVStore, with HSQLDB-based approaches, RocksDB, or other key-value engines as alternatives
 
-Entwickelt werden soll eine leistungsfähige, eingebettete und perspektivisch verteilbare Objektdatenbank für Kotlin- und Java-Anwendungen.
+**Purpose** — Technical context for designing, planning, and implementing a new object database.
 
-Die Datenbank soll insbesondere folgende Eigenschaften besitzen:
-
-1. Native Unterstützung für immutable Kotlin- und Java-Objekte.
-2. Globale, dauerhafte Identität persistenter Objekte, unabhängig von JVM-Instanzen und Speicherorten.
-3. Identitätserhaltende Aktualisierung vollständiger Objektgraphen.
-4. Kompaktes, schemaabhängiges Binärformat mit möglichst vollständig metadatenfreien Nutzdaten.
-5. Trennung zwischen identitätsbehafteten Objekten und eingebetteten Werttypen.
-6. Persistente, versionierte Metadaten für Java- und Kotlin-Klassenstrukturen.
-7. Funktional definierte Sekundärindizes.
-8. Optimistic Concurrency Control durch strukturellen Vergleich von Objektzuständen.
-9. Lokales Caching, Replikation und verteilte Speicherung auf Grundlage desselben Implementierungskerns.
-10. Optionales Bytecode-Enhancement zur transparenten Verwaltung von Objektidentitäten und Lazy-Referenzen.
-
-Die Datenbank soll sich durch eine möglichst geringe Kopplung zwischen Domain-Modell und Persistenzinfrastruktur auszeichnen.
-
-Domain-Klassen sollen grundsätzlich weder spezielle Basisklassen noch technische Interfaces oder explizite Persistenzfelder benötigen.
-
-## 1.1 Grundprinzipien
-
-Die Architektur trennt konsequent:
-
-- **Logische Objektidentität:** Welches persistente Objekt wird repräsentiert?
-- **Objektzustand:** Welche Werte besitzen seine Properties zu einem bestimmten Zeitpunkt?
-- **Objektrevision:** Welcher persistierte Zustand beziehungsweise Commit wird referenziert?
-- **Schema:** Wie werden Typen, Properties und Referenzen interpretiert?
-- **Binärrepräsentation:** Wie wird der Zustand physisch gespeichert?
-- **Speicherort:** Auf welchem lokalen oder entfernten Knoten liegt eine Repräsentation vor?
-
-Diese Aspekte dürfen nicht unnötig miteinander gekoppelt werden.
-
-Ein persistentes Objekt kann mehrere immutable JVM-Repräsentationen mit unterschiedlichen Zuständen besitzen, ohne seine globale Identität zu verlieren.
+[German original](CONCEPT_de.md)
 
 ---
 
-# 2. Historischer und technischer Hintergrund
+# 1. Project vision
 
-## 2.1 Untersuchte Embedded-Datenbanken
+The goal is a high-performance embedded object database for Kotlin and Java applications that can eventually operate across multiple nodes.
 
-Diskutiert wurden H2, HSQLDB, Apache Derby und SQLite.
+The database should provide:
 
-| Datenbank | Architektur | Nebenläufige Writer | Besonderheiten |
+1. Native support for immutable Kotlin and Java objects.
+2. Global, durable identity for persistent objects, independent of JVM instances and storage locations.
+3. Identity-preserving updates to entire object graphs.
+4. A compact, schema-dependent binary format with as little metadata in the payload as possible.
+5. A distinction between objects with identity and embedded value types.
+6. Persistent, versioned metadata for Java and Kotlin class structures.
+7. Secondary indexes defined by functions.
+8. Optimistic concurrency control through structural comparison of object states.
+9. Local caching, replication, and distributed storage built on the same core implementation.
+10. Optional bytecode enhancement for transparent management of object identities and lazy references.
+
+The domain model should have minimal coupling to the persistence infrastructure. As a general rule, domain classes should require no special base classes, infrastructure interfaces, or explicit persistence fields.
+
+## 1.1 Design principles
+
+The architecture distinguishes:
+
+- **Logical object identity.** Which persistent object does this instance represent?
+- **Object state.** What values do its properties hold at a particular time?
+- **Object revision.** Which persisted state or commit does a reference identify?
+- **Schema.** How should types, properties, and references be interpreted?
+- **Binary representation.** How is the state physically stored?
+- **Storage location.** Which local or remote node holds a representation?
+
+These concerns should remain independent wherever possible. A persistent object may have several immutable JVM representations with different states while retaining its global identity.
+
+---
+
+# 2. Historical and technical background
+
+## 2.1 Embedded databases considered
+
+The investigation covered H2, HSQLDB, Apache Derby, and SQLite.
+
+| Database | Architecture | Concurrent writers | Characteristics |
 |---|---|---|---|
-| H2 | Java, MVCC, MVStore | Ja, bei konfliktfreien Änderungen | JVM-native, eigenständige Storage-Engine |
-| HSQLDB | Java | Ja, abhängig vom Transaktionsmodell | Historisch mit H2 verwandt |
-| Apache Derby | Java, sperrenbasiert | Ja | Projekt inzwischen eingestellt |
-| SQLite | C, WAL möglich | Ein aktiver Writer | Sehr ausgereift, prozessübergreifender Dateizugriff |
+| H2 | Java, MVCC, MVStore | Yes, for changes that do not conflict | JVM-native, standalone storage engine |
+| HSQLDB | Java | Yes, depending on the transaction model | Historical ties to H2 |
+| Apache Derby | Java, lock-based | Yes | Project since discontinued |
+| SQLite | C, optional WAL | One active writer | Mature implementation, cross-process file access |
 
-H2 und HSQLDB haben gemeinsame historische Wurzeln in Hypersonic SQL.
+H2 and HSQLDB share historical roots in Hypersonic SQL. HSQLDB continued development of the original codebase. Thomas Mueller later developed H2 as a largely new implementation.
 
-HSQLDB entwickelte die ursprüngliche Codebasis weiter. H2 wurde später von Thomas Mueller als weitgehend neue Implementierung entwickelt.
+## 2.2 Concurrency
 
-## 2.2 Nebenläufigkeit
+Within one JVM, H2 allows multiple JDBC connections to run write transactions concurrently. It coordinates conflicts primarily at the row level. SQLite generally allows only one active write transaction, including in WAL mode.
 
-H2 erlaubt innerhalb einer JVM mehrere JDBC-Verbindungen mit gleichzeitig aktiven Schreibtransaktionen.
+The ability to process independent write transactions concurrently is particularly relevant to the proposed object store. Four distinct considerations are:
 
-Konflikte werden insbesondere auf Zeilenebene koordiniert.
+- Concurrency of application transactions
+- Concurrent changes to internal data structures
+- Concurrent physical writes
+- Scaling of total throughput
 
-SQLite erlaubt auch im WAL-Modus grundsätzlich nur eine aktive Schreibtransaktion.
-
-Für den geplanten Objektspeicher ist die Fähigkeit zur parallelen Verarbeitung unabhängiger Schreibtransaktionen besonders relevant.
-
-Dabei ist zu unterscheiden zwischen:
-
-- Parallelität fachlicher Transaktionen
-- Parallelität von Änderungen an internen Datenstrukturen
-- Parallelität physischer Schreiboperationen
-- Skalierung des Gesamtdurchsatzes
-
-Diese Eigenschaften sind nicht gleichbedeutend.
+Each describes a different property of the system.
 
 ## 2.3 Performance
 
-Historische Benchmarks zeigen häufig deutliche Performancevorteile von H2 gegenüber Derby und teilweise SQLite.
+Historical benchmarks often show substantial performance advantages for H2 over Derby and, in some cases, SQLite. Results depend heavily on:
 
-Die Ergebnisse sind jedoch stark abhängig von:
+- JDBC driver and ORM
+- Transaction size
+- Autocommit behavior
+- Commit and synchronization strategy
+- Number of concurrent threads
+- Index structures
+- Hardware and operating system
+- Database versions
 
-- JDBC-Treiber und ORM
-- Transaktionsgröße
-- Autocommit-Verhalten
-- Commit- und Synchronisationsstrategie
-- Anzahl paralleler Threads
-- Indexstrukturen
-- Hardware und Betriebssystem
-- Datenbankversionen
-
-Es liegt aus der bisherigen Untersuchung kein hinreichend belastbarer aktueller Benchmark vor, der H2 MVStore, HSQLDB und SQLite unter den konkret geplanten Objekt-Workloads vergleicht.
-
-Eine eigene Benchmark-Suite ist daher vorgesehen.
+The investigation has yet to identify a sufficiently reliable, current benchmark comparing H2 MVStore, HSQLDB, and SQLite under the proposed object workloads. A dedicated benchmark suite is therefore planned.
 
 ---
 
-# 3. Storage-Architektur
+# 3. Storage architecture
 
-## 3.1 MVStore als möglicher Storage-Kern
+## 3.1 MVStore as a candidate storage core
 
-H2 verwendet MVStore als persistente Storage-Engine.
+H2 uses MVStore as its persistent storage engine. MVStore can also operate independently of the relational SQL layer. Its facilities include:
 
-MVStore ist unabhängig von der relationalen SQL-Schicht nutzbar und stellt unter anderem folgende Funktionen bereit:
+- Persistent sorted maps
+- Versioned data structures
+- Copy-on-write storage
+- Log-structured persistence
+- Transaction support through TransactionStore
+- Configurable key and value serialization
 
-- Persistente sortierte Maps
-- Versionierte Datenstrukturen
-- Copy-on-Write-basierte Speicherung
-- Logstrukturierte Persistenz
-- Transaktionsunterstützung über TransactionStore
-- Konfigurierbare Schlüssel- und Wertserialisierung
+The direct MVStore API offers a different level of transaction management from a full relational database. The guarantees of the chosen transaction API and its behavior under concurrent modification require verification. MVStore is a preferred candidate. The choice of engine remains open.
 
-Die direkte MVStore-API ist nicht mit einer vollständigen relationalen Transaktionsverwaltung gleichzusetzen.
+## 3.2 Alternative engines
 
-Insbesondere müssen die Garantien der verwendeten Transaktions-API und ihr Verhalten bei parallelen Änderungen geprüft werden.
-
-MVStore ist ein bevorzugter Kandidat, aber noch keine endgültig festgelegte Abhängigkeit.
-
-## 3.2 Alternative Engines
-
-Zu untersuchen sind insbesondere:
+Candidates for investigation include:
 
 - H2 MVStore
 - RocksDB
 - MapDB
-- Gegebenenfalls eine eigene In-Memory-Implementierung
+- A custom in-memory implementation, if appropriate
 
-Die Fachlogik soll nicht direkt von einer bestimmten Engine abhängen.
+Domain logic should be independent of the chosen engine. A narrow storage abstraction would cover:
 
-Vorgesehen ist eine schmale Storage-Abstraktion für:
+- Key-value access
+- Sorted range queries
+- Atomic transactions
+- Consistent snapshots
+- Persistence and commit
+- Optional efficient batch writes
 
-- Schlüssel-Wert-Zugriff
-- Sortierte Bereichsabfragen
-- Atomare Transaktionen
-- Konsistente Snapshots
-- Persistenz und Commit
-- Optionales effizientes Batch-Schreiben
-
-Die Schnittstelle soll sich an tatsächlich benötigten Garantien orientieren und keine Fähigkeiten vortäuschen, die eine konkrete Engine nicht bereitstellt.
+The interface should express the guarantees the system needs and accurately reflect what each engine can provide.
 
 ---
 
-# 4. Objektmodell
+# 4. Object model
 
-## 4.1 Entities und Value Objects
+## 4.1 Entities and value objects
 
-Das persistente Typsystem unterscheidet zwei grundlegende Kategorien.
+The persistent type system distinguishes two fundamental categories.
 
 ### Entities
 
-Entities besitzen:
+Entities have:
 
-- Eine global eindeutige ObjectID
-- Eine eigenständige Persistenzidentität
-- Unabhängig versionierbare Zustände
-- Die Möglichkeit mehrfacher Referenzierung
-- Unterstützung für zyklische Referenzgraphen
-- Eigenständige Replikations- und Cache-Semantik
+- A globally unique ObjectID
+- An independent persistence identity
+- States that can be versioned independently
+- Support for multiple references to the same entity
+- Support for cyclic reference graphs
+- Their own replication and caching semantics
 
-### Value Objects
+### Value objects
 
-Value Objects besitzen:
+Value objects have:
 
-- Keine eigenständige persistente Identität
-- Keine unabhängig verwaltete Revision
-- Eine durch ihre Werte definierte Semantik
-- Inline-Serialisierung innerhalb des besitzenden Objekts
+- No independent persistent identity
+- No independently managed revision
+- Semantics defined by their values
+- An inline representation inside the owning object
 
-Typische Beispiele:
+Typical examples include:
 
-- Integer- und Floating-Point-Wrapper
+- Integer and floating-point wrappers
 - Boolean
 - String
-- UUID als Wert
+- UUID used as a value
 - LocalDate
 - LocalTime
 - Instant
 - Duration
 - BigDecimal
-- Eigene unveränderliche Wertklassen
+- Application-defined immutable value classes
 
-Die Zuordnung eines Typs zur Kategorie Value Object soll definierbar sein.
+It should be possible to designate a type as a value object. A Kotlin data class can represent either a value object or a persistent entity.
 
-Insbesondere ist nicht jede Kotlin Data Class automatisch ein Value Object.
+## 4.2 Reference types
 
-Eine Data Class kann auch eine persistente Entity repräsentieren.
+The serialization format should distinguish:
 
-## 4.2 Referenztypen
+1. Embedded value objects
+2. Internal references within a serialization unit
+3. External references to persistent ObjectIDs
 
-Das Serialisierungsformat soll unterscheiden zwischen:
+Internal references should have a compact representation. External references must work independently of local memory addresses. The format must represent both shared objects and cyclic graphs correctly.
 
-1. Eingebetteten Wertobjekten
-2. Internen Referenzen innerhalb einer Serialisierungseinheit
-3. Externen Referenzen auf persistente ObjectIDs
+## 4.3 Immutable objects first
 
-Interne Referenzen sollen kompakt repräsentierbar sein.
-
-Externe Referenzen müssen unabhängig von der lokalen Speicheradresse funktionieren.
-
-Gemeinsam referenzierte Objekte und zyklische Objektgraphen müssen korrekt abgebildet werden.
-
-## 4.3 Immutable-first
-
-Primär sollen immutable Objekte unterstützt werden.
-
-Beispiel:
+Immutable objects are the primary programming model. For example:
 
 ```kotlin
 data class Address(
@@ -225,44 +196,32 @@ data class Customer(
 )
 ```
 
-Die Persistenzidentität eines Objekts darf nicht an seine JVM-Referenzidentität gebunden sein.
-
-Eine neue Instanz, beispielsweise durch `copy()`, kann denselben persistenten Knoten mit einem neuen Zustand repräsentieren.
-
-Mutable Objekte sind zunächst keine primäre Anforderung.
+Persistent identity must be independent of JVM reference identity. A new instance produced by `copy()`, for example, can represent the same persistent node in a new state. Mutable objects are outside the initial priorities.
 
 ---
 
-# 5. Globale Objektidentität
+# 5. Global object identity
 
 ## 5.1 ObjectID
 
-Persistente Entities erhalten eine global eindeutige Identität.
-
-Als bevorzugte Größe werden 128 Bit betrachtet.
-
-Mögliche Repräsentationen:
+Every persistent entity receives a globally unique identity. The preferred size is 128 bits. Possible representations include:
 
 - UUIDv7
-- Andere UUID-Varianten
-- Eigenes 128-Bit-Format
+- Other UUID variants
+- A custom 128-bit format
 
-Die konkrete Kodierung ist noch offen.
+The encoding remains open. The ObjectID is independent of:
 
-Die ObjectID ist unabhängig von:
+- JVM instance
+- Database connection
+- Cache level
+- Replication node
+- Physical storage location
+- Current object revision
 
-- JVM-Instanz
-- Datenbankverbindung
-- Cache-Ebene
-- Replikationsknoten
-- Physischem Speicherort
-- Aktueller Objektrevision
+## 5.2 Identity and revision
 
-## 5.2 Identität und Revision
-
-Logische Identität und Zustand sind getrennt zu verwalten.
-
-Konzeptionell:
+Logical identity and state must be managed separately. For example:
 
 ```text
 ObjectID = 019A...7F2C
@@ -274,21 +233,13 @@ Revision R2:
     name = "Alicia"
 ```
 
-Beide Revisionen repräsentieren dieselbe Entity.
+Both revisions represent the same entity. The persistence infrastructure can manage the revision entirely outside the domain object.
 
-Die Revision muss kein Feld des Domain-Objekts sein.
+## 5.3 Unchanged object states
 
-Sie kann vollständig in der Persistenzinfrastruktur verwaltet werden.
+Unchanged objects should retain their existing state or version ID. A commit need only create versions for objects whose states change. Separate identity and metadata management can support this.
 
-## 5.3 Unveränderte Objektzustände
-
-Unveränderte Objekte sollen ihre vorhandene Zustands- beziehungsweise VersionID behalten.
-
-Es ist nicht erforderlich, für jeden Commit sämtliche erreichbaren Objekte neu zu versionieren.
-
-Die Versionierung kann über eine separate Identitäts- und Metadatenverwaltung erfolgen.
-
-Eine mögliche Struktur:
+One possible structure is:
 
 ```text
 ObjectID
@@ -298,21 +249,15 @@ ObjectID
           └── SerializedPayload
 ```
 
-Eine übergeordnete Objekthistorie ordnet mehrere Revisionen derselben ObjectID zu.
-
-Die konkrete Beziehung zwischen Commit-ID, RevisionID und ContentHash ist noch festzulegen.
-
-Ein ContentHash kann identische Inhalte erkennen, ersetzt aber nicht automatisch die logische Objektidentität.
+An object history associates multiple revisions with the same ObjectID. The precise relationship between commit ID, RevisionID, and ContentHash remains to be defined. A ContentHash can identify identical content, while logical identity still requires separate management.
 
 ---
 
-# 6. Identitätserhaltende Updates
+# 6. Identity-preserving updates
 
-## 6.1 Ziel
+## 6.1 Goal
 
-Bei einem expliziten Update eines Objektgraphen sollen die Identitäten der korrespondierenden persistenten Knoten erhalten bleiben.
-
-Beispiel:
+An explicit graph update should preserve the identities of corresponding persistent nodes. For example:
 
 ```kotlin
 database.update(customerId) { old ->
@@ -325,27 +270,15 @@ database.update(customerId) { old ->
 }
 ```
 
-Falls `Customer` und `Address` beide Entities sind, sollen ihre jeweiligen ObjectIDs erhalten bleiben.
+If `Customer` and `Address` are both entities, each should keep its ObjectID. If `Address` is a value object, the update replaces the embedded value. The database must use the schema to distinguish these cases.
 
-Falls `Address` als Value Object definiert ist, wird lediglich der eingebettete Wert ersetzt.
+## 6.2 The underlying problem
 
-Die Datenbank muss die Unterscheidung anhand des Schemas treffen.
+Kotlin’s `copy()` creates a new JVM instance. JVM reference identity alone therefore cannot preserve persistent identity across updates. Structural equality is also insufficient: two objects with equal values may represent distinct entities.
 
-## 6.2 Grundproblem
+## 6.3 Assigning identities with identity maps
 
-Kotlin `copy()` erzeugt eine neue JVM-Instanz.
-
-Die JVM-Referenzidentität ist daher nicht geeignet, die persistente Identität über Updates hinweg allein sicherzustellen.
-
-Außerdem ist strukturelle Wertgleichheit kein hinreichender Identitätsnachweis.
-
-Zwei wertgleiche Objekte können unterschiedliche Entities sein.
-
-## 6.3 Identitätszuordnung über Identity Maps
-
-Eine mögliche Implementierung verwendet eine transaktions- oder sessionlokale Identitätstabelle.
-
-Beispiel:
+One possible implementation uses an identity table scoped to a transaction or session. For example:
 
 ```kotlin
 class IdentityContext {
@@ -361,81 +294,69 @@ class IdentityContext {
 }
 ```
 
-Die Verwendung von `IdentityHashMap` ist wesentlich, da Kotlin Data Classes normalerweise wertbasierte `equals()`- und `hashCode()`-Implementierungen besitzen.
+An `IdentityHashMap` is important because Kotlin data classes normally implement value-based `equals()` and `hashCode()`.
 
-Vorteile:
+Advantages include:
 
-- Keine Modifikation von Domain-Klassen
-- Keine besonderen Interfaces
-- Einfache Implementierung
-- Unterstützung nicht instrumentierbarer Klassen
+- Domain classes need no modification.
+- No special interfaces are required.
+- The implementation is straightforward.
+- Classes that cannot be instrumented are supported.
 
-Nachteile:
+Limitations include:
 
-- `copy()` überträgt die Identität nicht automatisch.
-- Identitätsinformationen sind an den Context gebunden.
-- Bei der Übergabe zwischen Prozessen müssen Identitäten separat übertragen werden.
-- Lazy Loading erfordert weitere Mechanismen.
+- `copy()` does not automatically transfer identity.
+- Identity information is scoped to the context.
+- Identities must be transferred separately when objects cross process boundaries.
+- Lazy loading requires additional mechanisms.
 
-## 6.4 Bytecode-Enhancement
+## 6.4 Bytecode enhancement
 
-Als Alternative oder Ergänzung wird Bytecode-Enhancement betrachtet.
-
-Persistente Klassen könnten zusätzliche technische Felder erhalten:
+Bytecode enhancement could supplement or replace an external identity map. Persistent classes could receive additional infrastructure fields:
 
 ```kotlin
-// Konzeptionelle Darstellung
+// Conceptual representation
 internal var __objectId: ObjectId?
 internal var __baseRevision: Revision?
 ```
 
-Diese Felder sollen:
+These fields should:
 
-- Nicht zum fachlichen Datenmodell gehören
-- Nicht Bestandteil der Nutzdatenserialisierung sein
-- Die reguläre Kotlin-Wertsemantik möglichst nicht verändern
-- Für den Anwendungsentwickler möglichst unsichtbar bleiben
+- Remain outside the domain model
+- Be excluded from payload serialization
+- Preserve ordinary Kotlin value semantics wherever possible
+- Remain as unobtrusive as possible for application developers
 
-Ein Enhancer könnte die generierte `copy()`-Implementierung von Kotlin Data Classes so erweitern, dass ObjectID und Basisrevision auf die neue Instanz übertragen werden.
-
-Beispiel:
+An enhancer could extend the generated `copy()` implementation of Kotlin data classes to transfer the ObjectID and base revision to the new instance. For example:
 
 ```kotlin
 val updated = customer.copy(name = "Alicia")
 ```
 
-`updated` wäre eine neue immutable JVM-Instanz mit derselben persistenten ObjectID.
+Here, `updated` would be a new immutable JVM instance with the same persistent ObjectID. Two independent copies of the same original can represent competing states of that entity. Transferring identity therefore still requires conflict control.
 
-Dabei muss berücksichtigt werden, dass zwei unabhängige Kopien desselben Ausgangsobjekts unterschiedliche konkurrierende Zustände derselben Entity darstellen können.
+## 6.5 Hybrid approach
 
-Die Identitätsübertragung ersetzt daher keine Konfliktkontrolle.
+A combination of mechanisms appeared particularly promising:
 
-## 6.5 Hybridansatz
-
-Als besonders aussichtsreich wurde eine Kombination diskutiert:
-
-| Mechanismus | Aufgabe |
+| Mechanism | Responsibility |
 |---|---|
-| Instrumentierte ObjectID | Identität über Objektkopien hinweg |
-| Instrumentierte Basisrevision | Zuordnung zur ursprünglichen Version |
-| Identity Map | Verwaltung geladener Instanzen |
-| Expliziter Update-Kontext | Transaktions- und Änderungsgrenzen |
-| Schema Registry | Persistente Typ- und Layoutinformationen |
+| Instrumented ObjectID | Preserve identity across object copies |
+| Instrumented base revision | Associate the copy with its original version |
+| Identity map | Manage loaded instances |
+| Explicit update context | Define transaction and change boundaries |
+| Schema registry | Store persistent type and layout information |
 
-Der Objektkern soll möglichst auch ohne Enhancement funktionsfähig sein.
+The object core should work without enhancement wherever possible. Enhancement would be an optional convenience and optimization.
 
-Enhancement wäre eine optionale Komfort- und Optimierungsschicht.
+## 6.6 Copying and creating new entities
 
-## 6.6 Kopieren versus Neuanlegen
+The semantics of `copy()` remain open. One proposal is:
 
-Noch zu entscheiden ist die Semantik von `copy()`.
+- By default, `copy()` preserves persistent identity.
+- An explicit operation creates a new entity from a copy.
 
-Diskutierter Vorschlag:
-
-- `copy()` erhält standardmäßig die persistente Identität.
-- Eine explizite Operation erzeugt aus einer Kopie eine neue Entity.
-
-Beispielsweise:
+For example:
 
 ```kotlin
 val sameEntity = customer.copy(name = "Alicia")
@@ -445,42 +366,38 @@ val newEntity = database.asNewEntity(
 )
 ```
 
-Die API ist lediglich ein Vorschlag.
+This API is a proposal.
 
 ---
 
-# 7. Serialisierungsformat
+# 7. Serialization format
 
-## 7.1 Grundanforderungen
+## 7.1 Basic requirements
 
-Entwickelt werden soll ein eigenes Binärformat mit:
+The proposed binary format should support:
 
-- Expliziter Nullability
-- Optimierung finaler Typen
-- Polymorpher Typunterstützung
-- Eingebetteten Werttypen
-- Internen und externen Referenzen
-- Signed und unsigned Integer-Typen
-- Verschiedenen Integer-Breiten
-- Floating-Point-Typen
-- Verschiedenen String-Kodierungen
-- Erweiterbaren benutzerdefinierten Typen
+- Explicit nullability
+- Optimizations for final types
+- Polymorphic types
+- Embedded value types
+- Internal and external references
+- Signed and unsigned integers
+- Multiple integer widths
+- Floating-point types
+- Multiple string encodings
+- Extensible application-defined types
 
-Vorgesehene String-Kodierungen:
+The proposed string encodings are:
 
 - UTF-8
 - UTF-16
 - UTF-32
 
-Die Auswahl soll möglichst über das Schema erfolgen, sodass keine redundanten Kodierungsinformationen in jedem einzelnen Wert erforderlich sind.
+Where possible, the schema should select the encoding so individual values can omit redundant encoding information.
 
-## 7.2 Metadatenfreie Nutzdaten
+## 7.2 Metadata-free payloads
 
-Property-Namen, Klassennamen und sonstige wiederholte Typinformationen sollen nicht in jedem serialisierten Objekt gespeichert werden.
-
-Stattdessen wird das Binärlayout über eine externe Schema Registry definiert.
-
-Beispiel:
+The format should avoid repeating property names, class names, and other type information in each serialized object. An external schema registry defines the binary layout. For example:
 
 ```kotlin
 data class Customer(
@@ -490,73 +407,63 @@ data class Customer(
 )
 ```
 
-Mögliche physische Repräsentation:
+One possible physical representation is:
 
 ```text
 Null-Bitmap
 UTF-8-Length + UTF-8-Bytes
 Unsigned-VarInt
-External-ObjectID (falls nicht null)
+External-ObjectID (if non-null)
 ```
 
-Die Schema-Version wird über separate Metadaten der gespeicherten Objektrevision zugeordnet.
+Separate metadata associates the stored object revision with its schema version.
 
-## 7.3 Typoptimierungen
+## 7.3 Type-specific optimizations
 
-### Finale Typen
+### Final types
 
-Bei statisch bekannten finalen Typen muss keine dynamische Typkennung gespeichert werden.
+A statically known final type needs no dynamic type tag.
 
-### Polymorphe Typen
+### Polymorphic types
 
-Bei polymorphen Properties wird eine kompakte Kennung des konkreten Typs benötigt.
+A polymorphic property needs a compact identifier for its concrete type.
 
-### Werttypen
+### Value types
 
-Werttypen werden inline und ohne eigene ObjectID serialisiert.
+Value types are serialized inline without an ObjectID of their own.
 
-### Referenztypen
+### Reference types
 
-Identitätsbehaftete Objekte werden über Referenzen oder definierte interne Knotentabellen repräsentiert.
+Objects with identity are represented by references or by explicitly defined internal node tables.
 
-## 7.4 Kanonische Repräsentation
+## 7.4 Canonical representation
 
-Eine deterministische, möglichst kanonische Serialisierung ist wünschenswert.
+Deterministic serialization, as close to canonical as practical, is desirable. Equal logical states under the same schema version should produce identical bytes.
 
-Ziel:
+This requires rules for:
 
-Gleiche logische Zustände unter derselben Schemaversion erzeugen identische Binärrepräsentationen.
+- Property order
+- Order of elements in unordered collections
+- String normalization
+- Floating-point special values
+- NaN representations
+- Null encoding
+- Reference encoding
+- Handling of polymorphic types
 
-Dazu müssen unter anderem festgelegt werden:
-
-- Reihenfolge von Properties
-- Reihenfolge ungeordneter Collections
-- String-Normalisierung
-- Floating-Point-Sonderwerte
-- NaN-Repräsentationen
-- Null-Kodierung
-- Referenzkodierung
-- Umgang mit polymorphen Typen
-
-Kanonische Serialisierung kann ContentHashing, Deduplizierung und Replikation vereinfachen.
-
-Sie ist jedoch kein Ersatz für die explizite Verwaltung von Objektidentitäten.
+Canonical serialization can simplify content hashing, deduplication, and replication. Object identities still need explicit management.
 
 ---
 
-# 8. Schema Registry und Metamodell
+# 8. Schema registry and metamodel
 
-## 8.1 Grundidee
+## 8.1 Design
 
-Die Datenbank besitzt ein eigenes, persistentes und versioniertes Metamodell.
+The database has its own persistent, versioned metamodel tailored to Kotlin and Java class structures. It is independent of the classes’ current runtime representation.
 
-Dieses soll insbesondere auf Kotlin- und Java-Klassenstrukturen zugeschnitten sein.
+## 8.2 Type definitions
 
-Es ist unabhängig von der aktuellen Laufzeitrepräsentation der Klassen.
-
-## 8.2 Typdefinitionen
-
-Konzeptionell:
+A conceptual type definition is:
 
 ```text
 TypeDefinition
@@ -568,7 +475,7 @@ TypeDefinition
     serializationLayout
 ```
 
-Property-Definition:
+A property definition is:
 
 ```text
 PropertyDefinition
@@ -580,62 +487,52 @@ PropertyDefinition
     defaultValue
 ```
 
-Weitere Informationen können beispielsweise umfassen:
+Additional metadata might include:
 
-- Finalität
-- Polymorphie
-- Generische Typinformationen
-- Collection-Typen
+- Finality
+- Polymorphism
+- Generic type information
+- Collection types
 - Mutability
-- Referenzsemantik
-- Konstruktorinformationen
-- Kotlin-spezifische Nullability
-- Value-Class-Eigenschaften
+- Reference semantics
+- Constructor information
+- Kotlin-specific nullability
+- Value-class characteristics
 
-## 8.3 Stabile Property-IDs
+## 8.3 Stable property IDs
 
-Properties sollen möglichst über stabile Identitäten verfügen.
+Properties should have stable identities wherever possible. This supports changes to the class model such as:
 
-Dadurch werden Änderungen am Klassenmodell unterstützt:
+- Renaming
+- Addition
+- Removal
+- Type changes
+- Serialization changes
+- Migration between embedded and referenced objects
 
-- Umbenennung
-- Hinzufügen
-- Entfernen
-- Änderung des Typs
-- Änderung der Serialisierung
-- Migration zwischen eingebetteten und referenzierten Objekten
+Renaming a property need not change the binary layout.
 
-Eine reine Umbenennung muss nicht zwangsläufig das Binärlayout verändern.
+## 8.4 Logical and physical schemas
 
-## 8.4 Logisches und physisches Schema
+Two levels should be distinguished:
 
-Es soll zwischen zwei Ebenen unterschieden werden:
+1. Logical schema version
+2. Physical layout version
 
-1. Logische Schemaversion
-2. Physische Layoutversion
+They can evolve independently. Old object versions must remain interpretable after the current Kotlin or Java classes change. Possible strategies include:
 
-Diese können unabhängig voneinander weiterentwickelt werden.
-
-Alte Objektversionen müssen auch dann interpretierbar bleiben, wenn die aktuellen Kotlin-/Java-Klassen inzwischen verändert wurden.
-
-Mögliche Strategien:
-
-- Lazy Migration beim Lesen
-- Migration beim nächsten Update
-- Explizite Hintergrundmigration
-- Dauerhafte Unterstützung älterer Layouts
+- Lazy migration on read
+- Migration on the next update
+- Explicit background migration
+- Ongoing support for older layouts
 
 ---
 
-# 9. Funktionale Sekundärindizes
+# 9. Functional secondary indexes
 
-## 9.1 Grundidee
+## 9.1 Design
 
-Sekundärindizes sollen nicht ausschließlich auf deklarativen Property-Pfaden beruhen.
-
-Stattdessen werden sie durch Funktionen definiert, die aus einem Objekt einen oder mehrere Indexschlüssel berechnen.
-
-Beispiel:
+Secondary indexes should extend beyond declarative property paths. Functions compute one or more index keys from an object. For example:
 
 ```kotlin
 index<Customer, String>("customer-name") {
@@ -643,7 +540,7 @@ index<Customer, String>("customer-name") {
 }
 ```
 
-Zusammengesetzter Schlüssel:
+A composite key could be defined as follows:
 
 ```kotlin
 index<Customer, Pair<String, UInt>>("customer-key") {
@@ -651,48 +548,44 @@ index<Customer, Pair<String, UInt>>("customer-key") {
 }
 ```
 
-Damit werden unterstützt:
+This supports:
 
-- Berechnete Schlüssel
-- Normalisierte Strings
-- Zusammengesetzte Schlüssel
-- Verschachtelte Properties
-- Benutzerdefinierte Indexlogik
+- Computed keys
+- Normalized strings
+- Composite keys
+- Nested properties
+- Application-defined indexing logic
 
-## 9.2 Persistenz von Indexfunktionen
+## 9.2 Persisting index functions
 
-Indexfunktionen sollen dauerhaft im System speicherbar sein.
+The system should support durable storage of index functions. Several approaches have been discussed.
 
-Diskutierte Ansätze:
+### Serialized JVM lambdas
 
-### Serialisierte JVM-Lambdas
+This is technically possible in some cases but raises concerns about:
 
-Technisch teilweise möglich, aber problematisch hinsichtlich:
+- Compiler dependence
+- Class compatibility
+- Compatibility across versions
+- Dependencies
+- Security
+- Determinism
 
-- Compilerabhängigkeit
-- Klassenkompatibilität
-- Versionssicherheit
-- Abhängigkeiten
-- Sicherheit
-- Determinismus
+Java lambda serializability alone therefore gives insufficient assurance that a function is suitable for long-term database storage.
 
-Eine Java-serialisierbare Lambda ist daher nicht automatisch ein geeignetes dauerhaftes Datenbankformat.
+### Versioned JVM code artifacts
 
-### Versionierte JVM-Codeartefakte
+Functions could be stored as JVM bytecode together with metadata. This would require:
 
-Funktionen könnten als JVM-Bytecode zusammen mit Metadaten gespeichert werden.
+- A unique function identity
+- A version identifier
+- A code hash
+- Defined dependencies
+- Controlled execution
 
-Erforderlich wären insbesondere:
+### Persistent expression tree
 
-- Eindeutige Funktionsidentität
-- Versionskennung
-- Code-Hash
-- Definierte Abhängigkeiten
-- Kontrollierte Ausführung
-
-### Persistenter Ausdrucksbaum
-
-Alternative Darstellung:
+An alternative representation is:
 
 ```text
 lowercase(
@@ -700,121 +593,91 @@ lowercase(
 )
 ```
 
-Vorteile:
+Advantages include:
 
-- Portabilität
-- Validierbarkeit
-- Einfachere Versionierung
-- Möglichkeit zur Optimierung und Kompilierung
+- Portability
+- Validation
+- Simpler versioning
+- Opportunities for optimization and compilation
 
-## 9.3 Anforderungen an Indexfunktionen
+## 9.3 Requirements for index functions
 
-Indexfunktionen sollten möglichst:
+Wherever possible, index functions should be:
 
-- Deterministisch
-- Nebenwirkungsfrei
-- Reproduzierbar
-- Versionsstabil
-- Kontrolliert ausführbar
+- Deterministic
+- Free of side effects
+- Reproducible
+- Stable across versions
+- Executable under controlled conditions
 
-sein.
+Results must avoid uncontrolled dependencies on the time of day, random numbers, external services, or mutable global state.
 
-Die Ergebnisse dürfen nicht unkontrolliert von Uhrzeit, Zufallszahlen, externen Diensten oder veränderlichem globalem Zustand abhängen.
+## 9.4 Index versioning
 
-## 9.4 Indexversionierung
+Changing the index function creates a new index definition or version. Existing index data may require rebuilding. Where possible, building a new index should proceed while the system is in use.
 
-Ändert sich die Indexfunktion, entsteht eine neue Indexdefinition oder Indexversion.
+## 9.5 Atomic index updates
 
-Bestehende Indexdaten müssen gegebenenfalls neu aufgebaut werden.
-
-Der Aufbau eines neuen Index sollte nach Möglichkeit parallel zum laufenden Betrieb erfolgen können.
-
-## 9.5 Atomare Indexaktualisierung
-
-Änderungen an Objekten und den davon betroffenen Sekundärindizes müssen konsistent veröffentlicht werden.
-
-Insbesondere dürfen keine dauerhaft sichtbaren Zwischenzustände entstehen, in denen der Objektzustand und seine Indizes unterschiedliche Revisionen repräsentieren.
+Changes to objects and their affected secondary indexes must be published consistently. In particular, readers must never be left with a persistently visible intermediate state in which an object and its indexes represent different revisions.
 
 ---
 
-# 10. Optimistic Concurrency Control
+# 10. Optimistic concurrency control
 
-## 10.1 Grundidee
+## 10.1 Design
 
-Die Datenbank soll Optimistic Concurrency ohne explizite Versionsfelder in Domain-Klassen unterstützen.
+The database should support optimistic concurrency without requiring explicit version fields in domain classes. It detects changes by comparing properties across three states:
 
-Änderungen werden durch Vergleich der Properties erkannt.
+1. The state originally read
+2. The new state produced locally
+3. The currently persisted state
 
-Dabei werden drei Zustände betrachtet:
+## 10.2 Object-level conflicts
 
-1. Ursprünglich gelesener Zustand
-2. Lokal erzeugter neuer Zustand
-3. Aktuell persistierter Zustand
+A simple strategy treats every concurrent change to the same entity as a conflict. It is robust and relatively straightforward to implement.
 
-## 10.2 Objektbezogene Konflikte
+## 10.3 Property-level conflicts
 
-Eine einfache Strategie betrachtet jede konkurrierende Änderung derselben Entity als Konflikt.
-
-Diese Strategie ist robust und vergleichsweise leicht zu implementieren.
-
-## 10.3 Property-bezogene Konflikte
-
-Eine weitergehende Strategie erlaubt das Zusammenführen unabhängiger Änderungen.
-
-Beispiel:
+A more advanced strategy allows independent changes to merge. For example:
 
 ```text
 Original:
     name = "Alice"
     age  = 30
 
-Transaktion A:
+Transaction A:
     name = "Alicia"
     age  = 30
 
-Transaktion B:
+Transaction B:
     name = "Alice"
     age  = 31
 ```
 
-Beide Änderungen betreffen unterschiedliche Properties.
-
-Ein Drei-Wege-Vergleich könnte sie zu folgendem Zustand zusammenführen:
+The two transactions change different properties. A three-way comparison could merge them into:
 
 ```text
 name = "Alicia"
 age  = 31
 ```
 
-Dies soll nicht automatisch bedeuten, dass jede Kombination disjunkter Änderungen fachlich zulässig ist.
+Even disjoint changes may form a combination that the domain forbids. Invariants spanning multiple properties or objects require separate consideration.
 
-Invarianten über mehrere Properties oder Objekte müssen gesondert berücksichtigt werden.
+## 10.4 The ABA problem
 
-## 10.4 ABA-Problem
+Even a comparison of all values can miss an intervening change when an object returns to its original value. If such changes matter, the system must take an internal revision or a commit record into account. The domain model can remain free of explicit version fields.
 
-Ein vollständiger Wertevergleich erkennt nicht zwangsläufig, dass ein Objekt zwischenzeitlich geändert und wieder auf seinen ursprünglichen Wert zurückgesetzt wurde.
+## 10.5 Atomic validation
 
-Falls solche Änderungen relevant sind, muss eine interne Revision oder ein Commit-Nachweis berücksichtigt werden.
-
-Dazu sind keine expliziten Versionsfelder im Domain-Modell erforderlich.
-
-## 10.5 Atomare Validierung
-
-Konfliktprüfung und Commit müssen atomar koordiniert werden.
-
-Andernfalls könnten zwei Transaktionen denselben Ausgangszustand prüfen und anschließend gegenseitig Änderungen überschreiben.
-
-Die konkrete Strategie hängt von den Transaktionsgarantien des Storage-Backends ab.
+Conflict checking and commit must be coordinated atomically. Otherwise, two transactions could validate the same initial state and subsequently overwrite one another’s changes. The strategy depends on the guarantees of the storage backend.
 
 ---
 
 # 11. ChangeSets
 
-## 11.1 Grundidee
+## 11.1 Design
 
-Änderungen sollen durch ein explizites, maschinenlesbares ChangeSet repräsentiert werden.
-
-Konzeptionell:
+An explicit, machine-readable ChangeSet should represent changes. A conceptual model is:
 
 ```kotlin
 data class ObjectChange(
@@ -830,104 +693,88 @@ data class PropertyChange(
 )
 ```
 
-Dies ist ein logisches Modell, keine Vorgabe für das physische Serialisierungsformat.
+The model describes the logical information. Its physical serialization format remains open.
 
-## 11.2 Aufgaben von ChangeSets
+## 11.2 Uses of ChangeSets
 
-ChangeSets können verwendet werden für:
+ChangeSets can support:
 
-- Optimistic Concurrency
-- Drei-Wege-Merges
-- Sekundärindex-Aktualisierung
-- Replikation
-- Cache-Aktualisierung
-- Auditierung
-- Rekonstruktion historischer Änderungen
+- Optimistic concurrency
+- Three-way merges
+- Secondary index updates
+- Replication
+- Cache updates
+- Auditing
+- Reconstruction of historical changes
 
-## 11.3 Vollständige Zustände und Änderungen
+## 11.3 Full states and changes
 
-ChangeSets sollen nicht zwangsläufig die einzige persistierte Repräsentation bilden.
+Other persisted representations can coexist with ChangeSets. The complete current state of an object must be efficiently retrievable. One possible architecture combines:
 
-Der aktuelle vollständige Zustand eines Objekts muss effizient abrufbar sein.
+- Complete object states
+- Versioned object metadata
+- A transactional commit log
+- Incremental ChangeSets
 
-Eine mögliche Architektur kombiniert:
+Retention of historical states and ChangeSets remains open.
 
-- Vollständige Objektzustände
-- Versionierte Objektmetadaten
-- Ein transaktionales Commit-Log
-- Inkrementelle ChangeSets
+## 11.4 Commit identity
 
-Die konkrete Retention historischer Zustände und ChangeSets ist noch offen.
-
-## 11.4 Commit-Identität
-
-Jede bestätigte Änderung beziehungsweise Transaktion sollte eine eindeutige Identität erhalten.
-
-Dadurch können Replikationsereignisse mehrfach übertragen werden, ohne mehrfach angewendet zu werden.
-
-Für eine zuverlässige Replikation müssen außerdem Reihenfolge, Abhängigkeiten und Basisrevisionen berücksichtigt werden.
+Each committed change or transaction should have a unique identity. This allows replication events to be transmitted repeatedly and applied only once. Reliable replication must also account for ordering, dependencies, and base revisions.
 
 ---
 
-# 12. Bytecode-Enhancement
+# 12. Bytecode enhancement
 
-## 12.1 Ziele
+## 12.1 Goals
 
-Bytecode-Enhancement soll Domain-Klassen um technische Persistenzfunktionen erweitern können, ohne deren Quellcode verändern zu müssen.
+Bytecode enhancement should make it possible to add persistence features to domain classes without modifying their source. Possible features include:
 
-Mögliche Funktionen:
+- An ObjectID field
+- A base revision
+- Identity-preserving `copy()` operations
+- Lazy loading
+- Optimized property access
+- Serializer support
 
-- ObjectID-Feld
-- Basisrevision
-- Identitätserhaltende `copy()`-Operationen
-- Lazy Loading
-- Optimierte Property-Zugriffe
-- Unterstützung des Serializers
+## 12.2 Implementation options
 
-## 12.2 Implementierungsoptionen
+### Build-time enhancement
 
-### Build-Time-Enhancement
-
-Nach dem Kotlin-/Java-Compiler werden Class-Dateien transformiert.
-
-Mögliche Bibliotheken:
+Class files are transformed after Kotlin or Java compilation. Candidate libraries include:
 
 - ASM
 - Byte Buddy
 
-Vorteile:
+Advantages include:
 
-- Transformation vor der Klassennutzung
-- Kein Laufzeit-Agent erforderlich
-- Gute Kontrollierbarkeit der erzeugten Klassen
+- Transformation before classes are used
+- No runtime agent required
+- Good control over the generated classes
 
-### Java-Agent
+### Java agent
 
-Transformation beim Klassenladen.
+An agent transforms classes as they load. Advantages include:
 
-Vorteile:
+- The build process can remain unchanged.
+- Classes loaded at runtime can be instrumented.
 
-- Keine zwingende Änderung des Build-Prozesses
-- Unterstützung zur Laufzeit geladener Klassen
+Constraints include:
 
-Einschränkungen:
+- Instrumentation must take place early enough.
+- Later retransformation permits only limited structural changes to a class.
+- The implementation must account for class loaders and the JVM module system.
 
-- Instrumentierung muss rechtzeitig erfolgen.
-- Nachträgliche Retransformation erlaubt nicht beliebige strukturelle Klassenänderungen.
-- Classloader und JVM-Modulsystem müssen berücksichtigt werden.
+### Kotlin compiler plugin
 
-### Kotlin-Compiler-Plugin
+A plugin could account for Kotlin-specific semantics particularly well. Drawbacks include:
 
-Könnte Kotlin-spezifische Semantik besonders gut berücksichtigen.
+- Tighter coupling to Kotlin compiler versions
+- No automatic coverage of arbitrary Java classes
 
-Nachteile:
+## 12.3 Kotlin data classes
 
-- Stärkere Kopplung an Kotlin-Compiler-Versionen
-- Keine automatische Abdeckung beliebiger Java-Klassen
-
-## 12.3 Kotlin Data Classes
-
-Besonders zu untersuchen sind:
+The investigation should cover:
 
 - `copy()`
 - `copy$default()`
@@ -935,34 +782,24 @@ Besonders zu untersuchen sind:
 - `equals()`
 - `hashCode()`
 - `toString()`
-- Primärkonstruktoren
-- Finale Backing Fields
-- Generierte Getter
-- Direkte Feldzugriffe
+- Primary constructors
+- Final backing fields
+- Generated getters
+- Direct field access
 
-Ein zusätzliches ObjectID-Feld wird von Kotlin nicht automatisch durch `copy()` übernommen.
+Kotlin’s generated `copy()` does not automatically transfer an additional ObjectID field. Identity transfer would need an explicit implementation.
 
-Eine entsprechende Semantik müsste gezielt implementiert werden.
+## 12.4 Semantic compatibility
 
-## 12.4 Semantische Kompatibilität
-
-Die reguläre Kotlin-Wertsemantik soll möglichst erhalten bleiben.
-
-Insbesondere sollen technische Identitätsfelder nicht automatisch Bestandteil von `equals()` oder `hashCode()` werden.
-
-Die persistente Identität wird durch die Datenbank verwaltet, nicht durch die fachliche Gleichheitsdefinition der Domain-Klasse.
+Enhancement should preserve ordinary Kotlin value semantics wherever possible. In particular, infrastructure identity fields should stay out of generated `equals()` and `hashCode()` implementations. The database manages persistent identity independently of the domain class’s definition of equality.
 
 ---
 
-# 13. Lazy Loading
+# 13. Lazy loading
 
-## 13.1 Ziel
+## 13.1 Goal
 
-Referenzen auf persistente Objekte sollen bei Bedarf verzögert aufgelöst werden können.
-
-Das Domain-Modell soll dafür möglichst keine speziellen Wrapper-Typen verwenden müssen.
-
-Beispiel:
+It should be possible to defer resolving a persistent object reference until it is needed, ideally without special wrapper types in the domain model. For example:
 
 ```kotlin
 data class Customer(
@@ -971,85 +808,71 @@ data class Customer(
 )
 ```
 
-`manager` könnte eine verzögert geladene persistente Referenz darstellen.
+Here, `manager` could represent a lazily loaded persistent reference.
 
-## 13.2 Technische Schwierigkeiten
+## 13.2 Technical difficulties
 
-Kotlin-Klassen sind standardmäßig final.
+Kotlin classes are final by default. Data classes also normally have final properties and getters. This limits the usefulness of conventional proxy subclasses. Bytecode enhancement could instrument property access directly.
 
-Auch Data Classes besitzen normalerweise finale Properties und Getter.
+The design must account for:
 
-Klassische Proxy-Subklassen sind daher nur eingeschränkt geeignet.
-
-Bytecode-Enhancement könnte Property-Zugriffe direkt instrumentieren.
-
-Zu beachten sind:
-
-- Finale Felder
-- Konstruktorinitialisierung
-- Direkte Feldzugriffe
-- Kotlin-generierte Methoden
+- Final fields
+- Constructor initialization
+- Direct field access
+- Kotlin-generated methods
 - Reflection
-- Serialisierung
-- `equals()` und `hashCode()`
+- Serialization
+- `equals()` and `hashCode()`
 - `toString()`
 - `copy()`
 
-Insbesondere darf ein nicht initialisierter Lazy-Wert nicht einfach durch `null` repräsentiert werden, wenn das deklarierte Kotlin-Property nicht nullable ist.
+In particular, `null` cannot serve as a placeholder for an uninitialized lazy value when the declared Kotlin property is non-nullable.
 
-## 13.3 Transparenz und I/O
+## 13.3 Transparency and I/O
 
-Ein scheinbar einfacher Property-Zugriff könnte durch Lazy Loading Datenbank- oder Netzwerk-I/O auslösen.
+With lazy loading, a simple property access could trigger database or network I/O. This can substantially affect latency, failure behavior, and threading. Lazy loading should be transparent at the point of access while giving applications explicit control over runtime behavior.
 
-Das kann erhebliche Auswirkungen auf Latenz, Fehlerverhalten und Threading haben.
+Open issues include:
 
-Deshalb soll Lazy Loading zwar technisch transparent möglich sein, aber hinsichtlich seines Laufzeitverhaltens explizit kontrollierbar bleiben.
-
-Offen sind insbesondere:
-
-- Lazy Loading bei geschlossener Session
-- Verhalten bei Netzwerkfehlern
-- Unterstützung asynchroner Zugriffe
-- Lazy Loading innerhalb von `equals()` oder `toString()`
+- Lazy loading after a session has closed
+- Behavior on network failure
+- Support for asynchronous access
+- Lazy loading within `equals()` or `toString()`
 - Prefetching
-- Batch-Auflösung von Referenzen
+- Batch resolution of references
 
 ---
 
-# 14. Verteilte Architektur
+# 14. Distributed architecture
 
-## 14.1 Ziel
+## 14.1 Goal
 
-Die Datenbank soll perspektivisch über mehrere Prozesse und Rechner verteilt betrieben werden können.
+The database should eventually be able to operate across multiple processes and machines. A global ObjectID allows references to identify the same entity wherever it is stored.
 
-Die globale ObjectID ermöglicht es, dieselbe Entity unabhängig von ihrem Speicherort zu referenzieren.
+## 14.2 Shared core
 
-## 14.2 Einheitlicher Kern
+The primary database, replicas, persistent caches, and in-memory caches should share the same core implementation wherever possible. Their main differences concern:
 
-Primärdatenbank, Replik, persistenter Cache und In-Memory-Cache sollen möglichst dieselbe Kernimplementierung verwenden.
+- Authority over changes
+- Persistence configuration
+- How much data each holds
+- Replication strategy
+- Cache eviction
+- Synchronization behavior
 
-Unterschiede ergeben sich hauptsächlich aus:
+## 14.3 Possible node roles
 
-- Autorität über Änderungen
-- Persistenzkonfiguration
-- Datenumfang
-- Replikationsstrategie
-- Cache-Eviction
-- Synchronisationsverhalten
-
-## 14.3 Mögliche Knotenrollen
-
-| Rolle | Funktion |
+| Role | Function |
 |---|---|
-| Primary | Autoritativer Zustand und Commit-Log |
-| Replica | Vollständige oder partielle Replik |
-| Persistent Cache | Lokaler dauerhafter Cache |
-| Memory Cache | Flüchtiger Cache |
-| Offline Node | Lokale Arbeit mit späterer Synchronisation |
+| Primary | Authoritative state and commit log |
+| Replica | Full or partial replica |
+| Persistent cache | Durable local cache |
+| Memory cache | Volatile cache |
+| Offline node | Local work with later synchronization |
 
-## 14.4 Mehrstufige Caches
+## 14.4 Multi-level caches
 
-Eine mögliche Topologie:
+One possible topology is:
 
 ```text
 Primary Database
@@ -1066,114 +889,80 @@ Application Cache A  Application Cache B
 Session Cache
 ```
 
-Änderungen sollen über mehrere Ebenen propagiert werden können.
+Changes should be able to propagate through multiple levels while preserving object identity.
 
-Dabei soll die Objektidentität unverändert bleiben.
+## 14.5 Replication model
 
-## 14.5 Replikationsmodell
+A transactional change log could provide the basis for replication. Conceptually, a replication event contains:
 
-Ein transaktionales Änderungslog könnte die Grundlage der Replikation bilden.
-
-Replikationsereignisse enthalten konzeptionell:
-
-- Commit-ID
+- Commit ID
 - ObjectID
-- Basisrevision
-- Neue Revision
-- ChangeSet oder vollständigen Zustand
-- Gegebenenfalls Schema- und Indexversionen
+- Base revision
+- New revision
+- ChangeSet or full state
+- Schema and index versions, where applicable
 
-Die Anwendung muss idempotent erfolgen können.
+The system must be able to apply events idempotently.
 
-## 14.6 Konsistenz
+## 14.6 Consistency
 
-Zunächst erscheint ein Single-Writer- beziehungsweise Single-Authority-Modell pro Objekt oder Shard am einfachsten.
+A single writer or single authority per object or shard appears simplest initially. Only the authoritative node can confirm that a change has committed. Replicas and caches can update asynchronously.
 
-Dabei darf nur der autoritative Knoten Änderungen verbindlich bestätigen.
+Multi-writer replication would be a later extension. It requires additional mechanisms for:
 
-Replikate und Caches können asynchron aktualisiert werden.
+- Conflict detection
+- Merge strategies
+- Causal dependencies
+- Transaction boundaries
+- Consensus protocols, if needed
 
-Multi-Writer-Replikation wäre eine spätere Erweiterung.
+Global ObjectIDs alone cannot guarantee distributed consistency.
 
-Sie erfordert zusätzliche Mechanismen für:
+## 14.7 Transferring objects between JVM processes
 
-- Konflikterkennung
-- Merge-Strategien
-- Kausale Abhängigkeiten
-- Transaktionsgrenzen
-- Gegebenenfalls Konsensprotokolle
-
-Globale ObjectIDs allein gewährleisten keine verteilte Konsistenz.
-
-## 14.7 Objektübertragung zwischen JVM-Prozessen
-
-Bei Verwendung einer externen Identity Map muss die ObjectID parallel zur Objektrepräsentation übertragen werden.
-
-Bei instrumentierten Klassen kann die ObjectID in technischen Feldern verfügbar sein.
-
-Das Netzwerkprotokoll muss die Identität jedoch unabhängig davon explizit und eindeutig transportieren können.
-
-Die Persistenzsemantik darf nicht voraussetzen, dass auf allen Knoten dieselben instrumentierten JVM-Klassen vorhanden sind.
+With an external identity map, the ObjectID must travel alongside the object representation. With instrumented classes, infrastructure fields may carry the ObjectID. In either case, the network protocol must transmit identity explicitly and unambiguously. Persistence semantics must work even when nodes do not share the same instrumented JVM classes.
 
 ---
 
-# 15. Content Hashing und Versionierung
+# 15. Content hashing and versioning
 
-Ein früher diskutierter Ansatz sieht vor, Objektversionen zusätzlich durch ContentHashes zu identifizieren.
+An approach discussed earlier would also identify object versions by content hashes. For example, a 128-bit identifier could use a cryptographic hash truncated to 128 bits.
 
-Für 128-Bit-Kennungen könnte beispielsweise ein auf 128 Bit gekürzter kryptografischer Hash verwendet werden.
+The design distinguishes:
 
-Zu unterscheiden sind:
+- Randomly generated or time-based ObjectIDs
+- Content-derived hashes
+- Revision identifiers
+- Commit IDs
 
-- Zufällig oder zeitbasiert erzeugte ObjectIDs
-- Inhaltlich bestimmte ContentHashes
-- Revisionskennungen
-- Commit-IDs
+A content hash can efficiently detect a change in canonically serialized state. For security-sensitive use or long-term storage where collisions are critical, the hash algorithm, hash length, and collision-handling strategy require careful selection. A 256-bit hash may be preferable where strong collision resistance is required.
 
-Ein ContentHash kann effizient erkennen, ob sich der kanonisch serialisierte Zustand geändert hat.
-
-Bei sicherheitsrelevanter oder dauerhaft kollisionskritischer Nutzung müssen Hashalgorithmus, Hashlänge und Kollisionsstrategie sorgfältig festgelegt werden.
-
-Für eine starke Kollisionsresistenz ist ein 256-Bit-Hash gegebenenfalls vorzuziehen.
-
-Unveränderte Objekte sollen ihre vorhandene VersionID behalten.
-
-Bei geänderten Objekten wird eine neue Revision erzeugt.
-
-Die Zuordnung mehrerer Revisionen zu einer logischen Objekthistorie erfolgt über separate Metadaten.
+Unchanged objects should retain their existing VersionID. A changed object receives a new revision. Separate metadata associates multiple revisions with one logical object history.
 
 ---
 
-# 16. Transaktionsarchitektur
+# 16. Transaction architecture
 
-Die Datenbank benötigt eine eigenständige Transaktionsschicht oberhalb der Storage-Engine.
+The database needs its own transaction layer above the storage engine. Its responsibilities include:
 
-Ihre Aufgaben umfassen:
+1. Managing loaded object states
+2. Managing ObjectIDs
+3. Preserving identity across updates
+4. Detecting structural changes
+5. Checking for conflicts
+6. Optionally merging properties
+7. Updating secondary indexes
+8. Generating ChangeSets
+9. Committing atomically
+10. Publishing replication events
 
-1. Verwaltung geladener Objektzustände
-2. Verwaltung von ObjectIDs
-3. Identitätserhaltende Updates
-4. Erkennung struktureller Änderungen
-5. Konfliktprüfung
-6. Optionales Property-Merging
-7. Aktualisierung von Sekundärindizes
-8. Erzeugung von ChangeSets
-9. Atomaren Commit
-10. Veröffentlichung von Replikationsereignissen
-
-Die atomare Einheit sollte nicht zwangsläufig ein einzelnes Objekt sein.
-
-Eine Transaktion kann Änderungen an mehreren Entities enthalten.
-
-Insbesondere müssen objektübergreifende Invarianten berücksichtigt werden.
-
-Ein Property-basierter Merge allein gewährleistet keine vollständige Serialisierbarkeit.
+A transaction can change several entities as one atomic unit. In particular, it must account for invariants that span objects. Property-level merging alone cannot guarantee full serializability.
 
 ---
 
-# 17. Vorgeschlagene Modulstruktur
+# 17. Proposed module structure
 
-Die folgende Struktur ist ein Architekturvorschlag, keine bereits getroffene Implementierungsentscheidung.
+The following structure is a proposal. The implementation may adopt a different organization.
 
 ```text
 objectdb/
@@ -1237,337 +1026,303 @@ objectdb/
     └── ConcurrencyBenchmarks
 ```
 
-Die Module sollen nur dann tatsächlich getrennt werden, wenn dies durch klare Abhängigkeiten und eigenständige Verantwortlichkeiten gerechtfertigt ist.
+Modules should be separated only where clear dependencies and distinct responsibilities justify the split.
 
 ---
 
-# 18. Benchmark-Strategie
+# 18. Benchmark strategy
 
-Eine eigene Benchmark-Suite soll insbesondere folgende Szenarien untersuchen:
+A dedicated benchmark suite should investigate the following scenarios.
 
 ## 18.1 Storage
 
-- Zufällige Key-Lookups
-- Sequenzielle Scans
-- Einzelne Inserts
-- Batch-Inserts
+- Random key lookups
+- Sequential scans
+- Individual inserts
+- Batch inserts
 - Updates
 - Deletes
-- Unterschiedliche Payload-Größen
+- Different payload sizes
 
-## 18.2 Nebenläufigkeit
+## 18.2 Concurrency
 
-Messungen mit beispielsweise:
-
-```text
-1, 2, 4, 8, 16, 32 Threads
-```
-
-Szenarien:
-
-- Read-only
-- Write-only
-- Gemischte Lese-/Schreiblast
-- Schreibzugriffe auf unabhängige Objekte
-- Schreibkonflikte auf denselben Objekten
-- Lange Lesetransaktionen
-- Lange Schreibtransaktionen
-
-## 18.3 Transaktionen
-
-Unterschiedliche Transaktionsgrößen:
+Example thread counts:
 
 ```text
-1, 10, 100, 1000 Operationen
+1, 2, 4, 8, 16, 32 threads
 ```
 
-Zu messen:
+Scenarios include:
 
-- Transaktionen pro Sekunde
-- Operationen pro Sekunde
-- p50-Latenz
-- p95-Latenz
-- p99-Latenz
-- Lock-Wartezeiten
-- Konflikte
+- Read-only workloads
+- Write-only workloads
+- Mixed reads and writes
+- Writes to independent objects
+- Write conflicts on the same objects
+- Long-running read transactions
+- Long-running write transactions
+
+## 18.3 Transactions
+
+Example transaction sizes:
+
+```text
+1, 10, 100, 1000 operations
+```
+
+Measurements should include:
+
+- Transactions per second
+- Operations per second
+- p50 latency
+- p95 latency
+- p99 latency
+- Lock wait times
+- Conflicts
 - Retries
-- Speicherverbrauch
-- GC-Overhead
+- Memory consumption
+- Garbage collection overhead
 
-## 18.4 Serialisierung
+## 18.4 Serialization
 
-Vergleiche mit etablierten Serialisierungsverfahren können hilfreich sein, beispielsweise:
+Useful comparisons might include established serialization formats and frameworks such as:
 
 - Java Serialization
 - Kotlinx Serialization
 - CBOR
 - Protocol Buffers
 
-Die Vergleichbarkeit hängt davon ab, welche Features und Schemaannahmen jeweils genutzt werden.
+Comparability depends on the features and schema assumptions used in each case.
 
-## 18.5 Methodik
+## 18.5 Methodology
 
-Benchmarks sollen:
+Benchmarks should:
 
-- Aktuelle Versionen verwenden
-- JVM-Warmup berücksichtigen
-- Wiederholt durchgeführt werden
-- Persistenzgarantien vergleichbar konfigurieren
-- Heap- und Cache-Größen dokumentieren
-- Kalt- und Warm-Cache unterscheiden
-- Reproduzierbar sein
+- Use current versions.
+- Account for JVM warmup.
+- Run repeatedly.
+- Configure comparable persistence guarantees.
+- Document heap and cache sizes.
+- Distinguish cold-cache and warm-cache runs.
+- Be reproducible.
 
 ---
 
-# 19. Wesentliche Architektur-Risiken
+# 19. Key architectural risks
 
-## 19.1 Identitätszuordnung
+## 19.1 Identity assignment
 
-Strukturelle Gleichheit genügt nicht, um persistente Objektidentität zuverlässig zu rekonstruieren.
+Structural equality is insufficient to reconstruct persistent object identity reliably. Particularly difficult cases include:
 
-Besonders kritisch sind:
+- Lists whose elements have moved
+- Duplicate values
+- Multiple references to one object
+- Cyclic graphs
+- Concurrent, independent copies
 
-- Listen mit verschobenen Elementen
-- Duplizierte Werte
-- Mehrfachreferenzen
-- Zyklische Graphen
-- Gleichzeitige unabhängige Kopien
+Identity transfer requires an unambiguous mechanism.
 
-Es muss einen eindeutigen Mechanismus zur Identitätsübertragung geben.
+## 19.2 Bytecode enhancement
 
-## 19.2 Bytecode-Enhancement
+Sources of risk include:
 
-Risiken entstehen durch:
-
-- Kotlin-Compiler-Versionen
-- JVM-Verifikation
-- Generierte Methoden
-- Finale Felder
+- Kotlin compiler versions
+- JVM verification
+- Generated methods
+- Final fields
 - Reflection
-- Classloader
-- Java-Modulsystem
-- Instrumentierung fremder Bibliotheken
+- Class loaders
+- The Java module system
+- Instrumentation of third-party libraries
 
-Der Kern sollte ohne Enhancement testbar bleiben.
+The core should remain testable without enhancement.
 
-## 19.3 Lazy Loading
+## 19.3 Lazy loading
 
-Transparente Netzwerkzugriffe durch Property-Getter können zu schwer nachvollziehbaren Laufzeitkosten führen.
+Network access hidden behind property getters can make runtime costs difficult to understand. Lazy loading must therefore be controllable and observable.
 
-Lazy Loading muss deshalb kontrollierbar und beobachtbar sein.
+## 19.4 Schema evolution
 
-## 19.4 Schemaentwicklung
+Old data must remain interpretable after the class model changes. Long-term dependence on current JVM class names or on serialized lambda implementations would be problematic.
 
-Alte Daten müssen auch nach Änderungen des Klassenmodells interpretierbar bleiben.
+## 19.5 Distributed consistency
 
-Eine Abhängigkeit von aktuellen JVM-Klassennamen oder serialisierten Lambda-Implementierungen wäre langfristig problematisch.
+Multi-level caches and asynchronous replication require clear guarantees. In particular, the design must specify when a write counts as successful and which states a reader may observe.
 
-## 19.5 Verteilte Konsistenz
+## 19.6 Persisted executable functions
 
-Mehrstufige Caches und asynchrone Replikation erfordern klare Garantien.
-
-Insbesondere muss festgelegt werden, wann ein Schreibvorgang als erfolgreich gilt und welche Zustände ein Leser sehen darf.
-
-## 19.6 Persistierte ausführbare Funktionen
-
-Indexfunktionen müssen hinsichtlich Versionierung, Sicherheit, Determinismus und Abhängigkeiten kontrolliert werden.
-
-Unkontrollierte Ausführung beliebigen JVM-Bytecodes wäre für ein allgemeines Datenbanksystem problematisch.
+Index functions require controls for versioning, security, determinism, and dependencies. Unrestricted execution of arbitrary JVM bytecode would present problems for a general-purpose database.
 
 ---
 
-# 20. Vorgeschlagene Entwicklungsphasen
+# 20. Proposed development phases
 
-## Phase 1: Minimaler lokaler Objektkern
+## Phase 1. Minimal local object core
 
-Ziel:
-
-Ein funktionierender lokaler Objektspeicher mit expliziter Transaktions-API.
-
-Umfang:
+The goal is a working local object store with an explicit transaction API. The scope includes:
 
 - ObjectID
-- Schema Registry
-- Binärserialisierung
-- Entities und Value Objects
-- Persistenz über MVStore
-- Identity Map
-- Explizite Updates
-- Einfache Revisionen
+- Schema registry
+- Binary serialization
+- Entities and value objects
+- Persistence through MVStore
+- Identity map
+- Explicit updates
+- Simple revisions
 
-Noch nicht erforderlich:
+Features that can wait include:
 
-- Bytecode-Enhancement
-- Verteilte Replikation
-- Persistierter JVM-Code
-- Transparente Lazy-Referenzen
+- Bytecode enhancement
+- Distributed replication
+- Persisted JVM code
+- Transparent lazy references
 
-## Phase 2: Identitätserhaltende Graphupdates
+## Phase 2. Identity-preserving graph updates
 
-Ziel:
+The goal is correct handling of immutable object graphs. The scope includes:
 
-Korrekte Verwaltung immutable Objektgraphen.
-
-Umfang:
-
-- Identitätszuordnung
-- Struktureller Vergleich
-- Behandlung von Collections
-- Gemeinsame Referenzen
-- Zyklische Graphen
+- Identity assignment
+- Structural comparison
+- Collection handling
+- Shared references
+- Cyclic graphs
 - ChangeSets
-- Optimistic Concurrency
+- Optimistic concurrency
 
-## Phase 3: Funktionale Sekundärindizes
+## Phase 3. Functional secondary indexes
 
-Ziel:
+The goal is to compute and maintain indexes durably. The scope includes:
 
-Berechnete und dauerhaft verwaltete Indizes.
+- Index definitions
+- Versioned functions
+- Index storage
+- Atomic index updates
+- Index rebuilding
+- Query API
 
-Umfang:
+## Phase 4. Bytecode enhancement
 
-- Indexdefinitionen
-- Versionierte Funktionen
-- Indexspeicherung
-- Atomare Indexupdates
-- Index-Rebuild
-- Abfrage-API
+The goal is to manage persistent identity transparently. The scope includes:
 
-## Phase 4: Bytecode-Enhancement
+- ObjectID fields
+- Base revision
+- Instrumented `copy()` methods
+- Build-time enhancement
+- Tests for Kotlin and Java classes
 
-Ziel:
+Lazy loading should be developed and tested separately.
 
-Transparente technische Identitätsverwaltung.
+## Phase 5. Replication and caching
 
-Umfang:
+The goal is to synchronize multiple instances of the same object core. The scope includes:
 
-- ObjectID-Felder
-- Basisrevision
-- Instrumentierte `copy()`-Methoden
-- Build-Time-Enhancement
-- Tests für Kotlin- und Java-Klassen
+- Commit log
+- Replication protocol
+- Full and partial replicas
+- Persistent caches
+- In-memory caches
+- Multi-level propagation
+- Recovery after disconnection
 
-Lazy Loading sollte separat entwickelt und getestet werden.
+## Phase 6. Extended distribution
 
-## Phase 5: Replikation und Caching
+Possible later features include:
 
-Ziel:
-
-Mehrere Instanzen desselben Objektkerns synchronisieren.
-
-Umfang:
-
-- Commit-Log
-- Replikationsprotokoll
-- Vollständige und partielle Replikate
-- Persistente Caches
-- In-Memory-Caches
-- Mehrstufige Propagation
-- Recovery nach Verbindungsunterbrechungen
-
-## Phase 6: Erweiterte Verteilung
-
-Mögliche spätere Funktionen:
-
-- Offline-Änderungen
-- Multi-Writer-Replikation
-- Konfliktauflösung über Knoten hinweg
+- Offline changes
+- Multi-writer replication
+- Conflict resolution across nodes
 - Sharding
-- Verteilte Transaktionen
-- Erweiterte Konsistenzmodelle
+- Distributed transactions
+- More advanced consistency models
 
 ---
 
-# 21. Noch offene Grundsatzentscheidungen
+# 21. Open design decisions
 
-Vor der Implementierung sollten insbesondere folgende Fragen geklärt werden.
+The following questions should be addressed before implementation.
 
-### Identität
+### Identity
 
-1. Welches konkrete 128-Bit-ObjectID-Format wird verwendet?
-2. Übernimmt `copy()` immer die ObjectID?
-3. Wie wird explizit eine neue Entity aus einer Kopie erzeugt?
-4. Wie werden Identitäten bei Collections und Graphtransformationen erhalten?
+1. Which specific 128-bit ObjectID format should be used?
+2. Does `copy()` always carry over the ObjectID?
+3. How does an application explicitly create a new entity from a copy?
+4. How are identities preserved in collections and graph transformations?
 
-### Serialisierung
+### Serialization
 
-5. Wie wird das binäre Schema konkret kodiert?
-6. Wie werden polymorphe Typen repräsentiert?
-7. Welche String-Kodierung ist der Default?
-8. Wie werden Collections und Maps kanonisch serialisiert?
-9. Wie werden interne Referenzen und Zyklen abgebildet?
+5. How is the binary schema encoded?
+6. How are polymorphic types represented?
+7. Which string encoding is the default?
+8. How are collections and maps serialized canonically?
+9. How are internal references and cycles represented?
 
 ### Schema
 
-10. Wie werden stabile TypeIDs und PropertyIDs vergeben?
-11. Wie werden Klassenänderungen erkannt?
-12. Welche Migrationsmechanismen sind vorgesehen?
+10. How are stable TypeIDs and PropertyIDs assigned?
+11. How are class changes detected?
+12. Which migration mechanisms are planned?
 
-### Transaktionen
+### Transactions
 
-13. Welche Isolation wird garantiert?
-14. Wann sind automatische Property-Merges zulässig?
-15. Wie werden objektübergreifende Invarianten geschützt?
-16. Wie werden ContentHash, RevisionID und Commit-ID voneinander abgegrenzt?
+13. What isolation is guaranteed?
+14. When are automatic property merges permissible?
+15. How are invariants across objects protected?
+16. How are ContentHash, RevisionID, and commit ID distinguished?
 
-### Indizes
+### Indexes
 
-17. Werden Indexfunktionen als JVM-Code, Ausdrucksbäume oder beides gespeichert?
-18. Wie wird die Ausführung kontrolliert?
-19. Wie werden Indexversionen migriert?
+17. Are index functions stored as JVM code, expression trees, or both?
+18. How is their execution controlled?
+19. How are index versions migrated?
 
 ### Enhancement
 
-20. Build-Time-Enhancement, Java-Agent oder Compiler-Plugin?
-21. Wie werden Kotlin-generierte Methoden behandelt?
-22. Wie wird Lazy Loading für finale Properties umgesetzt?
+20. Should enhancement use a build-time step, a Java agent, or a compiler plugin?
+21. How are Kotlin-generated methods handled?
+22. How is lazy loading implemented for final properties?
 
-### Verteilung
+### Distribution
 
-23. Welche Autoritätsstruktur wird verwendet?
-24. Welche Konsistenzgarantien besitzen Caches?
-25. Wie erfolgt die Propagation über mehrere Ebenen?
-26. Welche Offline- und Multi-Writer-Funktionen werden benötigt?
+23. What authority model should be used?
+24. Which consistency guarantees do caches provide?
+25. How do changes propagate across multiple levels?
+26. Which offline and multi-writer features are needed?
 
 ---
 
-# 22. Hinweise für Codex
+# 22. Guidance for Codex
 
-Dieses Dokument beschreibt ein Architekturziel und die bisher diskutierten technischen Ansätze.
+This document describes an architectural goal and the technical approaches discussed so far. **The implementation specification is still incomplete and requires validation.**
 
-Es ist **keine vollständige, bereits validierte Implementierungsspezifikation**.
+The following principles guide further development:
 
-Bei der weiteren Entwicklung gelten folgende Leitlinien:
+1. Distinguish binding requirements from proposed solutions.
+2. Keep open architectural questions explicit until a decision is made.
+3. Design the storage core independently of the concrete engine.
+4. Keep persistent object identity independent of JVM reference identity and value equality.
+5. Treat immutable objects as the primary programming model.
+6. Consistently enforce the distinction between entities and value objects.
+7. Manage schemas and payloads separately.
+8. Specify and test transaction guarantees explicitly.
+9. Initially treat bytecode enhancement as an optional layer.
+10. Build replication on a clearly defined commit and change model.
+11. Test performance assumptions with reproducible benchmarks.
+12. Before making an architectural decision, present the alternatives, their benefits and drawbacks, and their implications for future extensions.
 
-1. Zwischen verbindlichen Anforderungen und vorgeschlagenen Lösungen unterscheiden.
-2. Noch offene Architekturfragen nicht stillschweigend als entschieden behandeln.
-3. Den Storage-Kern unabhängig von der konkreten Engine entwerfen.
-4. Die Identität persistenter Objekte strikt von JVM-Referenzidentität und Wertgleichheit trennen.
-5. Immutable Objekte als primäres Programmiermodell behandeln.
-6. Die Trennung zwischen Entities und Value Objects konsequent durchsetzen.
-7. Schema und Nutzdaten getrennt verwalten.
-8. Transaktionsgarantien explizit spezifizieren und testen.
-9. Bytecode-Enhancement zunächst als optionale Schicht betrachten.
-10. Replikation auf Grundlage eines eindeutig definierten Commit- und Änderungsmodells entwickeln.
-11. Performanceannahmen durch reproduzierbare Benchmarks überprüfen.
-12. Bei Architekturentscheidungen zuerst Alternativen, Vor- und Nachteile sowie Auswirkungen auf spätere Erweiterungen darstellen.
+## Recommended first step
 
-## Empfohlener erster Arbeitsschritt
+Before implementation, prepare a technical specification for the minimal object core. It should cover at least:
 
-Vor der eigentlichen Implementierung sollte eine technische Spezifikation des minimalen Objektkerns erstellt werden.
+- Definitions of ObjectID, RevisionID, and ContentHash
+- A minimal schema metamodel
+- Criteria for distinguishing entities from value objects
+- A binary format for primitives and references
+- An identity map design
+- Update and transaction semantics
+- A minimal storage interface
+- An MVStore-based persistence prototype
+- Test cases for identity preservation and concurrent updates
 
-Sie sollte mindestens enthalten:
+The initial goal is a small prototype whose correctness can be demonstrated and whose performance can be benchmarked.
 
-- Definition von ObjectID, RevisionID und ContentHash
-- Minimales Schema-Metamodell
-- Abgrenzung von Entity und Value Object
-- Binärformat für primitive Werte und Referenzen
-- Identity-Map-Konzept
-- Update- und Transaktionssemantik
-- Minimale Storage-Schnittstelle
-- Persistenzprototyp auf Basis von MVStore
-- Testfälle für Identitätserhaltung und konkurrierende Updates
-
-Ziel ist zunächst ein kleiner, nachweislich korrekter und benchmarkfähiger Prototyp.
-
-Die spätere verteilte Architektur soll bereits bei der Definition von Identitäten, Revisionen und Transaktionsereignissen berücksichtigt werden, ohne ihre vollständige Implementierung in der ersten Entwicklungsphase vorauszusetzen.
+The definitions of identities, revisions, and transaction events should already account for the eventual distributed architecture. The first development phase only needs to implement the local core.
