@@ -26,11 +26,9 @@ When a commit has pending schema revisions, it takes a monitor on the byte store
 
 `ByteStore` now opens explicit sessions. MVStore and the in-memory fixture both keep record operations, commit and rollback on those sessions. Reading a schema through an existing session leaves its transaction open. The MVStore isolation test verifies that one session can roll back while another still has a pending write, and that the surviving write persists after commit and reopen. [ByteStore](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/store/ByteStore.kt) · [MVStore isolation tests](store/src/test/kotlin/net/codesup/hardgraph/store/MVStoreByteStoreTest.kt)
 
-### S2 · severe · Deletion can break a retained graph and hide the cause
+### S2 · resolved · Deletion releases hard references transactionally
 
-`ServerSession.delete` removes the target revision without checking incoming hard references. After deleting a child and reopening, its parent row still exists, but `find(parent)` can return null because it catches a missing-record exception from anywhere in decoding. Pinning the parent does not protect its child. This is an integrity issue even before automatic garbage collection is introduced. [ServerSession](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/store/ServerSession.kt) · [ObjectRecordReader](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/codecs/ObjectRecordReader.kt)
-
-**Proposal.** Record outgoing hard edges alongside their source in the same transaction, including edges emitted by custom codecs. Reject removal while a retained source points to the revision. Make only an absent root lookup produce null and report a dangling child with both IDs. Test two pinned parents sharing one child across deletion and reopen. Define soft-history retention independently before enabling collection.
+Each object revision records its outgoing hard-reference occurrences and incoming count. Deleting a revision releases its pin. An unpinned revision with zero incoming references is collected, releasing its children in the same transaction. Repeated deletes and identical inserts preserve counts. Soft references do not retain a revision. The reader distinguishes a missing root from a missing hard-reference target and reports both IDs for a dangling edge. Unreachable cycles still require a separate collection pass. [Collection algorithm](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/store/ReferenceGraph.kt) · [MVStore rollback and reopen tests](store/src/test/kotlin/net/codesup/hardgraph/store/MVStoreByteStoreTest.kt)
 
 ### S3 · severe · Opening a session races with closing the store
 
@@ -50,11 +48,9 @@ Both MVStore and the in-memory fixture ignore the partition supplied to `session
 
 **Proposal.** Expose separate exact-type and layout-wide scan operations. Compare the entire stored type for the former and route class-only queries through the latter. Test both against two instantiations of one generic class.
 
-### S6 · minor · The test backend and MVStore disagree on deletion results
+### S6 · resolved · Both backends report collected revision IDs
 
-MVStore returns the encoded record envelope from `delete`. The in-memory fixture returns only payload bytes. Code consuming the result can pass fixture tests and misinterpret production bytes. [MVSession](store/src/main/kotlin/net/codesup/hardgraph/store/MVSession.kt) · [MemoryStore](objectio/src/testFixtures/kotlin/net/codesup/hardgraph/objectio/codecs/MemoryStore.kt)
-
-**Proposal.** Return a Boolean if callers only need existence, or a decoded `StoredObject?` if they need the removed record. Use one contract test against both backends for existing and absent keys.
+The byte-store delete contract returns the IDs physically removed, including descendants. MVStore and the memory fixture share the traversal. Sessions use the result to evict collected instances from the read cache. [ByteStoreSession](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/store/ByteStoreSession.kt)
 
 ## Codec model
 
@@ -99,5 +95,5 @@ Runtime-versus-declared type selection already delegates to the codec factory. A
 ## Suggested order of work
 
 1. Synchronize session enrollment and make failed graph writes atomic (S3, C1). These changes provide the transaction boundary needed to maintain reference edges.
-2. Protect existing references on delete and make identity assignment safe across sessions (S2, C3). These directly affect whether a retained graph can be reopened with its intended identity.
+2. Make identity assignment safe across sessions (C3) so concurrent writers agree on the history of a shared instance.
 3. Settle field identity and the provider binding contracts (M1, R1, R2) before more schemas and external providers rely on the current conventions. The remaining findings can be addressed independently.

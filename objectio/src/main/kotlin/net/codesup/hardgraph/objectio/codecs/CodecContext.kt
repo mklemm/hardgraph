@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.meta.*
 import net.codesup.hardgraph.objectio.meta.persistent.RegistryMetadata
 import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
@@ -77,6 +78,12 @@ class CodecContext internal constructor(
     fun <T : Any> store(value: T, codec: ClassValueCodec<T>, arguments: List<CodecArgument<*>> = emptyList()): VersionId =
         writer.storeBound(this, value, resolver.bindClassCodec(codec, arguments))
 
+    /** Writes one exact-revision edge in a codec payload and registers it for collection. */
+    fun writeHardReference(sink: DataSink, id: VersionId) {
+        sink.putVersionId(id)
+        writer.recordHardReference(id)
+    }
+
     internal fun writeLayout(version: StoredClassLayout) { metaContext.store(version) }
 
     internal fun storeClassLayout(layout: ClassLayout<*>) = schemaChanges.collect(layout)
@@ -85,6 +92,8 @@ class CodecContext internal constructor(
 
     internal fun <T : Any> storeOrReferenceChecked(value: Any, binding: CodecArgument<T>): VersionId =
         writer.storeOrReferenceChecked(this, value, binding)
+
+    internal fun <T : Any> find(id: VersionId, kClass: KClass<T>): T? = reader.find(this, id, kClass)
 
     fun <T : Any> load(id: VersionId, kClass: KClass<T>): T = reader.load(this, id, kClass)
 

@@ -30,6 +30,11 @@ internal class ObjectRecordReader(
         codecForStoredType(layout, type.arguments)
     }
 
+    fun <T : Any> find(context: CodecContext, id: VersionId, kClass: KClass<T>): T? =
+        try { load(context, id, kClass) } catch (_: MissingRecord) { null }
+
+    private class MissingRecord(val id: VersionId) : NoSuchElementException("No stored object for ID $id")
+
     fun <T : Any> query(context: CodecContext, predicate: (StoredType, VersionId, T) -> Boolean): List<Pair<VersionId, T>> {
         val potentialResults = mutableListOf<Pair<VersionId, T>>()
         val rawResults = storeSession.queryBytes(partition) { type, objectId, bytes ->
@@ -94,14 +99,22 @@ internal class ObjectRecordReader(
     private fun <T : Any> loadStored(
         context: CodecContext,
         id: VersionId,
-        readRecord: () -> StoredObject = { storeSession.load(id, partition) },
+        readRecord: () -> StoredObject = {
+            try { storeSession.load(id, partition) } catch (_: NoSuchElementException) { throw MissingRecord(id) }
+        },
         decode: (CodecArgument<out T>, ByteArray) -> T = { codec, bytes ->
             StreamDataSource(ByteArrayInputStream(bytes)).use { decodeStored(context, codec, id, it) }
         },
         codecFor: (StoredType) -> CodecArgument<out T>,
     ): T = readCache.load(id, readRecord,
         onHit = { type, instance -> checkedCodec(id, type, codecFor).codec.valueClass.cast(instance) },
-        decode = { record -> decode(checkedCodec(id, record.type, codecFor), record.bytes) },
+        decode = { record ->
+            try {
+                decode(checkedCodec(id, record.type, codecFor), record.bytes)
+            } catch (missing: MissingRecord) {
+                throw NoSuchElementException("Dangling reference from $id to ${missing.id}", missing)
+            }
+        },
     )
 
     private fun <T : Any> decodeStored(context: CodecContext, codec: CodecArgument<T>, id: VersionId, source: DataSource): T =

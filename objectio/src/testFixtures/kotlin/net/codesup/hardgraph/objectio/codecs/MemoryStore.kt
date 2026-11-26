@@ -11,6 +11,7 @@ import net.codesup.hardgraph.objectio.store.ByteStoreSession
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StorePartition
 import net.codesup.hardgraph.objectio.store.StoredType
+import net.codesup.hardgraph.objectio.store.ReferenceGraph
 import java.util.UUID
 
 internal class MemoryStore(
@@ -32,12 +33,16 @@ internal class MemoryStore(
             if (partition == StorePartition.Meta) metadata else objects
 
         override fun store(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition) {
-            pending[partition to id] = StoredObject(type, value.copyOf(), current(id, partition)?.pinned ?: false)
+            val old = current(id, partition)
+            require(old == null || old.hardReferences.isEmpty()) { "Cannot overwrite a source of hard references: $id" }
+            pending[partition to id] = StoredObject(type, value.copyOf(), old?.pinned ?: false, old?.incomingReferences ?: 0)
         }
 
-        override fun insert(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition): Boolean {
+        override fun insert(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition, hardReferences: List<VersionId>): Boolean {
             if (current(id, partition) != null) return false
-            store(id, type, value, partition)
+            check(hardReferences.all { it == id || current(it, partition) != null }) { "Missing hard-reference target" }
+            pending[partition to id] = StoredObject(type, value.copyOf(), hardReferences = hardReferences.toList())
+            graph(partition).retain(hardReferences)
             return true
         }
 
@@ -57,11 +62,13 @@ internal class MemoryStore(
             return record.copy(bytes = record.bytes.copyOf())
         }
 
-        override fun delete(id: VersionId, partition: StorePartition): ByteArray? {
-            val bytes = current(id, partition)?.bytes ?: return null
-            pending[partition to id] = null
-            return bytes.copyOf()
-        }
+        private fun graph(partition: StorePartition) = ReferenceGraph(
+            lock = { current(it, partition) },
+            update = { id, record -> pending[partition to id] = record },
+            remove = { pending[partition to it] = null },
+        )
+
+        override fun delete(id: VersionId, partition: StorePartition): List<VersionId> = graph(partition).delete(id)
 
         override fun commit() {
             for ((key, record) in pending) {

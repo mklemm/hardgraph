@@ -44,6 +44,7 @@ interface Session: AutoCloseable {
 
     /** Throws [NoSuchElementException] if the revision is absent. */
     fun isPinned(id: VersionId): Boolean
+    /** Releases the root pin and collects this revision and descendants with no remaining hard references. */
     fun delete(id: VersionId)
     fun <T:Any> delete(value: T)
 }

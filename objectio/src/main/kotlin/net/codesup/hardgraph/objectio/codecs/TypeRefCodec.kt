@@ -67,7 +67,7 @@ private object PrimitiveTypeRefCodec : TypeRefCodec() {
 private object ReferenceTypeRefCodec : TypeRefCodec() {
     override fun <T : Any> encodeValue(context: CodecContext, value: CodecArgument<T>, input: T, sink: DataSink) {
         val runtime = context.forRuntimeValue(value, input)
-        sink.putVersionId(context.storeOrReferenceChecked(input, runtime))
+        context.writeHardReference(sink, context.storeOrReferenceChecked(input, runtime))
     }
 
     override fun <T : Any> decodeValue(context: CodecContext, value: CodecArgument<T>, source: DataSource): T =

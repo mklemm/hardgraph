@@ -23,6 +23,12 @@ internal class ObjectRecordWriter(
 ) {
     private val writtenObjectIds = IdentityHashMap<Any, VersionId>()
 
+    private var outgoing: MutableList<VersionId>? = null
+
+    fun recordHardReference(id: VersionId) {
+        outgoing?.add(id)
+    }
+
     fun store(context: CodecContext, value: Any, id: VersionId? = null): VersionId {
         val codec = resolver.codecFor(value.storedObjectClass())
         return storeChecked(context, value, resolver.bindClassCodec(codec, emptyList()), id)
@@ -37,11 +43,18 @@ internal class ObjectRecordWriter(
         val type = binding.storedType()
         val objectId = id ?: layout.identityManager.obtainId(value)
         val bytes = ByteArrayOutputStream()
-        StreamDataSink(bytes).use { sink -> binding.codec.encode(context, value, sink, binding.arguments) }
+        val parent = outgoing
+        val references = mutableListOf<VersionId>()
+        outgoing = if (partition == StorePartition.Objects) references else null
+        try {
+            StreamDataSink(bytes).use { sink -> binding.codec.encode(context, value, sink, binding.arguments) }
+        } finally {
+            outgoing = parent
+        }
         val payload = bytes.toByteArray()
-        if (!storeSession.insert(objectId, type, payload, partition)) {
+        if (!storeSession.insert(objectId, type, payload, partition, references)) {
             val existing = storeSession.load(objectId, partition)
-            check(existing.type == type && existing.bytes.contentEquals(payload)) {
+            check(existing.type == type && existing.bytes.contentEquals(payload) && existing.hardReferences == references) {
                 "Object version $objectId already contains different data"
             }
         }

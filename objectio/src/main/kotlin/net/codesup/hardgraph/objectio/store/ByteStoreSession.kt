@@ -15,10 +15,12 @@ import java.util.UUID
  *
  */
 interface ByteStoreSession: AutoCloseable {
+    /** Writes raw payload bytes for a source without outgoing hard references. */
     fun store(id: VersionId, type:StoredType, value: ByteArray, partition: StorePartition = StorePartition.Objects)
 
-    /** Inserts an immutable revision and returns false if the key already exists. */
-    fun insert(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition = StorePartition.Objects): Boolean
+    /** Inserts an immutable revision, retaining each listed hard-reference occurrence only on insertion. */
+    fun insert(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition = StorePartition.Objects,
+               hardReferences: List<VersionId> = emptyList()): Boolean
 
     /** Sets root status on an existing revision and returns whether it changed. */
     fun setPinned(id: VersionId, pinned: Boolean, partition: StorePartition = StorePartition.Objects): Boolean
@@ -41,5 +43,6 @@ interface ByteStoreSession: AutoCloseable {
     /** Discards all pending writes and restores the last committed state. */
     fun rollback()
 
-    fun delete(id: VersionId, partition: StorePartition = StorePartition.Objects): ByteArray?
+    /** Releases the root pin, collects unreferenced descendants and returns all physically removed IDs. */
+    fun delete(id: VersionId, partition: StorePartition = StorePartition.Objects): List<VersionId>
 }

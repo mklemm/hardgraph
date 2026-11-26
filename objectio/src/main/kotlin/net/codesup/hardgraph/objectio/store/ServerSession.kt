@@ -68,7 +68,7 @@ class ServerSession internal constructor(
     }
 
     override fun <T : Any> find(id: VersionId, kClass: KClass<T>): T? {
-        return try { codecContext.load(id, kClass) } catch (_: NoSuchElementException) { null }
+        return codecContext.find(id, kClass)
     }
 
     override fun <T : Any> get(id: VersionId, kClass: KClass<T>): T {
@@ -90,8 +90,7 @@ class ServerSession internal constructor(
         codecContext.store(value, type).also { if (topLevel) pin(it) }
 
     override fun delete(id: VersionId) {
-        storeSession.delete(id, codecContext.partition)
-        codecContext.readCache.evict(id)
+        storeSession.delete(id, codecContext.partition).forEach(codecContext.readCache::evict)
     }
 
     override fun <T : Any> delete(value: T) {

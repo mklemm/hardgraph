@@ -54,6 +54,9 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
         check(!database.hasMap("hardgraph.objects.v11.tx") && !database.hasMap("hardgraph.types.v11.tx")) {
             "This file predates declared Kotlin collection classifiers"
         }
+        check(!database.hasMap("hardgraph.objects.v12.tx") && !database.hasMap("hardgraph.types.v12.tx")) {
+            "This file predates hard-reference counts"
+        }
         TransactionStore(database).also {
             it.init()
             it.endLeftoverTransactions()
@@ -111,7 +114,7 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
         openMap(TRANSACTIONAL_TYPE_MAP_NAME, VersionKeyType(), ByteArrayDataType.INSTANCE) as TransactionMap<ByteArray, ByteArray>
 
     private companion object {
-        const val TRANSACTIONAL_MAP_NAME = "hardgraph.objects.v12.tx"
-        const val TRANSACTIONAL_TYPE_MAP_NAME = "hardgraph.types.v12.tx"
+        const val TRANSACTIONAL_MAP_NAME = "hardgraph.objects.v13.tx"
+        const val TRANSACTIONAL_TYPE_MAP_NAME = "hardgraph.types.v13.tx"
     }
 }

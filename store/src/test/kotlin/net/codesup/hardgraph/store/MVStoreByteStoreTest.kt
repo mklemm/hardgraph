@@ -533,6 +533,145 @@ class MVStoreByteStoreTest {
     data class GraphBranch(val leaf: Message)
 
     @Test
+    fun releasesSharedChildrenOnceAcrossRollbackAndReopen() {
+        val file = directory.resolve("shared-child-collection.mv")
+        val first = VersionId(UUID.randomUUID())
+        val second = first.next()
+        val childId = VersionId(UUID.randomUUID())
+        val child = Message("shared")
+        MVStoreByteStore(file).use { bytes ->
+            val objects = bytes.objectStore { referenceClass(GraphRoot::class) }
+            objects.session().use { session ->
+                session.put(childId, child, topLevel = false)
+                val branch = GraphBranch(child)
+                val parent = GraphRoot(branch, branch, child)
+                session.put(first, parent)
+                session.put(first, parent)
+                session.put(second, GraphRoot(branch, branch, child))
+                session.delete(childId)
+                // Two direct edges and one edge from the shared branch.
+                assertEquals(3L, session.storeSession.load(childId).incomingReferences)
+                session.commit()
+            }
+        }
+        MVStoreByteStore(file).use { bytes ->
+            bytes.objectStore().session().use { session ->
+                session.delete(first)
+                session.delete(first)
+                assertEquals(2L, session.storeSession.load(childId).incomingReferences)
+                session.rollback()
+            }
+            bytes.objectStore().session().use { session ->
+                assertEquals(3L, session.storeSession.load(childId).incomingReferences)
+                session.delete(first)
+                session.delete(first)
+                session.commit()
+            }
+        }
+        MVStoreByteStore(file).use { bytes ->
+            val objects = bytes.objectStore()
+            objects.session().use { session ->
+                assertEquals(null, session.find(first, GraphRoot::class))
+                val surviving = session.get(second, GraphRoot::class)
+                assertSame(surviving.direct, surviving.left.leaf)
+                assertEquals(2L, session.storeSession.load(childId).incomingReferences)
+                session.delete(second)
+                assertEquals(null, session.find(childId, Message::class))
+                session.rollback()
+            }
+            objects.session().use { session ->
+                assertEquals(child, session.get(second, GraphRoot::class).direct)
+                session.delete(second)
+                session.commit()
+            }
+        }
+        MVStoreByteStore(file).use { bytes ->
+            bytes.session().use { session ->
+                assertTrue(session.queryBytes { _, _, _ -> true }.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun failedEdgeInsertionCanBeCaughtWithoutCommittingPartialCounts() {
+        val file = directory.resolve("missing-edge.mv")
+        val type = StoredType(VersionId(UUID.randomUUID()))
+        val target = VersionId(UUID.randomUUID())
+        val source = VersionId(UUID.randomUUID())
+        val missing = VersionId(UUID.randomUUID())
+        MVStoreByteStore(file).use { bytes ->
+            bytes.session().use { session ->
+                session.insert(target, type, byteArrayOf())
+                assertFailsWith<IllegalStateException> {
+                    session.insert(source, type, byteArrayOf(), hardReferences = listOf(target, missing))
+                }
+                session.commit()
+            }
+        }
+        MVStoreByteStore(file).use { bytes ->
+            bytes.session().use { session ->
+                assertEquals(0L, session.load(target).incomingReferences)
+                assertFailsWith<NoSuchElementException> { session.load(source) }
+            }
+        }
+    }
+
+    @Test
+    fun findReportsBothIdsForDamagedHardReference() {
+        val file = directory.resolve("dangling-reference.mv")
+        val damagedId = VersionId(UUID.randomUUID())
+        val childId = VersionId(UUID.randomUUID())
+        MVStoreByteStore(file).use { bytes ->
+            val objects = bytes.objectStore { referenceClass(GraphBranch::class) }
+            objects.session().use { session ->
+                val child = Message("child")
+                session.put(childId, child, topLevel = false)
+                val parent = session.put(GraphBranch(child))
+                val record = session.storeSession.load(parent)
+                // Simulate an inconsistent raw import without an outgoing edge manifest.
+                session.storeSession.store(damagedId, record.type, record.bytes)
+                session.delete(parent)
+                session.commit()
+            }
+            objects.session().use { session ->
+                assertEquals(null, session.find(childId, Message::class))
+                val failure = assertFailsWith<NoSuchElementException> { session.find(damagedId, GraphBranch::class) }
+                assertTrue(failure.message.orEmpty().contains(damagedId.toString()))
+                assertTrue(failure.message.orEmpty().contains(childId.toString()))
+            }
+        }
+    }
+
+    @Test
+    fun pinnedChildSurvivesLastParentUntilExplicitDelete() {
+        val file = directory.resolve("pinned-child-collection.mv")
+        val childId = VersionId(UUID.randomUUID())
+        val parentId = MVStoreByteStore(file).use { bytes ->
+            bytes.objectStore { referenceClass(GraphBranch::class) }.session().use { session ->
+                val child = Message("pinned")
+                session.put(childId, child, topLevel = false)
+                val parent = session.put(GraphBranch(child))
+                session.pin(childId)
+                session.delete(parent)
+                assertEquals(0L, session.storeSession.load(childId).incomingReferences)
+                session.commit()
+                parent
+            }
+        }
+        MVStoreByteStore(file).use { bytes ->
+            bytes.objectStore().session().use { session ->
+                assertEquals(null, session.find(parentId, GraphBranch::class))
+                assertTrue(session.isPinned(childId))
+                assertEquals(Message("pinned"), session.get(childId, Message::class))
+                session.delete(childId)
+                session.delete(childId)
+                assertEquals(null, session.find(childId, Message::class))
+                session.commit()
+            }
+        }
+    }
+
+    @Test
     fun reusesDecodedReferencesAcrossReadsInTheSameSession() {
         MVStoreByteStore(directory.resolve("repeated-graph-reads.mv")).use { store ->
             val loads = mutableListOf<VersionId>()
@@ -582,7 +721,7 @@ class MVStoreByteStoreTest {
                 assertEquals(4, loads.size)
 
                 session.delete(leafId)
-                assertEquals(null, session.find(leafId, Message::class))
+                assertSame(first.direct, session.find(leafId, Message::class))
             }
         }
     }
@@ -983,7 +1122,7 @@ class MVStoreByteStoreTest {
         try {
             val transactions = TransactionStore(database).also { it.init() }
             val pending = transactions.begin().openMap(
-                "hardgraph.objects.v12.tx", VersionKeyType(), ByteArrayDataType.INSTANCE,
+                "hardgraph.objects.v13.tx", VersionKeyType(), ByteArrayDataType.INSTANCE,
             )
             pending[VersionKeyType.encode(pendingId)] = checkNotNull(pending[VersionKeyType.encode(committedId)])
             database.commit()
