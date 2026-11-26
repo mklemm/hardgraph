@@ -56,7 +56,7 @@ class SeriesProviderTest {
         override fun decode(context: CodecContext, id: VersionId, source: DataSource, arguments: List<CodecArgument<*>>): Series<*, *> {
             val slot = context.bindArgument(element, arguments)
             val builder = supportedClassLayout.objectBuilderFactory.objectBuilder(supportedClassLayout)
-            builder.beginObject(BuilderInput(arguments, Content.Repeat(Content.Slot(slot))))
+            context.beginObject(id, builder, BuilderInput(arguments, Content.Repeat(Content.Slot(slot))))
             readSamples(context, source, slot, builder)
             return builder.build()
         }

@@ -12,6 +12,7 @@ import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StorePartition
 import net.codesup.hardgraph.objectio.store.StoredType
 import net.codesup.hardgraph.objectio.store.RollbackOnly
+import net.codesup.hardgraph.objectio.store.requireSameRevision
 import net.codesup.hardgraph.objectio.store.ReferenceGraph
 import java.util.UUID
 
@@ -45,6 +46,27 @@ internal class MemoryStore(
             pending[partition to id] = StoredObject(type, value.copyOf(), hardReferences = hardReferences.toList())
             graph(partition).retain(hardReferences)
             return true
+        }
+
+        override fun insertGraph(records: Map<VersionId, StoredObject>, partition: StorePartition) {
+            val before = pending.toMap()
+            try {
+                val retain = mutableListOf<VersionId>()
+                for ((id, record) in records) {
+                    require(!record.pinned && record.incomingReferences == 0L)
+                    val previous = current(id, partition)
+                    if (previous != null) previous.requireSameRevision(id, record)
+                    else {
+                        pending[partition to id] = record.copy(bytes = record.bytes.copyOf(), hardReferences = record.hardReferences.toList())
+                        retain.addAll(record.hardReferences)
+                    }
+                }
+                graph(partition).retain(retain)
+            } catch (failure: Throwable) {
+                pending.clear()
+                pending.putAll(before)
+                throw failure
+            }
         }
 
         override fun setPinned(id: VersionId, pinned: Boolean, partition: StorePartition): Boolean {

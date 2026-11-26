@@ -87,7 +87,7 @@ private object SoftReferenceTypeRefCodec : TypeRefCodec() {
 private object FinalValueTypeRefCodec : TypeRefCodec() {
     override fun <T : Any> encodeValue(context: CodecContext, value: CodecArgument<T>, input: T, sink: DataSink) {
         context.storeClassLayout(value.classLayout())
-        value.codec.encode(context, input, sink, value.arguments)
+        context.withInlineValue(input) { value.codec.encode(context, input, sink, value.arguments) }
     }
 
     override fun <T : Any> decodeValue(context: CodecContext, value: CodecArgument<T>, source: DataSource): T =
@@ -103,7 +103,7 @@ private object OpenValueTypeRefCodec : TypeRefCodec() {
             runtime.type.arguments.forEach(context::storeTypeDependencies)
         }
         context.storeClassLayout(runtime.classLayout())
-        encodeRuntimeValue(context, runtime, input, sink)
+        context.withInlineValue(input) { encodeRuntimeValue(context, runtime, input, sink) }
     }
 
     override fun <T : Any> decodeValue(context: CodecContext, value: CodecArgument<T>, source: DataSource): T {

@@ -54,11 +54,9 @@ The byte-store delete contract returns the IDs physically removed, including des
 
 Object and metadata codecs share a rollback-only marker on the byte-store transaction. An exception during record encoding, insertion, or root pinning preserves the first failure. A subsequent commit rolls back the entire transaction, including earlier successful writes. JTA also marks the ambient transaction rollback-only. The regression writes a child from a custom parent encoder, throws, catches the error and attempts to commit. After reopening, both partitions are empty. [Record writer](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/codecs/ObjectRecordWriter.kt) · [MVStore regression](store/src/test/kotlin/net/codesup/hardgraph/store/MVStoreByteStoreTest.kt) · [JTA regression](hardgraph-jta/src/test/kotlin/net/codesup/hardgraph/jta/JtaByteStoreTest.kt)
 
-### C2 · medium · Graph traversal has no construction protocol for cycles
+### C2 · resolved · Builders can expose an instance for cyclic references
 
-The writer records an instance as written after encoding it. A new A → B → A graph can re-enter A before its row exists and recurse until stack exhaustion. On read, the cache explicitly rejects an in-progress ID. Shared nodes in an acyclic graph work, but the cycle support described in the concept needs a distinct builder capability. [ObjectRecordWriter](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/codecs/ObjectRecordWriter.kt) · [SessionReadCache](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/codecs/SessionReadCache.kt) · [Concept](CONCEPT.md)
-
-**Proposal.** Reserve IDs and bindings before traversing edges. Allow builders that support cycles to allocate a shell before filling it, or supply an explicit deferred-reference mechanism. Reject unsupported immutable construction cycles with a diagnostic naming the path. Test self-reference, a two-node cycle and an acyclic shared child.
+The writer reserves the revision ID before encoding children and batches inserts when it encounters a back-reference. The store inserts the revisions before retaining their hard edges. A builder can expose its final instance before decoding children. Successful graph reads promote their instances to the session cache. Constructor-only builders report the path to a back-reference they cannot construct. Reclamation of unreachable hard cycles is tracked separately under S2. [Builder contract](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/codecs/ObjectBuilder.kt) · [Reopen and failure tests](store/src/test/kotlin/net/codesup/hardgraph/store/CyclicObjectGraphTest.kt)
 
 ### C3 · severe · The default identity manager outlives sessions and races on assignment
 

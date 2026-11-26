@@ -20,6 +20,7 @@ import org.h2.mvstore.MVStore
 import org.h2.mvstore.tx.Transaction
 import org.h2.mvstore.tx.TransactionMap
 import net.codesup.hardgraph.objectio.store.RollbackOnly
+import net.codesup.hardgraph.objectio.store.requireSameRevision
 import net.codesup.hardgraph.objectio.store.ReferenceGraph
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -55,6 +56,18 @@ class MVSession internal constructor(
         val inserted = records.putIfAbsent(VersionKeyType.encode(id), encodeRecord(record)) == null
         if (inserted) graph(records).retain(hardReferences)
         inserted
+    }
+
+    override fun insertGraph(records: Map<VersionId, StoredObject>, partition: StorePartition) = atomic {
+        val rows = partition(partition)
+        val retain = mutableListOf<VersionId>()
+        for ((id, record) in records) {
+            require(!record.pinned && record.incomingReferences == 0L)
+            val previous = rows.putIfAbsent(VersionKeyType.encode(id), encodeRecord(record))
+            if (previous == null) retain.addAll(record.hardReferences)
+            else decodeRecord(id, previous).requireSameRevision(id, record)
+        }
+        graph(rows).retain(retain)
     }
 
     private fun graph(records: TransactionMap<ByteArray, ByteArray>) = ReferenceGraph(

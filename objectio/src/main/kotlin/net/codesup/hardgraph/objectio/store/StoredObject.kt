@@ -16,3 +16,10 @@ data class StoredObject(
     val incomingReferences: Long = 0,
     val hardReferences: List<VersionId> = emptyList(),
 )
+
+/** Verifies an idempotent insertion against the immutable part of the stored revision. */
+fun StoredObject.requireSameRevision(id: VersionId, other: StoredObject) {
+    check(type == other.type && bytes.contentEquals(other.bytes) && hardReferences == other.hardReferences) {
+        "Object version $id already contains different data"
+    }
+}

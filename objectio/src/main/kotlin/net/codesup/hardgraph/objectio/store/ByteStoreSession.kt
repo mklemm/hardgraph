@@ -25,6 +25,13 @@ interface ByteStoreSession: AutoCloseable {
     fun insert(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition = StorePartition.Objects,
                hardReferences: List<VersionId> = emptyList()): Boolean
 
+    /**
+     * Atomically inserts mutually referencing revisions, then retains the edges of newly inserted
+     * rows. Existing revisions must match the supplied type, payload and outgoing edges.
+     * Pin status and incoming counts are managed by the store.
+     */
+    fun insertGraph(records: Map<VersionId, StoredObject>, partition: StorePartition = StorePartition.Objects)
+
     /** Sets root status on an existing revision and returns whether it changed. */
     fun setPinned(id: VersionId, pinned: Boolean, partition: StorePartition = StorePartition.Objects): Boolean
 

@@ -23,6 +23,8 @@ import net.codesup.hardgraph.objectio.codecs.ObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.codecs.SimpleCodecAdapterFactory
 import net.codesup.hardgraph.objectio.codecs.SimpleCodecRegistry
 import net.codesup.hardgraph.objectio.codecs.impl.DefaultClassValueCodecStrategy
+import net.codesup.hardgraph.objectio.codecs.impl.JavaFieldObjectBuilderStrategy
+import net.codesup.hardgraph.objectio.codecs.impl.PropertySetterObjectBuilderStrategy
 import net.codesup.hardgraph.objectio.codecs.impl.ReferenceTableIdentityManagerFactory
 import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderStrategy
 import java.util.*
@@ -67,6 +69,25 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
 
     internal val codecProviders = ProviderTable<CodecFactory<*>>("codec")
     internal val builderProviders = ProviderTable<ObjectBuilderFactory<*>>("object builder")
+    private val standardBuilders = mapOf(
+        PropertySetterObjectBuilderStrategy.providerId to PropertySetterObjectBuilderStrategy(),
+        JavaFieldObjectBuilderStrategy.providerId to JavaFieldObjectBuilderStrategy(),
+    )
+
+    init {
+        standardBuilders.forEach { (id, strategy) -> builderProvider(id, strategy) }
+    }
+
+    internal fun <T : Any> registerBuilderFactory(id: ProviderId, type: KClass<T>, factory: ObjectBuilderFactory<T>) {
+        if (!isStandardBuilder(id, type, factory)) builderProvider(id, type) { factory }
+    }
+
+    private fun <T : Any> isStandardBuilder(id: ProviderId, type: KClass<T>, factory: ObjectBuilderFactory<T>): Boolean {
+        val strategy = standardBuilders[id] ?: return false
+        require(strategy.factory(type)::class == factory::class) { "Reserved object builder provider $id" }
+        return true
+    }
+
     internal val identityProviders = ProviderTable<IdentityManager<*>>("identity manager")
 
     fun <T : Any> codecProvider(id: ProviderId, type: KClass<T>, create: (KClass<T>) -> CodecFactory<T>) =
@@ -85,9 +106,10 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         val codecId = requireNotNull(codec.providerId) { "Codec factory for ${type.java.name} requires a provider ID" }
         val builderId = requireNotNull(builder.providerId) { "Object builder factory for ${type.java.name} requires a provider ID" }
         // Check the second registration before installing the first so the pair succeeds together.
-        require(builderId !in builderProviders) { "Duplicate object builder provider $builderId" }
+        val standard = isStandardBuilder(builderId, type, builder)
+        require(standard || builderId !in builderProviders) { "Duplicate object builder provider $builderId" }
         codecProvider(codecId, type) { codec }
-        builderProvider(builderId, type) { builder }
+        if (!standard) builderProvider(builderId, type) { builder }
         return codecId to builderId
     }
 

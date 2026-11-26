@@ -50,7 +50,7 @@ class DefaultClassValueCodec<T : Any>(
         context.readCache.withScope {
             val properties = boundFields?.value ?: readFields(context.classRegistry)
             val builder = supportedClassLayout.objectBuilderFactory.objectBuilder(supportedClassLayout)
-            builder.beginObject(BuilderInput(arguments))
+            context.beginObject(id, builder, BuilderInput(arguments))
             for (property in properties) decodeProperty(context, property, source, builder, arguments)
             builder.build()
         }
@@ -70,7 +70,7 @@ class DefaultClassValueCodec<T : Any>(
         context: CodecContext, property: PropertyLayout<T, V>, value: T, sink: DataSink, arguments: List<CodecArgument<*>>,
     ) {
         val argument = property.typeLayout.bind(context, arguments, property.prop.returnType.jvmErasure)
-        context.typeRefCodec(argument).encodeChecked(context, argument, property.prop.get(value), sink)
+        context.typeRefCodec(argument).encodeChecked(context, argument, supportedClassLayout.objectBuilderFactory.readProperty(value, property.prop), sink)
     }
 
     private fun <Child : T, V : Any> decodeProperty(

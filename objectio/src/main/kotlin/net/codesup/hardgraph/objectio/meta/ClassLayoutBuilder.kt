@@ -173,7 +173,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
 
     fun setObjectBuilderFactory(factory: ObjectBuilderFactory<T>): ClassLayoutBuilder<T> {
         builderId = factory.providerId
-        builderId?.let { registryBuilder.builderProvider(it, kClass) { factory } }
+        builderId?.let { registryBuilder.registerBuilderFactory(it, kClass, factory) }
         this.objectBuilderFactory = factory
         return this
     }

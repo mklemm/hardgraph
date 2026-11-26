@@ -27,6 +27,8 @@ class CodecContext internal constructor(
     cacheSessionReads: Boolean = false,
 ) {
 
+    internal fun <T> withInlineValue(value: Any, encode: () -> T): T = writer.withInlineValue(value, encode)
+
     internal val schemaChanges = PendingSchemaChanges(classRegistry, partition)
 
     internal val readCache = SessionReadCache(cacheSessionReads)
@@ -41,6 +43,12 @@ class CodecContext internal constructor(
 
     private val metaContext: CodecContext by lazy {
         forPartition(StorePartition.Meta)
+    }
+
+    /** Initializes a decoder's builder and makes its early instance available to recursive references. */
+    fun <T : Any> beginObject(id: VersionId, builder: ObjectBuilder<T>, input: BuilderInput) {
+        builder.beginObject(input)
+        builder.instanceUnderConstruction?.let { readCache.publish(id, it) }
     }
 
     fun <T : Any> getCodecByClass(kClass: KClass<T>): ClassValueCodec<T> =

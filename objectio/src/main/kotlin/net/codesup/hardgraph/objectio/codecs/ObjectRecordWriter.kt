@@ -23,10 +23,36 @@ internal class ObjectRecordWriter(
 ) {
     private val writtenObjectIds = IdentityHashMap<Any, VersionId>()
 
+    private var inlineValues: IdentityHashMap<Any, Boolean>? = null
+
+    internal fun <T> withInlineValue(value: Any, encode: () -> T): T {
+        val path = inlineValues ?: IdentityHashMap<Any, Boolean>().also { inlineValues = it }
+        check(path.put(value, true) == null) { "Inline cycle at ${value.javaClass.name} requires a reference edge" }
+        try {
+            return encode()
+        } finally {
+            path.remove(value)
+        }
+    }
+
+    private data class Reservation(val id: VersionId, val type: StoredType)
+    private val encoding = IdentityHashMap<Any, Reservation>()
+    private val reservedIds = mutableSetOf<VersionId>()
+    // Allocated only when traversal encounters a back-edge. Ordinary trees insert child-first.
+    private var cyclicRecords: MutableMap<VersionId, StoredObject>? = null
+
+    private fun activeReference(value: Any, type: StoredType): VersionId? {
+        val active = encoding[value] ?: return null
+        require(active.type.matchesReference(type)) { "Incompatible cyclic reference to ${active.id}" }
+        return active.id
+    }
+
     private var outgoing: MutableList<VersionId>? = null
 
     fun recordHardReference(id: VersionId) {
-        outgoing?.add(id)
+        val edges = outgoing ?: return
+        edges.add(id)
+        if (id in reservedIds && cyclicRecords == null) cyclicRecords = linkedMapOf()
     }
 
     fun store(context: CodecContext, value: Any, id: VersionId? = null): VersionId {
@@ -41,35 +67,59 @@ internal class ObjectRecordWriter(
         val layout = binding.classLayout()
         classRegistry.requireWritableLayout(layout.id)
         val type = binding.storedType()
-        val objectId = id ?: layout.identityManager.obtainId(value)
         return storeSession.rollbackOnly.graphWrite {
-            val bytes = ByteArrayOutputStream()
-            val parent = outgoing
-            val references = mutableListOf<VersionId>()
-            outgoing = if (partition == StorePartition.Objects) references else null
+            activeReference(value, type)?.let { existing ->
+                require(id == null || existing == id) { "Conflicting revision for in-progress object $existing" }
+                return@graphWrite existing
+            }
+            val objectId = id ?: layout.identityManager.obtainId(value)
+            val root = encoding.isEmpty()
+            check(reservedIds.add(objectId)) { "Distinct in-progress objects claim revision $objectId" }
+            encoding[value] = Reservation(objectId, type)
             try {
-                StreamDataSink(bytes).use { sink -> binding.codec.encode(context, value, sink, binding.arguments) }
-            } finally {
-                outgoing = parent
-            }
-            val payload = bytes.toByteArray()
-            if (!storeSession.insert(objectId, type, payload, partition, references)) {
-                val existing = storeSession.load(objectId, partition)
-                check(existing.type == type && existing.bytes.contentEquals(payload) && existing.hardReferences == references) {
-                    "Object version $objectId already contains different data"
+                val record = encodeRecord(context, value, binding, type)
+                val batch = cyclicRecords
+                if (batch != null) {
+                    batch.putIfAbsent(objectId, record)?.requireSameRevision(objectId, record)
+                    if (root) storeSession.insertGraph(batch, partition)
+                } else if (!storeSession.insert(objectId, type, record.bytes, partition, record.hardReferences)) {
+                    storeSession.load(objectId, partition).requireSameRevision(objectId, record)
                 }
+                if (id != null) layout.identityManager.assignId(value, objectId)
+                writtenObjectIds[value] = objectId
+                if (partition == StorePartition.Objects) {
+                    schemaChanges.collect(layout)
+                    binding.type.arguments.forEach(schemaChanges::collectType)
+                }
+                objectId
+            } finally {
+                encoding.remove(value)
+                reservedIds.remove(objectId)
+                if (root) cyclicRecords = null
             }
-            if (id != null) layout.identityManager.assignId(value, objectId)
-            writtenObjectIds[value] = objectId
-            if (partition == StorePartition.Objects) {
-                schemaChanges.collect(layout)
-                binding.type.arguments.forEach(schemaChanges::collectType)
-            }
-            objectId
         }
     }
 
+    private fun <T : Any> encodeRecord(
+        context: CodecContext, value: T, binding: CodecArgument<T>, type: StoredType,
+    ): StoredObject {
+        val bytes = ByteArrayOutputStream()
+        val parent = outgoing
+        val parentInlineValues = inlineValues
+        inlineValues = null
+        val references = mutableListOf<VersionId>()
+        outgoing = if (partition == StorePartition.Objects) references else null
+        try {
+            StreamDataSink(bytes).use { sink -> binding.codec.encode(context, value, sink, binding.arguments) }
+        } finally {
+            outgoing = parent
+            inlineValues = parentInlineValues
+        }
+        return StoredObject(type, bytes.toByteArray(), hardReferences = references)
+    }
+
     internal fun <T : Any> storeOrReferenceChecked(context: CodecContext, value: Any, binding: CodecArgument<T>): VersionId {
+        activeReference(value, binding.storedType())?.let { return it }
         // Layout versions are immutable and their record IDs are known across sessions.
         val id = if (partition == StorePartition.Meta && value is StoredClassLayout) {
             value.id
@@ -77,7 +127,7 @@ internal class ObjectRecordWriter(
             writtenObjectIds[value] ?: binding.classLayout().identityManager.obtainId(binding.codec.valueClass.cast(value))
         }
         val type = try {
-            storeSession.load(id, partition).type
+            cyclicRecords?.get(id)?.type ?: storeSession.load(id, partition).type
         } catch (_: NoSuchElementException) {
             return storeChecked(context, value, binding)
         }

@@ -229,7 +229,7 @@ Die Persistenzidentität eines Objekts darf nicht an seine JVM-Referenzidentitä
 
 Eine neue Instanz, beispielsweise durch `copy()`, kann denselben persistenten Knoten mit einem neuen Zustand repräsentieren.
 
-Mutable Objekte sind zunächst keine primäre Anforderung.
+Builder können auch veränderliche JVM-Instanzen über Setter oder durch direkten Feldzugriff wiederherstellen. Jede gespeicherte Revision bleibt eine unveränderliche Momentaufnahme.
 
 ---
 
@@ -750,6 +750,8 @@ Dabei werden drei Zustände betrachtet:
 1. Ursprünglich gelesener Zustand
 2. Lokal erzeugter neuer Zustand
 3. Aktuell persistierter Zustand
+
+**Zurückgestellt bis zur Änderungserkennung außerhalb des Stores.** Anwendungscode kann eine veränderliche JVM-Instanz nach dem Lesen direkt bearbeiten. Ein erneuter Lesezugriff in derselben Session kann dieselbe, inzwischen geänderte Instanz liefern. Als Vergleichsbasis dient deshalb die ursprünglich gelesene Revision. Bei der Implementierung der Änderungserkennung ist zu klären, wie der bearbeitete Objektgraph mit dieser Revision verglichen wird und welche Knoten eine neue Revision in ihrer jeweiligen Objekthistorie benötigen.
 
 ## 10.2 Objektbezogene Konflikte
 

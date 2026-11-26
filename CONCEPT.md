@@ -196,7 +196,7 @@ data class Customer(
 )
 ```
 
-Persistent identity must be independent of JVM reference identity. A new instance produced by `copy()`, for example, can represent the same persistent node in a new state. Mutable objects are outside the initial priorities.
+Persistent identity must be independent of JVM reference identity. A new instance produced by `copy()`, for example, can represent the same persistent node in a new state. Setter and field builders can also restore mutable JVM instances. Each stored revision remains an immutable snapshot.
 
 ---
 
@@ -631,6 +631,8 @@ The database should support optimistic concurrency without requiring explicit ve
 1. The state originally read
 2. The new state produced locally
 3. The currently persisted state
+
+**Deferred to store-external change detection.** Application code can edit a mutable instance in place after reading it. Repeated reads in the same session can return that same instance, so it cannot also serve as the original state for comparison. When implementing change detection, revisit how to compare the edited graph with the exact revision originally read and decide which nodes need new revisions in their existing histories.
 
 ## 10.2 Object-level conflicts
 

@@ -15,20 +15,30 @@ internal class SessionReadCache(private val retainSessionReads: Boolean) {
 
     private class Scope {
         val entries = mutableMapOf<VersionId, Entry>()
-        val inProgress = mutableSetOf<VersionId>()
+        val additions = mutableListOf<VersionId>()
+        val decoding = linkedMapOf<VersionId, StoredType>()
     }
 
+    private val retained = mutableMapOf<VersionId, Entry>()
     private var scope: Scope? = null
     val hasScope: Boolean get() = scope != null
 
     fun <T> withScope(read: () -> T): T {
         if (hasScope) return read()
-        scope = Scope()
+        val active = Scope()
+        scope = active
         try {
-            return read()
+            return read().also { if (retainSessionReads) retained.putAll(active.entries) }
         } finally {
-            if (!retainSessionReads) clear()
+            scope = null
         }
+    }
+
+    fun publish(id: VersionId, instance: Any) {
+        val active = scope ?: return
+        val type = active.decoding[id] ?: return // Inline values have no record of their own.
+        check(active.entries.putIfAbsent(id, Entry(type, instance)) == null) { "Instance already published for $id" }
+        active.additions.add(id)
     }
 
     fun <T : Any> load(
@@ -38,25 +48,36 @@ internal class SessionReadCache(private val retainSessionReads: Boolean) {
         decode: (StoredObject) -> T,
     ): T = withScope {
         val active = checkNotNull(scope)
-        val cached = active.entries[id]
+        val cached = active.entries[id] ?: retained[id]
         if (cached != null) return@withScope onHit(cached.type, cached.instance)
 
-        check(active.inProgress.add(id)) { "Cannot construct cyclic reference to object $id" }
+        check(id !in active.decoding) {
+            "Cannot construct cyclic reference: ${(active.decoding.keys.toList() + id).joinToString(" -> ")}; builder for $id has no early instance"
+        }
+        val record = readRecord()
+        val checkpoint = active.additions.size
+        active.decoding[id] = record.type
         try {
-            val record = readRecord()
             val instance = decode(record)
-            active.entries[id] = Entry(record.type, instance)
+            val early = active.entries.putIfAbsent(id, Entry(record.type, instance))
+            if (early == null) active.additions.add(id)
+            check(early == null || early.instance === instance) { "Builder replaced its early instance for $id" }
             instance
+        } catch (failure: Throwable) {
+            while (active.additions.size > checkpoint) active.entries.remove(active.additions.removeLast())
+            throw failure
         } finally {
-            active.inProgress.remove(id)
+            active.decoding.remove(id)
         }
     }
 
     fun evict(id: VersionId) {
         scope?.entries?.remove(id)
+        retained.remove(id)
     }
 
     fun clear() {
         scope = null
+        retained.clear()
     }
 }

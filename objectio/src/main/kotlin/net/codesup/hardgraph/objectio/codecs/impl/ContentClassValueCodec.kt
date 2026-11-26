@@ -46,7 +46,7 @@ abstract class ContentClassValueCodec<C : Any>(
         context.readCache.withScope {
             val bound = bind(context, arguments)
             val builder = supportedClassLayout.objectBuilderFactory.objectBuilder(supportedClassLayout)
-            builder.beginObject(BuilderInput(arguments, bound))
+            context.beginObject(id, builder, BuilderInput(arguments, bound))
             decodeContent(context, source, builder, bound)
             builder.build()
         }
