@@ -47,12 +47,18 @@ internal class ObjectRecordReader(
     }
 
     fun <T : Any> findAll(context: CodecContext, kClass: KClass<T>): List<Pair<VersionId, T>> =
-        findAll(context, StoredType(classRegistry.layoutFor(kClass).id))
+        findAllByLayout(context, classRegistry.layoutFor(kClass).id)
 
-    fun <T : Any> findAll(context: CodecContext, type: StoredType): List<Pair<VersionId, T>> {
-        return storeSession.loadAll(type, partition).map { (id, obj) ->
-            id to loadScanned<T>(context, id, obj.type, obj.bytes)
-        }
+    fun <T : Any> findAll(context: CodecContext, type: StoredType): List<Pair<VersionId, T>> =
+        decodeRecords(context, storeSession.loadAll(type, partition))
+
+    fun <T : Any> findAllByLayout(context: CodecContext, layoutId: VersionId): List<Pair<VersionId, T>> =
+        decodeRecords(context, storeSession.loadAllByLayout(layoutId, partition))
+
+    private fun <T : Any> decodeRecords(
+        context: CodecContext, records: List<Pair<VersionId, StoredObject>>,
+    ): List<Pair<VersionId, T>> = records.map { (id, record) ->
+        id to loadScanned<T>(context, id, record.type, record.bytes)
     }
 
     private fun <T : Any> loadScanned(context: CodecContext, id: VersionId, type: StoredType, bytes: ByteArray): T =

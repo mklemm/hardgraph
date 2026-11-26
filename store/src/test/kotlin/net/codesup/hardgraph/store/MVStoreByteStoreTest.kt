@@ -30,7 +30,7 @@ import net.codesup.hardgraph.objectio.store.ByteStore
 import net.codesup.hardgraph.objectio.store.ByteStoreSession
 import net.codesup.hardgraph.objectio.store.StorePartition
 import net.codesup.hardgraph.objectio.store.StoredObject
-import net.codesup.hardgraph.objectio.meta.persistent.fixedClassRegistryMetaId
+import net.codesup.hardgraph.objectio.meta.persistent.fixedClassRegistryVersionId
 import net.codesup.hardgraph.objectio.store.readSchema
 import net.codesup.hardgraph.objectio.store.objectStore
 import net.codesup.hardgraph.objectio.store.StoredType
@@ -41,6 +41,10 @@ import org.h2.mvstore.type.ByteArrayDataType
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertContentEquals
@@ -62,8 +66,8 @@ class MVStoreByteStoreTest {
     lateinit var directory: Path
 
     private fun storedLayoutIds(store: ByteStore): Set<VersionId> =
-        store.session(StorePartition.Meta).use { session ->
-            session.loadAll(StoredType(VersionId(fixedClassRegistryMetaId)), StorePartition.Meta)
+        store.session().use { session ->
+            session.loadAll(StoredType(fixedClassRegistryVersionId), StorePartition.Meta)
                 .map { it.first }.toSet()
         }
 
@@ -110,7 +114,8 @@ class MVStoreByteStoreTest {
             val previous = requireNotNull(before.latest(VersionedReceipt::class.java.name))
             bytes.objectStore(before) { referenceClass<VersionedReceipt>() }.publishSchema()
             val history = bytes.readSchema().history(previous.id.objectId)
-            assertEquals(listOf(previous.id, previous.id.next()), history.map { it.id })
+            assertEquals(2, history.size)
+            assertEquals(previous.id, history.first().id)
             assertEquals(previous, history.last().previousVersion)
         }
     }
@@ -213,7 +218,8 @@ class MVStoreByteStoreTest {
             val schema = bytes.readSchema()
             val old = bytes.session().use { it.load(first) }
             val current = bytes.session().use { it.load(second) }
-            assertEquals(old.type.typeId.next(), current.type.typeId)
+            assertEquals(old.type.typeId.objectId, current.type.typeId.objectId)
+            assertTrue(current.type.typeId > old.type.typeId)
             val format = PayloadEncoding.Codec("test.status", 1u)
             assertEquals(format, schema.layout(old.type.typeId)?.layout?.payloadEncoding)
             assertEquals(format.copy(formatVersion = 2u), schema.layout(current.type.typeId)?.layout?.payloadEncoding)
@@ -264,7 +270,7 @@ class MVStoreByteStoreTest {
                 session.put(VersionedReceipt(43, "added field"))
                 session.commit()
             }
-            assertEquals(receipt.id.next(), bytes.readSchema().latest(VersionedReceipt::class.java.name)?.id)
+            assertEquals(receipt.id, bytes.readSchema().latest(VersionedReceipt::class.java.name)?.previousVersion?.id)
             assertEquals(receipt.id, schema.latest(VersionedReceipt::class.java.name)?.id)
         }
     }
@@ -275,12 +281,13 @@ class MVStoreByteStoreTest {
         val oldName = "example.removed.Receipt"
         val oldType = VersionId(UUID.randomUUID())
         val originalId = VersionId(UUID.randomUUID())
+        val migratedId = originalId.next()
         val number = StoredPropertyLayout("number", StoredTypeRef(
             requireNotNull(PrimitiveCodecs.idFor(Int::class)), false, TypeKind.Primitive,
         ))
         val layout = StoredClassLayout(oldType, StoredClassLayoutStructure(oldName, listOf(number)), null)
         MVStoreByteStore(file).use { store ->
-            // Fixture produced in the old format: its domain class is absent from this JVM.
+            // The historical domain class is absent from this JVM.
             store.objectStore().session(StorePartition.Meta).use { meta ->
                 meta.put(layout)
                 meta.commit()
@@ -301,14 +308,14 @@ class MVStoreByteStoreTest {
                 val old = session.get(originalId, Receipt::class)
                 assertEquals(Receipt(42), old)
                 assertFailsWith<IllegalArgumentException> { session.put(old) }
-                session.put(originalId.next(), VersionedReceipt(old.number, "migrated"))
+                session.put(migratedId, VersionedReceipt(old.number, "migrated"))
                 session.commit()
             }
         }
         MVStoreByteStore(file).use { store ->
             open(store).session().use { session ->
                 assertEquals(Receipt(42), session.get(originalId, Receipt::class))
-                assertEquals(VersionedReceipt(42, "migrated"), session.get(originalId.next(), VersionedReceipt::class))
+                assertEquals(VersionedReceipt(42, "migrated"), session.get(migratedId, VersionedReceipt::class))
             }
             store.objectStore { referenceClass<Receipt> { historicName(oldName) } }
             val conflict = assertFailsWith<IllegalArgumentException> {
@@ -343,10 +350,11 @@ class MVStoreByteStoreTest {
                 session.commit()
             }
             val id = VersionId(UUID.randomUUID())
+            val secondId = id.next()
             store.session().use { session ->
                 session.store(id, StoredType(first.id), byteArrayOf(0, 0, 0, 1))
                 // Stored order is number then note, independent of reflected property order.
-                session.store(id.next(), StoredType(second.id), byteArrayOf(0, 0, 0, 2, 0, 0, 0, 1, 65))
+                session.store(secondId, StoredType(second.id), byteArrayOf(0, 0, 0, 2, 0, 0, 0, 1, 65))
                 session.commit()
             }
             assertFailsWith<IllegalArgumentException> {
@@ -357,7 +365,7 @@ class MVStoreByteStoreTest {
                 referenceClass<VersionedReceipt> { historicName(name, 1u..1u) }
             }.session().use { session ->
                 assertEquals(Receipt(1), session.get(id, Receipt::class))
-                assertEquals(VersionedReceipt(2, "A"), session.get(id.next(), VersionedReceipt::class))
+                assertEquals(VersionedReceipt(2, "A"), session.get(secondId, VersionedReceipt::class))
             }
         }
     }
@@ -365,17 +373,53 @@ class MVStoreByteStoreTest {
     data class IncompatibleReceipt(val number: String)
 
     @Test
-    fun resolvesHardAndSoftReferencesAcrossUnsignedVersionsAndReopen() {
+    fun generatedUuidRevisionsRemainDistinctAndSeekableInBothPartitions() {
+        val file = directory.resolve("uuidv7-partitions.mv")
+        val first = VersionId(UUID.randomUUID())
+        val second = first.next()
+        val sibling = first.next()
+        assertNotEquals(second, sibling)
+        for (revision in listOf(second, sibling)) {
+            assertEquals(first.objectId, revision.objectId)
+            assertEquals(7, revision.revisionId.version())
+            assertEquals(2, revision.revisionId.variant())
+            assertTrue(revision > first)
+        }
+        assertFailsWith<IllegalArgumentException> { VersionId(first.objectId, UUID.randomUUID()) }
+        val greatest = maxOf(second, sibling)
+        val type = StoredType(first)
+        MVStoreByteStore(file).use { store ->
+            store.session().use { session ->
+                for (partition in StorePartition.entries) {
+                    session.insert(greatest, type, byteArrayOf(3), partition)
+                    session.insert(minOf(second, sibling), type, byteArrayOf(2), partition)
+                    session.insert(first, type, byteArrayOf(1), partition)
+                }
+                session.commit()
+            }
+        }
+        MVStoreByteStore(file).use { store ->
+            store.session().use { session ->
+                for (partition in StorePartition.entries) {
+                    assertEquals(greatest, session.latestId(first.objectId, partition))
+                    assertContentEquals(byteArrayOf(3), session.load(greatest, partition).bytes)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun resolvesHardAndSoftReferencesAcrossUnsignedUuidOrderAndReopen() {
         val file = directory.resolve("reference-versions.mv")
         val history = UUID.fromString("89abcdef-0123-4567-89ab-cdef01234567")
-        val originalId = VersionId(history, 0x7fff_ffffu)
-        val updatedId = originalId.next()
-        val lastId = VersionId(history, UInt.MAX_VALUE)
+        val originalId = VersionId(history, UUID.fromString("7fffffff-ffff-7fff-bfff-ffffffffffff"))
+        val updatedId = VersionId(history, UUID.fromString("80000000-0000-7000-8000-000000000000"))
+        val lastId = updatedId.next()
         val original = Message("original")
         val updated = Message("updated")
         val key = VersionKeyType.encode(updatedId)
         assertContentEquals(
-            java.util.HexFormat.of().parseHex("89abcdef0123456789abcdef0123456780000000"),
+            java.util.HexFormat.of().parseHex("89abcdef0123456789abcdef0123456780000000000070008000000000000000"),
             key,
         )
         assertEquals(updatedId, VersionKeyType.decode(key))
@@ -390,7 +434,7 @@ class MVStoreByteStoreTest {
             objects.session().use { session ->
                 session.put(originalId, original)
                 val id = session.put(VersionedLinks(original, original))
-                assertEquals(36, session.storeSession.load(id).bytes.size)
+                assertEquals(48, session.storeSession.load(id).bytes.size)
                 val links = session.get(id, VersionedLinks::class)
                 assertSame(links.hard, links.soft)
                 session.commit()
@@ -415,8 +459,11 @@ class MVStoreByteStoreTest {
                 val latest = writer.getLatest(history, Message::class)
                 assertEquals(updated, latest)
                 assertSame(latest, writer.get(updatedId, Message::class))
-                assertFailsWith<IllegalStateException> { writer.put(updatedId, Message("overwrite")) }
                 writer.commit()
+            }
+            objects.session().use { writer ->
+                assertFailsWith<IllegalStateException> { writer.put(updatedId, Message("overwrite")) }
+                assertFailsWith<IllegalStateException> { writer.commit() }
             }
         }
 
@@ -464,11 +511,12 @@ class MVStoreByteStoreTest {
 
         MVStoreByteStore(file).use { store ->
             val objects = store.objectStore()
+            val newChildId = storedChildId.next()
             objects.session().use { session ->
                 assertTrue(session.isPinned(branchId))
                 assertTrue(session.isPinned(storedChildId))
-                session.put(storedChildId.next(), Message("new revision"), topLevel = false)
-                assertFalse(session.isPinned(storedChildId.next()))
+                session.put(newChildId, Message("new revision"), topLevel = false)
+                assertFalse(session.isPinned(newChildId))
                 assertTrue(session.unpin(storedChildId))
                 assertFailsWith<NoSuchElementException> { session.pin(missingId) }
                 assertFailsWith<NoSuchElementException> { session.unpin(missingId) }
@@ -476,7 +524,7 @@ class MVStoreByteStoreTest {
             }
             objects.session().use { session ->
                 assertFalse(session.isPinned(storedChildId))
-                assertFalse(session.isPinned(storedChildId.next()))
+                assertFalse(session.isPinned(newChildId))
                 assertEquals(Message("child"), session.get(branchId, GraphBranch::class).leaf)
             }
         }
@@ -488,6 +536,9 @@ class MVStoreByteStoreTest {
         val rootId = VersionId(UUID.randomUUID())
         val branchId = VersionId(UUID.randomUUID())
         val leafId = VersionId(UUID.randomUUID())
+        val leafRevision = leafId.next()
+        val branchRevision = branchId.next()
+        val rootRevision = rootId.next()
         val originalLeaf = Message("original")
         val revisedLeaf = Message("revised")
         val originalBranch = GraphBranch(originalLeaf)
@@ -502,24 +553,24 @@ class MVStoreByteStoreTest {
                 session.commit()
             }
             objects.session().use { session ->
-                session.put(leafId.next(), revisedLeaf)
-                session.put(branchId.next(), revisedBranch)
-                session.put(rootId.next(), GraphRoot(originalBranch, revisedBranch, revisedLeaf))
+                session.put(leafRevision, revisedLeaf)
+                session.put(branchRevision, revisedBranch)
+                session.put(rootRevision, GraphRoot(originalBranch, revisedBranch, revisedLeaf))
                 session.commit()
             }
         }
 
         MVStoreByteStore(file).use { store ->
             store.objectStore().session().use { session ->
-                assertEquals(branchId.next(), session.latestId(branchId.objectId))
-                assertEquals(leafId.next(), session.latestId(leafId.objectId))
+                assertEquals(branchRevision, session.latestId(branchId.objectId))
+                assertEquals(leafRevision, session.latestId(leafId.objectId))
 
                 val original = session.get(rootId, GraphRoot::class)
                 assertEquals(originalLeaf, original.left.leaf)
                 assertSame(original.left, original.right)
                 assertSame(original.left.leaf, original.direct)
 
-                val revised = session.get(rootId.next(), GraphRoot::class)
+                val revised = session.get(rootRevision, GraphRoot::class)
                 assertEquals(originalLeaf, revised.left.leaf)
                 assertEquals(revisedLeaf, revised.right.leaf)
                 assertNotSame(revised.left, revised.right)
@@ -676,8 +727,8 @@ class MVStoreByteStoreTest {
         MVStoreByteStore(directory.resolve("repeated-graph-reads.mv")).use { store ->
             val loads = mutableListOf<VersionId>()
             val countingStore = object : ByteStore by store {
-                override fun session(partition: StorePartition): ByteStoreSession {
-                    val backing = store.session(partition)
+                override fun session(): ByteStoreSession {
+                    val backing = store.session()
                     return object : ByteStoreSession by backing {
                         override fun load(id: VersionId, partition: StorePartition): StoredObject {
                             if (partition == StorePartition.Objects) loads.add(id)
@@ -737,9 +788,9 @@ class MVStoreByteStoreTest {
                 val first = session.get(id, Message::class)
                 assertFailsWith<IllegalArgumentException> { session.get(id, GraphRoot::class) }
 
-                session.put(id.next(), Message("second"))
+                val secondId = session.put(id.next(), Message("second"))
                 assertSame(first, session.get(id, Message::class))
-                assertEquals(Message("second"), session.get(id.next(), Message::class))
+                assertEquals(Message("second"), session.get(secondId, Message::class))
                 session.commit()
             }
         }
@@ -782,7 +833,8 @@ class MVStoreByteStoreTest {
         val (updatedId, updatedLayoutId) = MVStoreByteStore(file).use { store ->
             val server = store.objectStore { referenceClass(VersionedReceipt::class) }
             val layoutId = server.classRegistry.layoutFor(VersionedReceipt::class).id
-            assertEquals(originalLayoutId.next(), layoutId)
+            assertEquals(originalLayoutId.objectId, layoutId.objectId)
+            assertTrue(layoutId > originalLayoutId)
             val id = server.session().use { session -> session.put(updated).also { session.commit() } }
             id to layoutId
         }
@@ -838,7 +890,8 @@ class MVStoreByteStoreTest {
             val parentId = registry.layoutFor(VersionedEnvelope::class).id
             val childId = registry.layoutFor(VersionedReceipt::class).id
             assertEquals(originalParentId, parentId)
-            assertEquals(originalChildId.next(), childId)
+            assertEquals(originalChildId.objectId, childId.objectId)
+            assertTrue(childId > originalChildId)
             val id = server.session().use { session -> session.put(updated).also { session.commit() } }
             Triple(id, parentId, childId)
         }
@@ -866,6 +919,38 @@ class MVStoreByteStoreTest {
     }
 
     data class ReceiptBox<T>(val value: T)
+    data class BoxPair(val numbers: ReceiptBox<ArrayList<Int>>, val words: ReceiptBox<ArrayList<String>>)
+
+    @Test
+    fun scansExactNestedArgumentsOrAllInstantiationsOfOneLayout() {
+        val path = directory.resolve("generic-scans.mv")
+        val pair = BoxPair(ReceiptBox(arrayListOf(7)), ReceiptBox(arrayListOf("seven")))
+        val (numbersId, wordsId) = MVStoreByteStore(path).use { bytes ->
+            val objects = bytes.objectStore { referenceClass<BoxPair>() }
+            val identity = objects.classRegistry.layoutFor(ReceiptBox::class).identityManager
+            objects.session().use { session ->
+                session.put(pair)
+                session.commit()
+                identity.obtainId(pair.numbers) to identity.obtainId(pair.words)
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val (numbersType, wordsType) = bytes.session().use { raw ->
+                raw.load(numbersId).type to raw.load(wordsId).type
+            }
+            assertEquals(numbersType.typeId, wordsType.typeId)
+            assertEquals(numbersType.arguments.single().typeId, wordsType.arguments.single().typeId)
+            assertNotEquals(numbersType.arguments.single().arguments, wordsType.arguments.single().arguments)
+            bytes.objectStore().session().use { session ->
+                assertEquals(listOf(numbersId to pair.numbers), session.findAll<ReceiptBox<ArrayList<Int>>>(numbersType))
+                assertEquals(listOf(wordsId to pair.words), session.findAll<ReceiptBox<ArrayList<String>>>(wordsType))
+                assertTrue(session.findAll<ReceiptBox<*>>(StoredType(numbersType.typeId)).isEmpty())
+                assertEquals(mapOf(numbersId to pair.numbers, wordsId to pair.words),
+                    session.findAllByLayout<ReceiptBox<*>>(numbersType.typeId).toMap())
+            }
+        }
+    }
+
     data class ReceiptLinks(val hard: ReceiptBox<VersionedReceipt>, val soft: VersionedReceipt)
 
     @Test
@@ -890,7 +975,7 @@ class MVStoreByteStoreTest {
             // Only the referring class is explicitly published. Its target still needs the new revision.
             store.objectStore(schema) { referenceClass<ReceiptLinks>() }.publishSchema()
             val previousTarget = requireNotNull(schema.latest(VersionedReceipt::class.java.name))
-            assertEquals(previousTarget.id.next(), store.readSchema().latest(VersionedReceipt::class.java.name)?.id)
+            assertEquals(previousTarget.id, store.readSchema().latest(VersionedReceipt::class.java.name)?.previousVersion?.id)
             store.objectStore().session().use { session ->
                 session.put(receiptId.next(), after)
                 session.commit()
@@ -900,7 +985,7 @@ class MVStoreByteStoreTest {
         MVStoreByteStore(path).use { store ->
             val schema = store.readSchema()
             val oldTarget = requireNotNull(original.latest(VersionedReceipt::class.java.name))
-            assertEquals(oldTarget.id.next(), schema.latest(VersionedReceipt::class.java.name)?.id)
+            assertEquals(oldTarget.id, schema.latest(VersionedReceipt::class.java.name)?.previousVersion?.id)
             val root = requireNotNull(original.latest(ReceiptLinks::class.java.name))
             assertEquals(listOf(root), schema.history(root.id.objectId))
             val fields = root.layout.propertyLayouts.associateBy { it.name }
@@ -1041,6 +1126,71 @@ class MVStoreByteStoreTest {
     }
 
     @Test
+    fun oneByteStoreTransactionCanAddressTheSameKeyInBothPartitions() {
+        val file = directory.resolve("partition-operations.mv")
+        val id = VersionId(UUID.randomUUID())
+        val type = StoredType(VersionId(UUID.randomUUID()))
+        val objectBytes = byteArrayOf(1)
+        val metadataBytes = byteArrayOf(2)
+        MVStoreByteStore(file).use { store ->
+            store.session().use { session ->
+                assertTrue(session.insert(id, type, metadataBytes, StorePartition.Meta))
+                assertTrue(session.insert(id, type, objectBytes))
+                session.commit()
+            }
+            store.session().use { session ->
+                session.delete(id, StorePartition.Meta)
+                assertFailsWith<NoSuchElementException> { session.load(id, StorePartition.Meta) }
+                assertContentEquals(objectBytes, session.load(id).bytes)
+                session.delete(id)
+                session.rollback()
+            }
+        }
+        MVStoreByteStore(file).use { store ->
+            store.session().use { session ->
+                assertContentEquals(objectBytes, session.load(id).bytes)
+                assertContentEquals(metadataBytes, session.load(id, StorePartition.Meta).bytes)
+            }
+        }
+    }
+
+    @Test
+    fun failedParentEncoderRollsBackChildAndEarlierWritesOnCommit() {
+        val path = directory.resolve("failed-graph-write.mv")
+        val childId = VersionId(UUID.randomUUID())
+        val failure = IllegalStateException("failed after encoding child")
+        MVStoreByteStore(path).use { bytes ->
+            val objects = bytes.objectStore {
+                referenceClass<Message>()
+                referenceClass<GraphBranch> {
+                    codecFormat("test.failing-branch", 1u)
+                    encoder { context, branch ->
+                        context.writeHardReference(this, context.store(childId, branch.leaf))
+                        throw failure
+                    }
+                    decoder { _, _ -> error("No failed graph should be readable") }
+                }
+            }
+            objects.session().use { session ->
+                val earlier = session.put(Message("earlier write"))
+                assertSame(failure, assertFailsWith<IllegalStateException> {
+                    session.put(GraphBranch(Message("child")))
+                })
+                assertEquals(Message("child"), session.get(childId, Message::class))
+                assertTrue(session.isPinned(earlier))
+                assertSame(failure, assertFailsWith<IllegalStateException> { session.commit() }.cause)
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            bytes.session().use { session ->
+                for (partition in StorePartition.entries) {
+                    assertTrue(session.queryBytes(partition) { _, _, _ -> true }.isEmpty())
+                }
+            }
+        }
+    }
+
+    @Test
     fun sessionsIsolatePendingWritesAndEndIndependently() {
         val file = directory.resolve("sessions.mv")
         val committedId = VersionId(UUID.randomUUID())
@@ -1076,6 +1226,59 @@ class MVStoreByteStoreTest {
                 assertContentEquals(payload, reader.load(committedId).bytes)
                 assertFailsWith<NoSuchElementException> { reader.load(discardedId) }
             }
+        }
+    }
+
+    @Test
+    fun concurrentSessionOpensAreEnrolledOrRejectedDuringShutdown() {
+        val openers = 8
+        val executor = Executors.newFixedThreadPool(openers + 1)
+        try {
+            repeat(12) { round ->
+                val file = directory.resolve("open-close-$round.mv")
+                val pendingId = VersionId(UUID.randomUUID())
+                MVStoreByteStore(file).use { store ->
+                    val pending = store.session()
+                    pending.store(pendingId, StoredType(pendingId), byteArrayOf(1))
+                    val start = CyclicBarrier(openers + 1)
+                    val firstOpen = CountDownLatch(1)
+                    val attempts = (1..openers).map {
+                        executor.submit<List<MVSession>> {
+                            start.await(10, TimeUnit.SECONDS)
+                            buildList {
+                                repeat(8) {
+                                    try {
+                                        add(store.session())
+                                        firstOpen.countDown()
+                                    } catch (closed: IllegalStateException) {
+                                        assertEquals("Object store is closed", closed.message)
+                                        return@buildList
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    val shutdown = executor.submit {
+                        start.await(10, TimeUnit.SECONDS)
+                        check(firstOpen.await(10, TimeUnit.SECONDS))
+                        store.close()
+                    }
+                    shutdown.get(10, TimeUnit.SECONDS)
+                    val opened = attempts.flatMap { it.get(10, TimeUnit.SECONDS) }
+                    for (session in opened + pending) {
+                        session.close() // Already rolled back, even for sessions opened during the race.
+                        assertFailsWith<IllegalStateException> { session.commit() }
+                    }
+                    assertFailsWith<IllegalStateException> { store.session() }
+                }
+                MVStoreByteStore(file).use { reopened ->
+                    reopened.session().use { session ->
+                        assertFailsWith<NoSuchElementException> { session.load(pendingId) }
+                    }
+                }
+            }
+        } finally {
+            executor.shutdownNow()
         }
     }
 
@@ -1122,7 +1325,7 @@ class MVStoreByteStoreTest {
         try {
             val transactions = TransactionStore(database).also { it.init() }
             val pending = transactions.begin().openMap(
-                "hardgraph.objects.v13.tx", VersionKeyType(), ByteArrayDataType.INSTANCE,
+                "hardgraph.objects.v14.tx", VersionKeyType(), ByteArrayDataType.INSTANCE,
             )
             pending[VersionKeyType.encode(pendingId)] = checkNotNull(pending[VersionKeyType.encode(committedId)])
             database.commit()

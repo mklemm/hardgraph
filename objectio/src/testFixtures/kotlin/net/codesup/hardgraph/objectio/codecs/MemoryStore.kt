@@ -11,6 +11,7 @@ import net.codesup.hardgraph.objectio.store.ByteStoreSession
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StorePartition
 import net.codesup.hardgraph.objectio.store.StoredType
+import net.codesup.hardgraph.objectio.store.RollbackOnly
 import net.codesup.hardgraph.objectio.store.ReferenceGraph
 import java.util.UUID
 
@@ -20,7 +21,7 @@ internal class MemoryStore(
 ) : ByteStore {
     override fun close() = Unit
 
-    override fun session(partition: StorePartition): ByteStoreSession = MemorySession(committed, metadata)
+    override fun session(): ByteStoreSession = MemorySession(committed, metadata)
 
     internal class MemorySession(
         private val objects: MutableMap<VersionId, StoredObject>,
@@ -55,7 +56,7 @@ internal class MemoryStore(
 
         override fun latestId(objectId: UUID, partition: StorePartition): VersionId? =
             queryBytes(partition) { _, id, _ -> id.objectId == objectId }
-                .maxByOrNull { it.first.id }?.first
+                .maxByOrNull { it.first }?.first
 
         override fun load(id: VersionId, partition: StorePartition): StoredObject {
             val record = current(id, partition) ?: throw NoSuchElementException("No stored object for ID $id")
@@ -70,7 +71,11 @@ internal class MemoryStore(
 
         override fun delete(id: VersionId, partition: StorePartition): List<VersionId> = graph(partition).delete(id)
 
+        override var rollbackOnly = RollbackOnly()
+            private set
+
         override fun commit() {
+            rollbackOnly.checkCommit(::rollback)
             for ((key, record) in pending) {
                 val (partition, id) = key
                 val committed = committed(partition)
@@ -80,6 +85,7 @@ internal class MemoryStore(
         }
 
         override fun rollback() {
+            rollbackOnly = RollbackOnly()
             pending.clear()
         }
 
@@ -96,9 +102,6 @@ internal class MemoryStore(
                 if (predicate(copy.type, id, copy.bytes)) id to copy else null
             }
         }
-
-        override fun loadAll(storedType: StoredType, partition: StorePartition): List<Pair<VersionId, StoredObject>> =
-            queryBytes(partition) { type, _, _ -> type.typeId == storedType.typeId }
 
         private fun current(id: VersionId, partition: StorePartition): StoredObject? {
             val key = partition to id

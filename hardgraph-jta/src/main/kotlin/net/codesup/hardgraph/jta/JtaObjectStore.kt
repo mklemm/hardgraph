@@ -71,7 +71,13 @@ class JtaObjectStore(
                     transactionRegistry.transactionStatus == Status.STATUS_ACTIVE) {
                     "The owning JTA transaction must be active"
                 }
-                return resource.access(action)
+                return resource.access { session ->
+                    try {
+                        action(session)
+                    } finally {
+                        if (session.storeSession.rollbackOnly.isMarked) transaction.setRollbackOnly()
+                    }
+                }
             }
         }
 

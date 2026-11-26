@@ -19,6 +19,7 @@ import net.codesup.hardgraph.objectio.stream.StreamDataSource
 import org.h2.mvstore.MVStore
 import org.h2.mvstore.tx.Transaction
 import org.h2.mvstore.tx.TransactionMap
+import net.codesup.hardgraph.objectio.store.RollbackOnly
 import net.codesup.hardgraph.objectio.store.ReferenceGraph
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -75,7 +76,7 @@ class MVSession internal constructor(
 
     override fun latestId(objectId: UUID, partition: StorePartition): VersionId? {
         checkOpen()
-        val key = partition(partition).floorKey(VersionKeyType.encode(VersionId(objectId, UInt.MAX_VALUE)))
+        val key = partition(partition).floorKey(VersionKeyType.upperBound(objectId))
         return key?.let(VersionKeyType::decode)?.takeIf { it.objectId == objectId }
     }
 
@@ -132,9 +133,6 @@ class MVSession internal constructor(
         }
     }
 
-    override fun loadAll(storedType: StoredType, partition: StorePartition): List<Pair<VersionId, StoredObject>> =
-        queryBytes(partition) { type, _, _ -> type.typeId == storedType.typeId }
-
     private fun decodeRecord(id: VersionId, bytes: ByteArray): StoredObject {
         val input = ByteArrayInputStream(bytes)
         return StreamDataSource(input).use { source ->
@@ -151,10 +149,15 @@ class MVSession internal constructor(
     override fun delete(id: VersionId, partition: StorePartition): List<VersionId> =
         atomic { graph(partition(partition)).delete(id) }
 
-    override fun commit() = finish {
-        transaction.commit()
-        database.commit()
-        database.sync()
+    override val rollbackOnly = RollbackOnly()
+
+    override fun commit() {
+        rollbackOnly.checkCommit(::rollback)
+        finish {
+            transaction.commit()
+            database.commit()
+            database.sync()
+        }
     }
 
     override fun rollback() = finish { transaction.rollback() }

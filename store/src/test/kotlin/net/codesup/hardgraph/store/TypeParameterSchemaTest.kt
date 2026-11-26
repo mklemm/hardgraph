@@ -166,7 +166,9 @@ class TypeParameterSchemaTest {
         MVStoreByteStore(path).use { bytes ->
             val schema = bytes.readSchema()
             val history = schema.history(first.objectId)
-            assertEquals(listOf(first, first.next()), history.map { it.id })
+            assertEquals(2, history.size)
+            assertEquals(first, history.first().id)
+            assertEquals(first, history.last().previousVersion?.id)
             val (old, current) = history.map { it.layout.propertyLayouts.single() }
             assertEquals(old.type, current.type)
             assertEquals("kotlin.collections.List", old.declaredType.kotlinCollectionClassifier)
@@ -198,7 +200,7 @@ class TypeParameterSchemaTest {
             bytes.objectStore(bytes.readSchema()) { referenceClass(Box::class) }.publishSchema()
             val schema = bytes.readSchema()
             val head = requireNotNull(schema.latest(Box::class.java.name))
-            assertEquals(old.id.next(), head.id)
+            assertEquals(old.id, head.previousVersion?.id)
             assertEquals(old.layout.copy(typeParameters = listOf(declared)), head.layout)
             val runtime = bytes.objectStore(schema) { referenceClass(Box::class) }.classRegistry
             val historical = runtime.layoutFor(TypeRef<Any>(old.id, false, TypeKind.ReferenceType))

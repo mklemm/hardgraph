@@ -6,6 +6,7 @@
 package net.codesup.hardgraph.objectio.meta.persistent
 
 import java.util.UUID
+import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.codecs.CodecContext
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import net.codesup.hardgraph.objectio.meta.ClassRegistryBuilder
@@ -13,7 +14,7 @@ import net.codesup.hardgraph.objectio.store.ByteStoreSession
 import net.codesup.hardgraph.objectio.store.StorePartition
 
 val fixedClassRegistryMetaId = UUID.nameUUIDFromBytes("hardgraph.registry-metadata.v1".encodeToByteArray())!!
-
+val fixedClassRegistryVersionId = VersionId.bootstrap(fixedClassRegistryMetaId)
 
 /** The registry record must be readable before application codecs or layout IDs are known. */
 internal class RegistryMetadata(private val session: ByteStoreSession) {

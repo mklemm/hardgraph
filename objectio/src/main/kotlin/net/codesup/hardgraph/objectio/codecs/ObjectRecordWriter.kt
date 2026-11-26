@@ -42,29 +42,31 @@ internal class ObjectRecordWriter(
         classRegistry.requireWritableLayout(layout.id)
         val type = binding.storedType()
         val objectId = id ?: layout.identityManager.obtainId(value)
-        val bytes = ByteArrayOutputStream()
-        val parent = outgoing
-        val references = mutableListOf<VersionId>()
-        outgoing = if (partition == StorePartition.Objects) references else null
-        try {
-            StreamDataSink(bytes).use { sink -> binding.codec.encode(context, value, sink, binding.arguments) }
-        } finally {
-            outgoing = parent
-        }
-        val payload = bytes.toByteArray()
-        if (!storeSession.insert(objectId, type, payload, partition, references)) {
-            val existing = storeSession.load(objectId, partition)
-            check(existing.type == type && existing.bytes.contentEquals(payload) && existing.hardReferences == references) {
-                "Object version $objectId already contains different data"
+        return storeSession.rollbackOnly.graphWrite {
+            val bytes = ByteArrayOutputStream()
+            val parent = outgoing
+            val references = mutableListOf<VersionId>()
+            outgoing = if (partition == StorePartition.Objects) references else null
+            try {
+                StreamDataSink(bytes).use { sink -> binding.codec.encode(context, value, sink, binding.arguments) }
+            } finally {
+                outgoing = parent
             }
+            val payload = bytes.toByteArray()
+            if (!storeSession.insert(objectId, type, payload, partition, references)) {
+                val existing = storeSession.load(objectId, partition)
+                check(existing.type == type && existing.bytes.contentEquals(payload) && existing.hardReferences == references) {
+                    "Object version $objectId already contains different data"
+                }
+            }
+            if (id != null) layout.identityManager.assignId(value, objectId)
+            writtenObjectIds[value] = objectId
+            if (partition == StorePartition.Objects) {
+                schemaChanges.collect(layout)
+                binding.type.arguments.forEach(schemaChanges::collectType)
+            }
+            objectId
         }
-        if (id != null) layout.identityManager.assignId(value, id)
-        writtenObjectIds[value] = objectId
-        if (partition == StorePartition.Objects) {
-            schemaChanges.collect(layout)
-            binding.type.arguments.forEach(schemaChanges::collectType)
-        }
-        return objectId
     }
 
     internal fun <T : Any> storeOrReferenceChecked(context: CodecContext, value: Any, binding: CodecArgument<T>): VersionId {

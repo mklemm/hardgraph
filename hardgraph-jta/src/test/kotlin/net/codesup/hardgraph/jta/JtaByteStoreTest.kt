@@ -82,6 +82,20 @@ class JtaByteStoreTest {
     }
 
     @Test
+    fun caughtWriteConflictMarksTheAmbientTransactionRollbackOnly() {
+        MVStoreByteStore(directory.resolve("rollback-only.mv")).use { bytes ->
+            val jta = JtaObjectStore(bytes.objectStore { referenceClass<Receipt>() }, manager, registry)
+            manager.begin()
+            val session = jta.currentSession()
+            val id = session.put(Receipt(1))
+            assertFailsWith<IllegalStateException> { session.put(id, Receipt(2)) }
+            assertEquals(Status.STATUS_MARKED_ROLLBACK, manager.status)
+            assertFailsWith<RollbackException> { manager.commit() }
+            bytes.session().use { assertFailsWith<NoSuchElementException> { it.load(id) } }
+        }
+    }
+
+    @Test
     fun coordinatorRollsBackWhenTwoResourcesRequirePrepare() {
         val firstFile = directory.resolve("first.mv")
         val secondFile = directory.resolve("second.mv")

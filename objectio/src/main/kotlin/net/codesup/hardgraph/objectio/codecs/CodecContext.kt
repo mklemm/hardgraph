@@ -114,5 +114,7 @@ class CodecContext internal constructor(
 
     fun <T : Any> findAll(type: StoredType): List<Pair<VersionId, T>> = reader.findAll(this, type)
 
+    fun <T : Any> findAllByLayout(layoutId: VersionId): List<Pair<VersionId, T>> = reader.findAllByLayout(this, layoutId)
+
     operator fun <T> invoke(block: CodecContext.() -> T): T = block()
 }

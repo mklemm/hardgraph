@@ -21,7 +21,7 @@ import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.meta.persistent.RegistryMetadata
 import net.codesup.hardgraph.objectio.store.StorePartition
 import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
-import net.codesup.hardgraph.objectio.meta.persistent.fixedClassRegistryMetaId
+import net.codesup.hardgraph.objectio.meta.persistent.fixedClassRegistryVersionId
 import net.codesup.hardgraph.objectio.meta.persistent.getStoredTypeRef
 import net.codesup.hardgraph.objectio.meta.persistent.putStoredTypeRef
 import net.codesup.hardgraph.objectio.store.StoredObject
@@ -79,7 +79,7 @@ class MetadataBootstrapTest {
         }
 
         val ids = openStoreAndReadLayoutIds()
-        assertEquals(VersionId(fixedClassRegistryMetaId), ids.getValue(StoredClassLayout::class))
+        assertEquals(fixedClassRegistryVersionId, ids.getValue(StoredClassLayout::class))
         assertEquals(wireTypes.size, ids.values.toSet().size)
         assertEquals(ids, openStoreAndReadLayoutIds())
         val bootstrap = ClassRegistry.build(ClassRegistryBuilder::metaConfig)
@@ -128,7 +128,7 @@ class MetadataBootstrapTest {
 
         MemoryStore(objects, metadata).use { store ->
             val bootstrap = ClassRegistry.build(ClassRegistryBuilder::metaConfig)
-            store.session(StorePartition.Meta).use { session ->
+            store.session().use { session ->
                 val context = CodecContext(
                     bootstrap, bootstrap.createCodecs(), session, StorePartition.Meta,
                 )
@@ -140,7 +140,7 @@ class MetadataBootstrapTest {
 
         metadata.remove(old.id)
         MemoryStore(objects, metadata).use { store ->
-            assertFailsWith<NoSuchElementException> { store.session(StorePartition.Meta).use { RegistryMetadata(it).load() } }
+            assertFailsWith<NoSuchElementException> { store.session().use { RegistryMetadata(it).load() } }
         }
     }
 
@@ -173,6 +173,35 @@ class MetadataBootstrapTest {
         buffer.flip()
         assertEquals(stored, ByteBufferDataSource(buffer).getStoredTypeRef())
         assertEquals(0, buffer.remaining())
+    }
+
+    @Test
+    fun propertyKindOverridesSurviveSchemaRestorationAtIndependentArgumentPaths() {
+        val initial = ClassRegistry.build {
+            referenceClass<Links> {
+                property(Links::map) {
+                    kind(TypeKind.ValueType)
+                    kind(TypeKind.SoftReferenceType, 0)
+                    kind(TypeKind.ValueType, 1)
+                }
+            }
+            referenceClass<GenericHolder> {
+                property(GenericHolder::value) { kind(TypeKind.SoftReferenceType, 1, 0) }
+            }
+        }
+        val history = StoredClassRegistry(initial.classes.map { checkNotNull(it.updatedVersion) })
+        val restored = ClassRegistry.fromStored(history) { referenceClasses(Links::class, GenericHolder::class) }
+        val note = restored.layoutFor(Note::class).id
+        val map = restored.layoutFor(Links::class).propertyLayouts.single { it.prop.name == "map" }.type
+        assertEquals(TypeKind.ValueType, map.typeKind)
+        val (key, value) = map.arguments
+        assertEquals(TypeKind.SoftReferenceType, key.typeKind)
+        assertEquals(TypeRefTarget.History(note.objectId), key.target)
+        assertEquals(TypeKind.ValueType, value.typeKind)
+        assertEquals(TypeRefTarget.Layout(note), value.target)
+        val nested = restored.layoutFor(GenericHolder::class).propertyLayouts.single().type.arguments[1].arguments.single()
+        assertEquals(TypeKind.SoftReferenceType, nested.typeKind)
+        assertEquals(TypeRefTarget.History(note.objectId), nested.target)
     }
 
     @Test

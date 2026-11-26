@@ -70,7 +70,7 @@ class DefaultClassValueCodec<T : Any>(
         context: CodecContext, property: PropertyLayout<T, V>, value: T, sink: DataSink, arguments: List<CodecArgument<*>>,
     ) {
         val argument = property.typeLayout.bind(context, arguments, property.prop.returnType.jvmErasure)
-        context.typeRefCodec(argument).encode(context, argument, property.prop.get(value), sink)
+        context.typeRefCodec(argument).encodeChecked(context, argument, property.prop.get(value), sink)
     }
 
     private fun <Child : T, V : Any> decodeProperty(

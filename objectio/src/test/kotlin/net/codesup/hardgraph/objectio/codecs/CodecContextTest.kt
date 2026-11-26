@@ -201,7 +201,7 @@ class CodecContextTest {
         val leafId = registry.layoutFor(Leaf::class).identityManager.obtainId(leaf)
         val holderRecord = store.load(holderId)
         assertEquals(holderLayout.id, holderRecord.type.typeId)
-        assertEquals(Byte.SIZE_BYTES + 2 * 20, holderRecord.bytes.size)
+        assertEquals(Byte.SIZE_BYTES + 2 * 32, holderRecord.bytes.size)
         StreamDataSource(ByteArrayInputStream(holderRecord.bytes)).use {
             assertEquals(leafId, it.nullable { getVersionId() })
             assertEquals(leafId, it.getVersionId())
@@ -249,9 +249,10 @@ class CodecContextTest {
         val record = store.load(id)
         val encoded = ByteBuffer.wrap(record.bytes)
         encoded.position(Byte.SIZE_BYTES) // Presence byte
-        assertEquals(leaf.id, VersionId(UUID(encoded.long, encoded.long), encoded.int.toUInt()))
+        assertEquals(leaf.id, VersionId(UUID(encoded.long, encoded.long), UUID(encoded.long, encoded.long)))
         encoded.position(Byte.SIZE_BYTES)
-        encoded.putLong(holder.id.objectId.mostSignificantBits).putLong(holder.id.objectId.leastSignificantBits).putInt(holder.id.id.toInt())
+        encoded.putLong(holder.id.objectId.mostSignificantBits).putLong(holder.id.objectId.leastSignificantBits)
+            .putLong(holder.id.revisionId.mostSignificantBits).putLong(holder.id.revisionId.leastSignificantBits)
         store.store(id, record.type, record.bytes)
         assertFailsWith<IllegalArgumentException> { context.forPartition(context.partition).load(id, codec) }
     }

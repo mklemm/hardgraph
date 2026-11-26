@@ -28,16 +28,21 @@ class VersionKeyType : BasicDataType<ByteArray>() {
     override fun createStorage(size: Int): Array<ByteArray?> = arrayOfNulls(size)
 
     internal companion object {
-        private const val KEY_SIZE = 20
+        private const val KEY_SIZE = 32
 
         fun encode(id: VersionId): ByteArray = ByteBuffer.allocate(KEY_SIZE)
             .putLong(id.objectId.mostSignificantBits)
             .putLong(id.objectId.leastSignificantBits)
-            .putInt(id.id.toInt())
+            .putLong(id.revisionId.mostSignificantBits)
+            .putLong(id.revisionId.leastSignificantBits)
             .array()
 
+        fun upperBound(objectId: UUID): ByteArray = ByteBuffer.allocate(KEY_SIZE)
+            .putLong(objectId.mostSignificantBits).putLong(objectId.leastSignificantBits)
+            .putLong(-1L).putLong(-1L).array()
+
         fun decode(key: ByteArray): VersionId = ByteBuffer.wrap(key).let {
-            VersionId(UUID(it.long, it.long), it.int.toUInt())
+            VersionId(UUID(it.long, it.long), UUID(it.long, it.long))
         }
     }
 }

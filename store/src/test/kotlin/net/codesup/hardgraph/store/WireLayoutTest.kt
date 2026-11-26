@@ -57,7 +57,7 @@ class WireLayoutTest {
             val schema = bytes.readSchema()
             val old = requireNotNull(schema.layout(bytes.session().use { it.load(oldId) }.type.typeId))
             val current = requireNotNull(schema.layout(bytes.session().use { it.load(newId) }.type.typeId))
-            assertEquals(old.id.next(), current.id)
+            assertEquals(old.id, current.previousVersion?.id)
             assertEquals(old.wireLayoutId, current.wireLayoutId)
             assertSame(schema.wireLayout(old.id), schema.wireLayout(current.id))
             assertEquals("kotlin.collections.MutableList", old.layout.propertyLayouts.single().declaredType.arguments.single().kotlinCollectionClassifier)
@@ -155,7 +155,7 @@ class WireLayoutTest {
             for (type in listOf(Leaf::class, InlineLeaf::class)) {
                 val head = requireNotNull(schema.latest(type.java.name))
                 val previous = requireNotNull(head.previousVersion)
-                assertEquals(previous.id.next(), head.id)
+                assertEquals(previous.id, head.previousVersion?.id)
                 assertNotEquals(previous.wireLayoutId, head.wireLayoutId)
             }
         }

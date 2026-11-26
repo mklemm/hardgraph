@@ -30,7 +30,7 @@ class StoredClassRegistry(classLayouts: List<StoredClassLayout>) {
     }
     val classLayouts: List<StoredClassLayout> = java.util.List.copyOf(byId.values)
     private val histories = this.classLayouts.groupBy { it.id.objectId }.mapValues { (_, versions) ->
-        java.util.List.copyOf(versions.sortedBy { it.id.id })
+        java.util.List.copyOf(versions.sortedBy { it.id })
     }
     private val heads = histories.values.map { it.last() }.groupBy { it.layout.className }.mapValues { (name, heads) ->
         check(heads.size == 1) { "Conflicting layout histories for $name" }

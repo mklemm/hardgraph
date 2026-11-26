@@ -165,7 +165,7 @@ internal fun <T : Any> ClassRegistryBuilder.registerCollection(type: KClass<T>, 
 }
 
 /** Opens a short-lived transaction to read committed metadata. */
-fun ByteStore.readSchema(): StoredSchema = session(StorePartition.Meta).use { it.readSchema() }
+fun ByteStore.readSchema(): StoredSchema = session().use { it.readSchema() }
 
 /** Reads the schema visible in this transaction. */
 fun ByteStoreSession.readSchema(): StoredSchema = RegistryMetadata(this).load()

@@ -15,6 +15,9 @@ import java.util.UUID
  *
  */
 interface ByteStoreSession: AutoCloseable {
+    /** Shared by all codec contexts and partitions participating in this transaction. */
+    val rollbackOnly: RollbackOnly
+
     /** Writes raw payload bytes for a source without outgoing hard references. */
     fun store(id: VersionId, type:StoredType, value: ByteArray, partition: StorePartition = StorePartition.Objects)
 
@@ -35,7 +38,13 @@ interface ByteStoreSession: AutoCloseable {
     fun load(id: VersionId, partition: StorePartition = StorePartition.Objects): StoredObject
 
     fun queryBytes(partition: StorePartition = StorePartition.Objects, predicate: (StoredType, VersionId, ByteArray) -> Boolean): List<Pair<VersionId,StoredObject>>
-    fun loadAll(storedType: StoredType, partition: StorePartition = StorePartition.Objects): List<Pair<VersionId,StoredObject>>
+    /** Scans for the exact layout revision and complete stored type argument tree. */
+    fun loadAll(storedType: StoredType, partition: StorePartition = StorePartition.Objects): List<Pair<VersionId, StoredObject>> =
+        queryBytes(partition) { type, _, _ -> type == storedType }
+
+    /** Scans all type instantiations of a single layout revision. */
+    fun loadAllByLayout(layoutId: VersionId, partition: StorePartition = StorePartition.Objects): List<Pair<VersionId, StoredObject>> =
+        queryBytes(partition) { type, _, _ -> type.typeId == layoutId }
 
     /** Persists all pending writes as a single transaction. */
     fun commit()

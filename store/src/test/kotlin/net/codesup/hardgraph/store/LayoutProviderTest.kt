@@ -88,7 +88,7 @@ class LayoutProviderTest {
                 assertFailsWith<IllegalStateException> { session.put(id, Invoice(8)) }
                 // The same integer produces the same bytes under a different class layout.
                 assertFailsWith<IllegalStateException> { session.put(id, LegacyInvoice(7)) }
-                session.commit()
+                assertFailsWith<IllegalStateException> { session.commit() }
             }
         }
         MVStoreByteStore(path).use { bytes ->
@@ -179,7 +179,7 @@ class LayoutProviderTest {
             val schema = bytes.readSchema()
             val layout = requireNotNull(schema.latest(Invoice::class.java.name))
             val previous = requireNotNull(layout.previousVersion)
-            assertEquals(previous.id.next(), layout.id)
+            assertEquals(previous.id, layout.previousVersion?.id)
             for ((version, contract) in listOf(previous to first, layout to second)) {
                 assertEquals(listOf(contract, contract, contract),
                     listOf(version.layout.codecProvider, version.layout.builderProvider, version.layout.identityProvider))

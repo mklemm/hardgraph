@@ -38,6 +38,17 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
 
     private val classes = mutableMapOf<KClass<*>, ClassLayoutBuilder<*>>()
 
+    private var bootstrapIds = false
+
+    internal fun withBootstrapIds(configure: ClassRegistryBuilder.() -> Unit) {
+        bootstrapIds = true
+        try {
+            configure()
+        } finally {
+            bootstrapIds = false
+        }
+    }
+
     private var explicitModel: Set<KClass<*>>? = null
     private var recordingModel: MutableSet<KClass<*>>? = null
 
@@ -93,13 +104,19 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
     internal var objectBuilderStrategy: ObjectBuilderStrategy = ValueConstructorObjectBuilderStrategy()
     internal var codecStrategy: CodecStrategy = DefaultClassValueCodecStrategy()
 
+    internal fun currentLayoutId(target: TypeRefTarget.History): VersionId {
+        classes.values.firstOrNull { it.id.objectId == target.objectId }?.let { return it.id }
+        val name = history?.history(target.objectId)?.lastOrNull()?.layout?.className
+        return classLayoutBuilder(requireNotNull(name?.let(::availableClass)) { "Unknown class history $target" }).id
+    }
+
     internal fun <T : Any> classLayoutBuilder(kClass: KClass<T>, fixedId: UUID? = null): ClassLayoutBuilder<T> {
         recordingModel?.add(kClass)
         val builder = classes.getOrPut(kClass) {
             heads[kClass.java.name]?.let { ClassLayoutBuilder.fromStored(this, kClass, it) }
                 ?: ClassLayoutBuilder(this, VersionId(UUID.randomUUID()), kClass)
         }
-        fixedId?.let(builder::useFixedId)
+        if (fixedId != null) builder.useFixedId(fixedId, bootstrapIds)
         check(builder.kClass == kClass)
         @Suppress("UNCHECKED_CAST")
         return builder as ClassLayoutBuilder<T>
@@ -205,7 +222,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
             require(range != null || versions.size <= 1) {
                 "Multiple stored layouts for $name. Specify a revision range for ${builder.kClass.java.name}"
             }
-            val matches = versions.filter { range == null || it.id.id in range }
+            val matches = versions.asReversed().filterIndexed { ordinal, _ -> range == null || ordinal.toUInt() in range }
             require(matches.isNotEmpty()) { "No stored layout matches $name for ${builder.kClass.java.name}" }
             for (version in matches) {
                 val previous = bindingClasses.put(version.id, builder.kClass)

@@ -32,17 +32,31 @@ MVStoreByteStore(Path.of("notes.mv")).use { bytes ->
 }
 ```
 
-Commit and rollback end the session. Closing an open MVStore session rolls back pending writes. The local session API also exposes `find`, `findAll`, `query`, and `delete`.
+Commit and rollback end the session. If graph encoding fails, the transaction becomes rollback-only. Attempting to commit then discards all pending writes, including earlier successful puts, and throws. Closing an open MVStore session rolls back pending writes. The local session API also exposes `find`, `findAll`, `query`, and `delete`.
 
 ### Revisions and references
 
-New histories start at revision zero. To store an updated value under the same history, call `session.put(id.next(), updatedValue)` using the earlier `VersionId`. Read a particular revision with `get` or the highest visible revision with `getLatest(id.objectId, Note::class)`.
+Each revision has a UUIDv7. To append to an existing history, use `val updatedId = session.put(id.next(), updatedValue)`. Keep the returned ID for subsequent exact reads. Each call to `next()` allocates a fresh revision. Read a particular revision with `get` or the highest visible revision with `getLatest(id.objectId, Note::class)`.
 
 Reference properties are hard by default. To make a property follow the latest available revision, call `softReference()` in its `property(...)` block when configuring the class registry. A soft reference is resolved when its containing object is first read in a session. Opening a fresh session resolves it again. Direct `getLatest` calls check the latest visible revision each time.
 
+Inside `property(...)`, use `kind(TypeKind.ValueType)` for the property itself or pass zero-based type argument indices to select a nested type. For a `Map<K, List<V>>`, `kind(TypeKind.ReferenceType, 0)` selects `K` and `kind(TypeKind.SoftReferenceType, 1, 0)` selects `V`. Custom generic types use the same declaration-order paths.
+
+The same edge builder is available inside `property(...) { type { ... } }` and `contentSlot(index) { ... }`. Content slot indices count leaves in depth-first wire order. For example, a codec for `Rows<T>` can describe a repeated group with two slots bound to parameter zero. Its registration can then select different reference policies for those slots:
+
+```kotlin
+referenceClass<Rows<*>> {
+    providers(rowsCodec, rowsBuilder)
+    contentSlot(0) { hardReference() }
+    contentSlot(1) { softReference() }
+}
+```
+
+Use `argument(index) { ... }` to refine nested generic arguments, `target<MyType>()` to select a concrete wire type, and `nullable(false)` to require a value. The property retains its reflected Kotlin declaration in the schema.
+
 Explicit `put` calls pin the stored revision by default. Use `topLevel = false` to write without adding a pin. Nodes written while traversing references start unpinned. `pin(id)` and `unpin(id)` change an existing revision's root status transactionally and report whether it changed. `isPinned(id)` reads that status. Unpinning only changes the root flag. Deleting a revision releases its pin and collects it when its incoming hard-reference count is zero. Collection releases its outgoing references in the same transaction. Shared and pinned children survive. Soft references do not retain a revision, and unreachable cycles require separate collection. Custom codecs writing an exact reference directly should use `CodecContext.writeHardReference`. Codecs using a hard-reference type slot already register the edge.
 
-Both MVStore partitions use 20-byte keys consisting of the 16-byte history UUID and a four-byte big-endian unsigned revision. MVStore rejects files created before declared Kotlin collection classifiers were introduced. Use a fresh store with this development format.
+Both MVStore partitions use 32-byte keys consisting of the 16-byte history UUID followed by the 16-byte revision UUIDv7 in network byte order. The highest unsigned bytewise key in a history determines its latest visible revision. Hard references store both UUIDs and soft references store only the history UUID. Use a fresh store with this development format.
 
 ### Publishing a model before writing objects
 
@@ -117,7 +131,7 @@ For historical scalar encodings use `simpleCodecProviders { ... }`; multiple wir
 
 ### Reading historical classes
 
-Register a compatibility class by the stored JVM binary name and, for a multi-version layout history, an inclusive range of layout revisions.
+Register a compatibility class by the stored JVM binary name and, for a multi-version layout history, an inclusive range of zero-based positions along the stored predecessor chain, oldest first.
 
 ```kotlin
 val objects = bytes.objectStore {
@@ -137,7 +151,7 @@ Use `session.get(oldId, OldReceipt::class)` to read the old revision, then `sess
 | UUID identity and graph updates (§§4–6) | Default identity managers keep per-layout instance-to-version maps using reference equality and generate random history UUIDs. Hard references encode the exact version, and soft references encode the history UUID and resolve the latest visible revision. Reads of the same version within a session reuse its decoded instance. | Automatic identity transfer to immutable copies, matching original and replacement graph nodes, a graph-update API, compact internal reference IDs, and cyclic graphs. The loader explicitly rejects recursive construction. |
 | Binary format (§7) | Layout-ordered payloads omit property names. The codecs support signed and unsigned fixed-width integers, floating point, length-prefixed UTF-8 strings, nullable markers, arrays, collections, maps, and custom types. Final inline types omit runtime tags, polymorphic inline values carry a layout version ID, and stored references resolve their type from the target record. Each MVStore record has a header containing a format marker, layout version ID, and any generic type metadata. | Schema-selected UTF-16 or UTF-32, the illustrated null bitmap and variable-width integer encoding, and canonical encoding rules for unordered collections, Unicode normalization, and floating-point edge cases. |
 | Schema registry and evolution (§8) | Class layout metadata persists separately from object payloads. Stored layouts describe payload encoding, inline tagging, enum symbols, and ordered fields with nullability, storage kind, and generic arguments. Versions increment under the same layout history UUID and link to predecessors. Tests read records written with different compatible layout versions after reopening the store. Custom runtime provider contracts can be restored by role and exact version. | Stable property IDs, and general schema migrations. Historical decoding still resolves stored property names against the registered JVM class and uses the current construction machinery. |
-| Functional secondary indexes (§9) | `query` applies a predicate to decoded records, and `findAll` filters by stored layout ID. Both use scans. | Persisted computed keys and versioned index definitions, atomic index maintenance, index-backed queries, and rebuilding. |
+| Functional secondary indexes (§9) | `query` applies a predicate to decoded records, and `findAll(StoredType)` matches the layout revision and complete type arguments. Use `findAllByLayout(layoutId)` for all instantiations of one layout revision. These operations use scans. | Persisted computed keys and versioned index definitions, atomic index maintenance, index-backed queries, and rebuilding. |
 | Structural optimistic concurrency (§§10, 16) | MVStore provides storage transactions. `ServerSession` checks for conflicting class layout versions at commit. | Entity base revisions, structural stale-write detection, atomic validation of entity revisions, ABA detection, and three-way property merges. The layout check applies to schema metadata. |
 | ChangeSets, revisions, and content hashing (§§5, 11, 15) | Multiple revisions can coexist under one history UUID. Applications write a chosen revision with `put(versionId, value)`. | Automatic revision assignment for updates, unchanged-state detection, content hashes, property ChangeSets, commit IDs, and a transactional change log. |
 | Enhancement and lazy loading (§§12–13) | Registry configuration and reflection handle the default object construction and identity binding. References resolve during decoding. | A bytecode enhancer or compiler plugin, instrumented identity or base-revision fields, transparent lazy references, prefetch, and batch resolution. |

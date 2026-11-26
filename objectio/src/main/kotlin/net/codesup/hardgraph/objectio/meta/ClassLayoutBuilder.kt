@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.objectio.meta
 
+import net.codesup.hardgraph.objectio.meta.persistent.mapSlots
 import net.codesup.hardgraph.objectio.meta.persistent.providerKey
 import net.codesup.hardgraph.objectio.meta.persistent.InlineTypeTag
 import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
@@ -68,7 +69,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     internal var historicVersions: UIntRange? = null
         private set
 
-    /** Use this JVM class to read the selected stored layouts. Omit the range for a single-layout history. */
+    /** Select layouts by zero-based position along their predecessor chain, starting with the oldest. */
     fun historicName(name: String, versions: UIntRange? = null) {
         require(name.isNotBlank() && versions?.isEmpty() != true)
         require(historicClassName == null) { "A historic name is already registered for ${kClass.java.name}" }
@@ -81,6 +82,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     private var identityId: ProviderId? = null
 
     fun codecProvider(id: ProviderId) {
+        useStoredContent = false
         codecFactory = null
         codecId = id
     }
@@ -93,6 +95,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         identityId = id
     }
 
+    private var useStoredContent = storedVersion != null
     private var codecFactory: CodecFactory<T>? = null
     private var objectBuilderFactory: ObjectBuilderFactory<T>? = null
     private val builtInSequence = kClass == Map::class || kClass == HashMap::class ||
@@ -106,13 +109,16 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     var id: VersionId = initialId
         private set
 
-    internal fun useFixedId(fixedId: UUID) {
+    internal fun useFixedId(fixedId: UUID, bootstrap: Boolean) {
         require(this.fixedId == null || this.fixedId == fixedId) { "Conflicting fixed IDs for ${kClass.qualifiedName}" }
         this.fixedId = fixedId
         require(storedVersion == null || storedVersion.id.objectId == fixedId) {
             "Fixed ID for ${kClass.qualifiedName} differs from its stored history"
         }
-        if (storedVersion == null) id = VersionId(fixedId)
+        if (storedVersion == null) {
+            if (bootstrap) id = VersionId.bootstrap(fixedId)
+            else if (id.objectId != fixedId) id = VersionId(fixedId)
+        }
     }
 
     internal fun advanceVersion(layout: ClassLayout<*>): Boolean {
@@ -127,8 +133,27 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     private val properties: Map<KProperty1<T, *>, PropertyLayoutBuilder<T, out Any>> by lazy {
         val storedProperties = storedVersion?.layout?.propertyLayouts.orEmpty().associateBy { it.name }
         kClass.declaredMemberProperties.associateWith { property ->
-            PropertyLayoutBuilder(registryBuilder, kClass, property, storedProperties[property.name]?.type)
+            PropertyLayoutBuilder(registryBuilder, kClass, property, storedProperties[property.name])
         }
+    }
+
+    private val slotBuilders = mutableMapOf<Int, TypeRefLayoutBuilder>()
+
+    /** Refines a leaf in the codec's content descriptor. Slots are numbered in depth-first wire order. */
+    fun contentSlot(index: Int, configure: TypeRefLayoutBuilder.() -> Unit) {
+        require(index >= 0) { "Negative content slot $index" }
+        slotBuilders.getOrPut(index, ::TypeRefLayoutBuilder).configure()
+    }
+
+    private fun configureContent(encoding: PayloadEncoding): PayloadEncoding {
+        if (slotBuilders.isEmpty()) return encoding
+        require(encoding is PayloadEncoding.Content) { "No content slots on ${kClass.java.name}" }
+        var index = 0
+        val root = encoding.root.mapSlots { slot ->
+            slotBuilders[index++]?.resolve(registryBuilder, kClass, slot) ?: slot
+        }
+        require(slotBuilders.keys.all { it < index }) { "Unknown content slot on ${kClass.java.name} ($index slots)" }
+        return PayloadEncoding.Content(root)
     }
 
     /** Registers both factories and selects their respective provider IDs for this layout. */
@@ -139,6 +164,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     }
 
     fun setCodecFactory(factory: CodecFactory<T>): ClassLayoutBuilder<T> {
+        useStoredContent = false
         codecId = factory.providerId
         codecId?.let { registryBuilder.codecProvider(it, kClass) { factory } }
         this.codecFactory = factory
@@ -238,6 +264,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     /** Apply the stored selection over bootstrap defaults, before application overrides are configured. */
     internal fun restoreProviderSelections() {
         val stored = storedVersion?.layout ?: return
+        useStoredContent = true
         if (stored.codecProvider != null || stored.rawCodecOverride || stored.payloadEncoding is PayloadEncoding.Codec) {
             codecFactory = null
         }
@@ -266,8 +293,6 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         }
     }
 
-    internal fun propertyPayloadEncoding(): PayloadEncoding = writeCodecFactory().payloadEncoding(kClass)
-
     internal fun buildWriteLayout(): ClassLayout<T> {
         val stored = storedVersion?.layout
         val selectedCodecId = codecId ?: stored?.codecProvider?.takeIf { codecFactory == null && customFormat == null }
@@ -275,7 +300,12 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         val selectedIdentityId = identityId ?: stored?.identityProvider?.takeIf { identityManager == null }
         val selectedCodecFactory = writeCodecFactory()
         val configuredCodec = OverrideCodecFactory(selectedCodecFactory, customEncoder, customDecoder, customFormat)
-        val encoding = configuredCodec.payloadEncoding(kClass)
+        val factoryEncoding = configuredCodec.payloadEncoding(kClass)
+        val inheritedContent = stored?.payloadEncoding as? PayloadEncoding.Content
+        val baseEncoding = if (useStoredContent && inheritedContent != null && factoryEncoding is PayloadEncoding.Content)
+            PayloadEncoding.Content(inheritedContent.root.mapSlots(registryBuilder::refreshWireType))
+        else factoryEncoding
+        val encoding = configureContent(baseEncoding)
         val constructionEncoding = if (customEncoder != null || customDecoder != null) selectedCodecFactory.payloadEncoding(kClass) else encoding
         val builderFactory = selectedBuilderId?.let { builder(it, id) } ?: builderFactory(constructionEncoding)
         val manager = selectedIdentityId?.let { identity(it, id) } ?: identityManager ?: registryBuilder.identityManagerFactory.identityManager()

@@ -11,7 +11,7 @@ import net.codesup.hardgraph.objectio.DataSource
 import kotlin.reflect.KClass
 
 /** Inline objects have no stored object ID. */
-val inlineObjectId = VersionId(java.util.UUID(0, 0))
+val inlineObjectId = VersionId.bootstrap(java.util.UUID(0, 0))
 
 /**
  * Reads and writes the payload of a value of [valueClass]. The context supplies storage access

@@ -26,10 +26,11 @@ class ServerSession internal constructor(
 ) :
     Session {
     override fun commit() {
+        storeSession.rollbackOnly.checkCommit(::rollback)
         synchronized(service.byteStore) {
             val pending = codecContext.schemaChanges.revisions
             if (pending.isNotEmpty()) {
-                val current = service.byteStore.session(StorePartition.Meta).use { RegistryMetadata(it).load().currentLayouts() }
+                val current = service.byteStore.session().use { RegistryMetadata(it).load().currentLayouts() }
                 for (version in pending) {
                     val name = version.layout.className
                     val existing = current[name]
@@ -37,8 +38,13 @@ class ServerSession internal constructor(
                         "Layout ID for $name changed since the registry was opened"
                     }
                 }
-                for (version in pending) {
-                    if (current[version.layout.className] != version) codecContext.writeLayout(version)
+                try {
+                    for (version in pending) {
+                        if (current[version.layout.className] != version) codecContext.writeLayout(version)
+                    }
+                } catch (failure: Throwable) {
+                    runCatching { rollback() }.exceptionOrNull()?.let(failure::addSuppressed)
+                    throw failure
                 }
             }
             storeSession.commit()
@@ -50,7 +56,11 @@ class ServerSession internal constructor(
     override fun latestId(objectId: UUID): VersionId? = storeSession.latestId(objectId, codecContext.partition)
 
     override fun <T : Any> put(id: VersionId, value: T, topLevel: Boolean): VersionId =
-        codecContext.store(id, value).also { if (topLevel) pin(it) }
+        codecContext.store(id, value).also { pinRoot(it, topLevel) }
+
+    private fun pinRoot(id: VersionId, topLevel: Boolean) {
+        if (topLevel) storeSession.rollbackOnly.graphWrite { pin(id) }
+    }
 
     override fun pin(id: VersionId): Boolean = storeSession.setPinned(id, true, codecContext.partition)
 
@@ -83,11 +93,14 @@ class ServerSession internal constructor(
         return codecContext.findAll(type)
     }
 
+    override fun <T : Any> findAllByLayout(layoutId: VersionId): List<Pair<VersionId, T>> =
+        codecContext.findAllByLayout(layoutId)
+
     override fun <T : Any> put(value: T, topLevel: Boolean): VersionId =
-        codecContext.store(value).also { if (topLevel) pin(it) }
+        codecContext.store(value).also { pinRoot(it, topLevel) }
 
     override fun <T : Any> put(value: T, type: TypeRef<T>, topLevel: Boolean): VersionId =
-        codecContext.store(value, type).also { if (topLevel) pin(it) }
+        codecContext.store(value, type).also { pinRoot(it, topLevel) }
 
     override fun delete(id: VersionId) {
         storeSession.delete(id, codecContext.partition).forEach(codecContext.readCache::evict)

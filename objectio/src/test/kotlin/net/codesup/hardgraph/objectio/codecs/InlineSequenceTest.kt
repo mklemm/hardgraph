@@ -180,7 +180,7 @@ class InlineSequenceTest {
             StoredTypeRef(checkNotNull(PrimitiveCodecs.idFor(String::class)), true, TypeKind.Primitive),
         ), record.type)
         assertEquals(2, fixture.recordCount)
-        assertEquals(2 * 20, store.load(holderId).bytes.size)
+        assertEquals(2 * 32, store.load(holderId).bytes.size)
 
         val restored = writer.load(holderId, StoredSequences::class)
         assertEquals(list, restored.first)
@@ -230,7 +230,7 @@ class InlineSequenceTest {
             referenceClass(Entity::class) {}
             referenceClass(MixedElementKinds::class) {
                 property(MixedElementKinds::inlineValues) {
-                    elementTypeKind = TypeKind.ValueType
+                    kind(TypeKind.ValueType, 0)
                 }
             }
         }
@@ -247,7 +247,7 @@ class InlineSequenceTest {
         assertEquals(StoredType(containerType, StoredTypeRef(entityType, true, TypeKind.ValueType)), inlineRecord.type)
         assertEquals(StoredType(containerType, StoredTypeRef(entityType, true, TypeKind.ReferenceType)), referenceRecord.type)
         assertEquals(Int.SIZE_BYTES * 2 + Byte.SIZE_BYTES * 2, inlineRecord.bytes.size)
-        assertEquals(Int.SIZE_BYTES + 20 + Byte.SIZE_BYTES * 2, referenceRecord.bytes.size)
+        assertEquals(Int.SIZE_BYTES + 32 + Byte.SIZE_BYTES * 2, referenceRecord.bytes.size)
         assertEquals(4, fixture.recordCount)
 
         val restored = writer.load(id, MixedElementKinds::class)

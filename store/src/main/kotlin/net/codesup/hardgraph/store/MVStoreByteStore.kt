@@ -7,7 +7,6 @@ package net.codesup.hardgraph.store
 
 import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.store.ByteStore
-import net.codesup.hardgraph.objectio.store.StorePartition
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StoredType
 import org.h2.mvstore.MVStore
@@ -27,36 +26,6 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
         .open()
 
     private val transactions = try {
-        check(!database.hasMap("hardgraph.objects.tx") && !database.hasMap("hardgraph.types.tx")) {
-            "This file uses legacy Hardgraph UUID keys and requires migration"
-        }
-        check(!database.hasMap("hardgraph.objects.v3.tx") && !database.hasMap("hardgraph.types.v3.tx")) {
-            "This file predates stored wire descriptors"
-        }
-        check(!database.hasMap("hardgraph.objects.v5.tx") && !database.hasMap("hardgraph.types.v5.tx")) {
-            "This file predates stored provider bindings"
-        }
-        check(!database.hasMap("hardgraph.objects.v6.tx") && !database.hasMap("hardgraph.types.v6.tx")) {
-            "This file predates stored type-parameter declarations"
-        }
-        check(!database.hasMap("hardgraph.objects.v7.tx") && !database.hasMap("hardgraph.types.v7.tx")) {
-            "This file predates versioned supertype layouts"
-        }
-        check(!database.hasMap("hardgraph.objects.v8.tx") && !database.hasMap("hardgraph.types.v8.tx")) {
-            "This file predates declared property type projections"
-        }
-        check(!database.hasMap("hardgraph.objects.v9.tx") && !database.hasMap("hardgraph.types.v9.tx")) {
-            "This file predates stored class kinds and modality"
-        }
-        check(!database.hasMap("hardgraph.objects.v10.tx") && !database.hasMap("hardgraph.types.v10.tx")) {
-            "This file predates stored property modifiers"
-        }
-        check(!database.hasMap("hardgraph.objects.v11.tx") && !database.hasMap("hardgraph.types.v11.tx")) {
-            "This file predates declared Kotlin collection classifiers"
-        }
-        check(!database.hasMap("hardgraph.objects.v12.tx") && !database.hasMap("hardgraph.types.v12.tx")) {
-            "This file predates hard-reference counts"
-        }
         TransactionStore(database).also {
             it.init()
             it.endLeftoverTransactions()
@@ -66,13 +35,14 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
         throw failure
     }
 
+    private val lifecycleLock = Any()
     private val sessions = mutableSetOf<MVSession>()
     private var closed = false
 
-    override fun session(partition: StorePartition): MVSession {
+    override fun session(): MVSession = synchronized(lifecycleLock) {
         check(!closed) { "Object store is closed" }
         val transaction = transactions.begin()
-        return try {
+        try {
             MVSession(database, transaction, transaction.openObjectMap(), transaction.openTypeMap(), ::removeSession)
                 .also { sessions.add(it) }
         } catch (failure: Throwable) {
@@ -85,13 +55,12 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
         }
     }
 
-    @Synchronized
     private fun removeSession(session: MVSession) {
-        sessions.remove(session)
+        synchronized(lifecycleLock) { sessions.remove(session) }
     }
 
     override fun close() {
-        val openSessions = synchronized(this) {
+        val openSessions = synchronized(lifecycleLock) {
             if (closed) return
             closed = true
             sessions.toList()
@@ -114,7 +83,7 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
         openMap(TRANSACTIONAL_TYPE_MAP_NAME, VersionKeyType(), ByteArrayDataType.INSTANCE) as TransactionMap<ByteArray, ByteArray>
 
     private companion object {
-        const val TRANSACTIONAL_MAP_NAME = "hardgraph.objects.v13.tx"
-        const val TRANSACTIONAL_TYPE_MAP_NAME = "hardgraph.types.v13.tx"
+        const val TRANSACTIONAL_MAP_NAME = "hardgraph.objects.v14.tx"
+        const val TRANSACTIONAL_TYPE_MAP_NAME = "hardgraph.types.v14.tx"
     }
 }

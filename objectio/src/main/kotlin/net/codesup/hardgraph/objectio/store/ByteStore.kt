@@ -6,9 +6,8 @@
 package net.codesup.hardgraph.objectio.store
 
 /**
- * Provides access to raw object and metadata records and opens transactional sessions for the
- * selected partition.
+ * Opens transactions spanning object and metadata records. Each record operation selects its partition.
  */
 interface ByteStore: AutoCloseable {
-    fun session(partition:StorePartition = StorePartition.Objects): ByteStoreSession
+    fun session(): ByteStoreSession
 }

@@ -29,8 +29,9 @@ class ObjectStore internal constructor(
         }
     }
 
+    /** Selects the codec context used to read and write typed values in this partition. */
     fun session(partition: StorePartition = StorePartition.Objects): ServerSession {
-        val storeSession = byteStore.session(partition)
+        val storeSession = byteStore.session()
         val codecContext = if (partition == StorePartition.Meta) RegistryMetadata.context(storeSession, cacheSessionReads = true) else CodecContext(
             classRegistry,
             codecRegistry,

@@ -20,7 +20,7 @@ data class StoredClassLayout(
 ) : Identifiable {
     init {
         require(wireLayoutId == id || wireLayoutId == previousVersion?.wireLayoutId) { "Unknown wire layout $wireLayoutId for schema $id" }
-        require(previousVersion == null || previousVersion.id.next() == id) {
+        require(previousVersion == null || (previousVersion.id.objectId == id.objectId && previousVersion.id < id)) {
             "Layout version $id must directly follow its predecessor"
         }
     }

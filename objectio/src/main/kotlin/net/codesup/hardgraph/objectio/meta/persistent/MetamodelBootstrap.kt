@@ -10,7 +10,7 @@ import net.codesup.hardgraph.objectio.codecs.impl.SingletonObjectBuilderFactory
 import net.codesup.hardgraph.objectio.meta.*
 import net.codesup.hardgraph.objectio.store.registerCollection
 
-internal fun ClassRegistryBuilder.metaConfig() {
+internal fun ClassRegistryBuilder.metaConfig() = withBootstrapIds {
     referenceClass<Any>(metadataLayoutId("any"))
     registerCollection(List::class, metadataLayoutId("list"))
     registerCollection(ArrayList::class, metadataLayoutId("array-list"))

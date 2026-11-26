@@ -29,7 +29,11 @@ interface Session: AutoCloseable {
     fun <T:Any> find(id: VersionId, kClass: KClass<T>): T?
     fun <T:Any> get(id: VersionId, kClass: KClass<T>): T
     fun <T: Any> query(predicate: (StoredType, VersionId, T) -> Boolean): List<Pair<VersionId,T>>
-    fun <T: Any> findAll(type: StoredType): List<Pair<VersionId,T>>
+    /** Finds records whose layout revision and all stored type arguments match. */
+    fun <T : Any> findAll(type: StoredType): List<Pair<VersionId, T>>
+
+    /** Finds records of a layout revision across all generic instantiations. */
+    fun <T : Any> findAllByLayout(layoutId: VersionId): List<Pair<VersionId, T>>
     /** Writes a revision and optionally pins it as a root. An existing pin is preserved. */
     fun <T : Any> put(value: T, topLevel: Boolean = true): VersionId
     /** Writes using the supplied class layout and concrete type arguments, optionally pinning the revision. */
