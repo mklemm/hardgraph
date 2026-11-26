@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs.impl
 
 import net.codesup.hardgraph.objectio.store.VersionId
@@ -15,6 +20,10 @@ import kotlin.reflect.KProperty1
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.jvm.jvmErasure
 
+/**
+ * Writes properties in layout order and supplies decoded field values to the object builder,
+ * including fields inherited from stored supertype layouts.
+ */
 class DefaultClassValueCodec<T : Any>(
     override val supportedClassLayout: ClassLayout<T>,
     registry: ClassRegistry? = null,

@@ -1,7 +1,16 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.store
 
 import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
 
+/**
+ * Identifies a record’s exact schema revision and the concrete generic arguments supplied when
+ * its payload was encoded.
+ */
 data class StoredType(
     val typeId: VersionId,
     val arguments: List<StoredTypeRef> = emptyList(),

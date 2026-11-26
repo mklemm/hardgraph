@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.store.VersionId
@@ -7,6 +12,10 @@ import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.Decoder
 import net.codesup.hardgraph.objectio.meta.Encoder
 
+/**
+ * Uses a supplied encoder or decoder for a class payload and delegates each unspecified
+ * direction to the underlying codec.
+ */
 class OverrideCodec<T : Any>(
     val delegateCodec: ClassValueCodec<T>,
     val encoder: Encoder<T>?,

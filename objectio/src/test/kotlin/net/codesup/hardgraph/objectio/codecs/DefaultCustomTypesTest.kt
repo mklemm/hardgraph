@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
@@ -16,6 +21,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
+/**
+ * Verifies round trips for registered scalar formats, collections, and automatically discovered
+ * enums.
+ */
 class DefaultCustomTypesTest {
     @Test
     fun roundsTripAutomaticallyDiscoveredEnums() {

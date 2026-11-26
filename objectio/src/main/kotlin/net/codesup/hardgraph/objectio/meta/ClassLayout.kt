@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.meta.persistent.InlineTypeTag
@@ -18,6 +23,9 @@ import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.full.memberProperties
 
 /**
+ * Binds an exact schema revision to its JVM class, properties, codec factory, construction
+ * strategy, and identity manager.
+ *
  * @author Mirko Klemm 2026-11-20
  *
  */

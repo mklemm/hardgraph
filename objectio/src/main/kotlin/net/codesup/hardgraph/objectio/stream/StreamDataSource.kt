@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.stream
 
 import net.codesup.hardgraph.objectio.DataSource
@@ -5,6 +10,9 @@ import java.io.DataInputStream
 import java.io.InputStream
 
 /**
+ * Reads Hardgraph’s binary representation from an input stream and closes the underlying stream
+ * when closed.
+ *
  * @author Mirko Klemm 2026-11-21
  *
  */

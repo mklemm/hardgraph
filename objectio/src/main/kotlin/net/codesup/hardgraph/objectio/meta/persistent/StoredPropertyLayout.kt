@@ -1,9 +1,18 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.meta.persistent
 
 import kotlin.reflect.KVisibility
 import net.codesup.hardgraph.objectio.meta.TypeBound
 import net.codesup.hardgraph.objectio.meta.TypeRefTarget
 
+/**
+ * Describes a persisted field by name, codec type, declared Kotlin type, visibility, and
+ * mutability.
+ */
 data class StoredPropertyLayout(
     val name: String,
     val type: StoredTypeRef,

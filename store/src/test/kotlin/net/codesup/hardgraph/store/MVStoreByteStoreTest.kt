@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.store
 
 import net.codesup.hardgraph.objectio.store.VersionId
@@ -47,6 +52,10 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
+/**
+ * Exercises MVStore transactions, revision identity, graph reads, and schema publication through
+ * the storage and session APIs.
+ */
 class MVStoreByteStoreTest {
     @TempDir
     lateinit var directory: Path

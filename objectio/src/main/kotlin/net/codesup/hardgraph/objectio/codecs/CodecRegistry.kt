@@ -1,8 +1,17 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 
+/**
+ * Looks up codecs by exact layout revision and obtains codecs for deferred historical bindings
+ * when a reader needs them.
+ */
 class CodecRegistry internal constructor(
     private val entries: Map<VersionId, ClassValueCodec<*>>,
     private val builder: CodecRegistryBuilder,

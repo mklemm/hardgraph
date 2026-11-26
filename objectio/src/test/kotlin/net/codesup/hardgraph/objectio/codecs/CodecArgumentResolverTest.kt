@@ -1,9 +1,18 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import net.codesup.hardgraph.objectio.meta.*
 import kotlin.test.*
 
+/**
+ * Checks substitution of nested generic parameters and rejection of invalid bindings without
+ * opening a store.
+ */
 class CodecArgumentResolverTest {
     data class Box<T>(val item: T)
 

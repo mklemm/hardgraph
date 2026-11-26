@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.meta.persistent
 
 import net.codesup.hardgraph.objectio.meta.ClassKind
@@ -7,6 +12,10 @@ import net.codesup.hardgraph.objectio.meta.TypeBound
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.meta.TypeParameter
 
+/**
+ * Describes one schema revision independently of its JVM binding, including declared fields and
+ * supertypes, payload encoding, and provider selections.
+ */
 data class StoredClassLayoutStructure(
     val className: String,
     val propertyLayouts: List<StoredPropertyLayout>,

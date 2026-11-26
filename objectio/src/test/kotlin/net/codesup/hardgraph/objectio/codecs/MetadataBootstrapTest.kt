@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.store.VersionId
@@ -32,6 +37,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertSame
 
+/**
+ * Verifies that bootstrap codecs persist and restore layout descriptors and their dependencies
+ * across registry construction.
+ */
 class MetadataBootstrapTest {
     @Test
     fun restoresStarAsTheExistingSingletonAfterReopen() {

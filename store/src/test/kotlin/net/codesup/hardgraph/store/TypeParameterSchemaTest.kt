@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.store
 
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
@@ -8,6 +13,10 @@ import java.nio.file.Path
 import kotlin.reflect.KVariance
 import kotlin.test.*
 
+/**
+ * Checks that type parameters, bounds, projections, and collection classifiers survive
+ * publication and reopening.
+ */
 class TypeParameterSchemaTest {
     @TempDir lateinit var directory: Path
 

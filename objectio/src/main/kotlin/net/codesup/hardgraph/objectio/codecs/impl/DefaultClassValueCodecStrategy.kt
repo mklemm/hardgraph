@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs.impl
 
 import net.codesup.hardgraph.objectio.codecs.CodecFactory
@@ -7,6 +12,9 @@ import net.codesup.hardgraph.objectio.codecs.SimpleCodecRegistry
 import kotlin.reflect.KClass
 
 /**
+ * Selects a name-based codec for enum classes and the standard class codec factory for other
+ * types.
+ *
  * @author Mirko Klemm 2026-11-21
  *
  */

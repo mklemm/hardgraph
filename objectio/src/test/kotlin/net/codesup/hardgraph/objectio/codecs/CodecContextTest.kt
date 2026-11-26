@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.store.VersionId
@@ -14,6 +19,10 @@ import java.nio.ByteBuffer
 import java.util.*
 import kotlin.test.*
 
+/**
+ * Exercises codec selection and graph reconstruction through the same context operations
+ * available to application codecs.
+ */
 class CodecContextTest {
     @Test
     fun usesTheSameSingletonForReferencesAndInlineValues() {

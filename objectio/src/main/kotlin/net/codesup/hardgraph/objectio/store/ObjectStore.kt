@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.store
 
 import net.codesup.hardgraph.objectio.meta.persistent.RegistryMetadata
@@ -6,6 +11,10 @@ import net.codesup.hardgraph.objectio.codecs.CodecRegistry
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 
+/**
+ * Opens typed sessions over a byte store and can explicitly publish the registered model before
+ * any domain objects are written.
+ */
 class ObjectStore internal constructor(
     val byteStore: ByteStore,
     val classRegistry: ClassRegistry,

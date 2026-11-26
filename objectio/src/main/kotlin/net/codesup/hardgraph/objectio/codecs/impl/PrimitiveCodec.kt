@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs.impl
 
 import net.codesup.hardgraph.objectio.store.VersionId
@@ -8,6 +13,10 @@ import net.codesup.hardgraph.objectio.codecs.CodecArgument
 import net.codesup.hardgraph.objectio.codecs.ValueCodec
 import kotlin.reflect.KClass
 
+/**
+ * Pairs a scalar type’s fixed ID with its binary read and write operations, including the
+ * nullable representation.
+ */
 class PrimitiveCodec<T : Any> internal constructor(
     val typeId: VersionId,
     val type: KClass<T>,

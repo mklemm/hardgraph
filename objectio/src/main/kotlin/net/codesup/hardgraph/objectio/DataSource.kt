@@ -1,8 +1,16 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio
 
 import java.util.UUID
 
 /**
+ * Reads scalar values and byte sequences in payload order. Pair its operations with the
+ * corresponding writes on [DataSink].
+ *
  * @author Mirko Klemm 2026-11-20
  *
  */

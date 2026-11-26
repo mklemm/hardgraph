@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.meta.persistent
 
 import net.codesup.hardgraph.objectio.DataSink
@@ -9,6 +14,10 @@ import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.store.getVersionId
 import net.codesup.hardgraph.objectio.store.putVersionId
 
+/**
+ * Persists the type information needed to bind a codec slot, including nullable values,
+ * reference kinds, and nested argument slots.
+ */
 data class StoredTypeRef(
     val target: TypeRefTarget,
     val isNullable: Boolean,

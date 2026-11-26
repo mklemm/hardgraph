@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.meta.*
@@ -7,6 +12,10 @@ import net.codesup.hardgraph.objectio.store.*
 import java.util.UUID
 import kotlin.reflect.KClass
 
+/**
+ * Provides the current partition and codec bindings during encoding and decoding. Nested reads
+ * and writes participate in the calling session.
+ */
 class CodecContext internal constructor(
     val classRegistry: ClassRegistry,
     private val codecRegistry: CodecRegistry,

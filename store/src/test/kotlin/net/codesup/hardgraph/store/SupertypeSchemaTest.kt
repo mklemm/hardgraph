@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.store
 
 import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayout
@@ -10,6 +15,10 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.test.*
 
+/**
+ * Verifies stored inheritance edges and decoding of inherited fields through their original
+ * schema revisions.
+ */
 class SupertypeSchemaTest {
     @TempDir lateinit var directory: Path
 

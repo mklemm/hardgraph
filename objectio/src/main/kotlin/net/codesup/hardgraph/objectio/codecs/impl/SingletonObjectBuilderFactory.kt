@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs.impl
 
 import net.codesup.hardgraph.objectio.meta.ProviderId
@@ -13,6 +18,7 @@ import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
 import net.codesup.hardgraph.objectio.meta.singletonInstance
 
+/** Builds a decoded Kotlin object by returning its existing singleton instance. */
 class SingletonObjectBuilderFactory<T : Any>(private val instance: T) : ObjectBuilderFactory<T> {
     override val providerId: ProviderId? get() = null
     override fun resolveProperties(): Set<KProperty1<T, *>> = emptySet()

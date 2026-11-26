@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.store
 
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilderFactory
@@ -10,6 +15,10 @@ import kotlin.reflect.KVisibility
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
+/**
+ * Checks that a reopened schema retains visibility and mutability for the properties selected by
+ * its builder.
+ */
 class PropertyModifierSchemaTest {
     @TempDir lateinit var directory: Path
 

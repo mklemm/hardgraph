@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs.impl
 
 import net.codesup.hardgraph.objectio.meta.ProviderId
@@ -11,6 +16,10 @@ import java.util.*
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
 
+/**
+ * Supplies builders that reconstruct collection contents directly from decoded elements or
+ * entries.
+ */
 object InlineSequenceObjectBuilderStrategy : ObjectBuilderStrategy {
     override fun <T : Any> factory(kClass: KClass<T>): ObjectBuilderFactory<T> {
         return object : ObjectBuilderFactory<T> {

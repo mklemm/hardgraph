@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs.idFor
@@ -9,6 +14,10 @@ import kotlin.reflect.KTypeParameter
 import kotlin.reflect.KVariance
 import kotlin.reflect.jvm.jvmErasure
 
+/**
+ * Configures a property’s storage kind and overrides for nested generic arguments, including
+ * hard and soft object references.
+ */
 class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
     private val classRegistryBuilder: ClassRegistryBuilder,
     private val owner: KClass<P>,

@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.meta.persistent.assignWireLayouts
@@ -22,6 +27,10 @@ import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderS
 import java.util.*
 import kotlin.reflect.KClass
 
+/**
+ * Collects class registrations and provider bindings, then builds the runtime registry against
+ * an optional stored schema.
+ */
 class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
 
     private val heads = history?.currentLayouts().orEmpty()

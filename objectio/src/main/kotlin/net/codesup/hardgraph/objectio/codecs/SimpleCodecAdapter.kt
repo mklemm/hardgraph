@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.store.VersionId
@@ -5,6 +10,7 @@ import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 
+/** Exposes a registered scalar reader and writer as a codec bound to a class layout. */
 class SimpleCodecAdapter<T : Any>(
     val simpleCodec: SimpleCodecRegistry.SimpleCodec<T>,
     override val supportedClassLayout: ClassLayout<T>,

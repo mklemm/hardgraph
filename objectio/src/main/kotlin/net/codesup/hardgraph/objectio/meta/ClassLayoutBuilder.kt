@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.meta.persistent.providerKey
@@ -28,9 +33,18 @@ import kotlin.reflect.full.isSubclassOf
 import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.jvm.jvmErasure
 
+/** Writes a class payload to the receiving data sink with access to the current codec context. */
 typealias Encoder<T> = DataSink.(CodecContext, T) -> Unit
+/**
+ * Restores a value from the receiving data source using the codec context and the ID supplied
+ * for that decode.
+ */
 typealias Decoder<T> = DataSource.(CodecContext, VersionId) -> T
 
+/**
+ * Configures one class’s persistence rules, including its storage kind, property overrides, and
+ * bindings for historical revisions.
+ */
 class ClassLayoutBuilder<T : Any> internal constructor(
     val registryBuilder: ClassRegistryBuilder,
     initialId: VersionId,

@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.meta.persistent.StoredPropertyLayout
@@ -9,6 +14,9 @@ import kotlin.reflect.KVisibility
 import kotlin.reflect.KProperty1
 
 /**
+ * Binds a JVM property accessor to its codec type and preserves the property declaration
+ * recorded in the schema.
+ *
  * @author Mirko Klemm 2026-11-20
  *
  */

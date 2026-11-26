@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio
 
 import net.codesup.hardgraph.objectio.store.VersionId
@@ -7,6 +12,9 @@ import net.codesup.hardgraph.objectio.store.StoredType
 import kotlin.reflect.KClass
 
 /**
+ * Provides transactional access to an object graph. Read exact revisions by ID or resolve a
+ * history to its latest visible revision.
+ *
  * @author Mirko Klemm 2026-11-23
  *
  */

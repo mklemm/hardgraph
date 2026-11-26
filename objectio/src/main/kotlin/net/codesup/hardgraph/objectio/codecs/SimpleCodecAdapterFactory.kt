@@ -1,9 +1,15 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.meta.ProviderId
 import kotlin.reflect.KClass
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 
+/** Binds a simple codec to a layout after checking that their payload encodings agree. */
 class SimpleCodecAdapterFactory<T : Any>(val simpleCodec: SimpleCodecRegistry.SimpleCodec<T>) : CodecFactory<T> {
     override val providerId: ProviderId? get() = null
     override fun payloadEncoding(type: KClass<T>, sequence: Boolean) = simpleCodec.encoding

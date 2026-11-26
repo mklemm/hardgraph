@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.buffer
 
 import java.nio.ByteBuffer
@@ -9,6 +14,10 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
+/**
+ * Checks binary reads and writes against byte-buffer position, byte order, and payload
+ * boundaries.
+ */
 class ByteBufferObjectIoTest {
     @Test
     fun stringsAndUuidsMatchWireFormat() {

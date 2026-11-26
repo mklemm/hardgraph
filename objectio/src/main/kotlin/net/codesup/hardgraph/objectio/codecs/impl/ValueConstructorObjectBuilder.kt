@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs.impl
 
 import net.codesup.hardgraph.objectio.store.VersionId
@@ -9,6 +14,10 @@ import net.codesup.hardgraph.objectio.codecs.inlineObjectId
 import kotlin.reflect.KFunction
 import kotlin.reflect.KParameter
 
+/**
+ * Collects decoded properties by constructor parameter and invokes the primary constructor,
+ * allowing omitted optional parameters to use their defaults.
+ */
 class ValueConstructorObjectBuilder<P : Any>(
     val classLayout: ClassLayout<P>,
     val id: VersionId,

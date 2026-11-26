@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.jta
 
 import net.codesup.hardgraph.objectio.store.VersionId
@@ -21,6 +26,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
+/**
+ * Verifies that a CDI-managed transactional bean accesses Hardgraph through its ambient JTA
+ * transaction.
+ */
 class JtaCdiIntegrationTest {
     @TempDir
     lateinit var directory: Path

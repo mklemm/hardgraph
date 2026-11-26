@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs.impl
 
 import net.codesup.hardgraph.objectio.meta.TypeRefLayout
@@ -9,6 +14,10 @@ import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
 import kotlin.reflect.full.primaryConstructor
 
+/**
+ * Accumulates decoded elements or map entries and materializes the array or collection requested
+ * by the layout.
+ */
 class InlineSequenceObjectBuilder<T : Any>(private val kClass: KClass<T>) : ObjectBuilder<T> {
     private val elements = DecodedSequenceElements()
     private val entries: MutableMap<Any?, Any?> =

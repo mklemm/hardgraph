@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 plugins {
     // The Kotlin DSL plugin provides a convenient way to develop convention plugins.
     // Convention plugins are located in `src/main/kotlin`, with the file extension `.gradle.kts`,

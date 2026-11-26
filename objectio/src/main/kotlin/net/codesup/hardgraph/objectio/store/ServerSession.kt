@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.store
 
 import net.codesup.hardgraph.objectio.meta.persistent.RegistryMetadata
@@ -9,6 +14,10 @@ import net.codesup.hardgraph.objectio.meta.storedObjectClass
 import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
 
+/**
+ * Reads and writes object revisions in one byte-store transaction and commits pending schema
+ * revisions with the object records.
+ */
 class ServerSession internal constructor(
     val service: ObjectStore,
     val codecContext: CodecContext,

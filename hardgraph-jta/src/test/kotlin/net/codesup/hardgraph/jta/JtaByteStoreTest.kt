@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.jta
 
 import com.arjuna.ats.internal.jta.transaction.arjunacore.TransactionSynchronizationRegistryImple
@@ -13,6 +18,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 
+/**
+ * Exercises coordinator-driven completion, rollback, and session reuse for enlisted Hardgraph
+ * transactions.
+ */
 class JtaByteStoreTest {
     @TempDir
     lateinit var directory: Path

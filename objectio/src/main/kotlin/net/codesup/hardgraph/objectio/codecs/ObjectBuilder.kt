@@ -1,9 +1,17 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.meta.TypeRefLayout
 import net.codesup.hardgraph.objectio.meta.PropertyLayout
 
 /**
+ * Receives decoded fields or container contents and constructs the object once those values are
+ * available.
+ *
  * @author Mirko Klemm 2026-11-21
  *
  */

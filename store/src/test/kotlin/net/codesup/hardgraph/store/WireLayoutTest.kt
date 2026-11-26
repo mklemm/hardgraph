@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.store
 
 import java.nio.file.Path
@@ -11,6 +16,10 @@ import net.codesup.hardgraph.objectio.meta.persistent.readPayload
 import net.codesup.hardgraph.objectio.store.*
 import org.junit.jupiter.api.io.TempDir
 
+/**
+ * Exercises schema evolution where declaration changes can reuse a wire layout and runtime
+ * bindings are checked separately.
+ */
 class WireLayoutTest {
     @TempDir lateinit var directory: Path
 

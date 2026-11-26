@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.DataSink
@@ -5,6 +10,10 @@ import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import kotlin.reflect.KClass
 
+/**
+ * Registers scalar readers and writers by class and format, allowing a reader to select an older
+ * format independently of the current writer.
+ */
 class SimpleCodecRegistry() {
     val codecs: MutableMap<KClass<*>, SimpleCodec<*>> = mutableMapOf()
 

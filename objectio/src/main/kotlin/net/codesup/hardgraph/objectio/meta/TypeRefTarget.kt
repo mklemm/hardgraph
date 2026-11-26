@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 @file:JvmName("TypeRefKt")
 
 package net.codesup.hardgraph.objectio.meta
@@ -5,6 +10,10 @@ package net.codesup.hardgraph.objectio.meta
 import java.util.UUID
 import net.codesup.hardgraph.objectio.store.VersionId
 
+/**
+ * Identifies the target of a type reference: an exact layout, a class history, a parameter slot,
+ * or a star projection.
+ */
 sealed interface TypeRefTarget {
     data class Layout(val id: VersionId) : TypeRefTarget
     /** Stable identity of the *class* of a hard or soft reference. */

@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs.impl
 
 import net.codesup.hardgraph.objectio.meta.ProviderId
@@ -9,6 +14,10 @@ import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import net.codesup.hardgraph.objectio.meta.persistent.parameterSlot
 import kotlin.reflect.KClass
 
+/**
+ * Selects the built-in property, sequence, or map codec according to the layout’s payload
+ * encoding.
+ */
 class DefaultClassValueCodecFactory<T : Any> : CodecFactory<T> {
     override val providerId: ProviderId? get() = null
     override fun payloadEncoding(type: KClass<T>, sequence: Boolean): PayloadEncoding = when {

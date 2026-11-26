@@ -1,5 +1,14 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.meta
 
+/**
+ * Selects how a value is represented in a containing payload: primitive bytes, an inline value,
+ * an exact object revision, or an object history ID.
+ */
 enum class TypeKind {
     Primitive,
     ValueType,

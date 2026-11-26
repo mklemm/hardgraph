@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.store
 
 import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
@@ -12,6 +17,10 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.test.*
 
+/**
+ * Verifies provider selection for current and historical layouts, including reads after the
+ * store is reopened.
+ */
 class LayoutProviderTest {
     @TempDir lateinit var directory: Path
     enum class Stage { Paid }

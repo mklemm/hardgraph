@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
@@ -15,6 +20,10 @@ import kotlin.reflect.KTypeParameter
 import kotlin.reflect.KClass
 import kotlin.reflect.full.isSubclassOf
 
+/**
+ * Resolves JVM classes to current write layouts and exact stored revision IDs to read layouts,
+ * including historical replacement classes.
+ */
 class ClassRegistry internal constructor(
     val classes: List<ClassLayout<*>>,
     history: StoredClassRegistry?,

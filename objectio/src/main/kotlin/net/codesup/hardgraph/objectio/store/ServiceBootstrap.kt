@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.store
 
 import net.codesup.hardgraph.objectio.meta.persistent.RegistryMetadata
@@ -21,7 +26,6 @@ import kotlin.reflect.KClass
  * @author Mirko Klemm 2026-11-23
  *
  */
-
 fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Unit): ClassRegistryBuilder {
 
     val arrayClasses = listOf(

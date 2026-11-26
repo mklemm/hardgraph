@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 @file:OptIn(ExperimentalUnsignedTypes::class)
 @file:Suppress("DEPRECATION")
 

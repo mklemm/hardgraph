@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.meta.ProviderId
@@ -7,6 +12,10 @@ import net.codesup.hardgraph.objectio.meta.Encoder
 import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import kotlin.reflect.KClass
 
+/**
+ * Combines a delegate factory with optional encoder and decoder overrides and checks the
+ * selected format against the layout being bound.
+ */
 class OverrideCodecFactory<T : Any>(
     val delegateCodecFactory: CodecFactory<T>,
     val encoder: Encoder<T>?,

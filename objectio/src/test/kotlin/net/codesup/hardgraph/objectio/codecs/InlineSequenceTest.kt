@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.store.getVersionId
@@ -18,6 +23,10 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 
+/**
+ * Checks how element type, nullability, and reference overrides affect stored and inline
+ * sequence payloads.
+ */
 class InlineSequenceTest {
     @Test
     fun bindsElementTypesAndNullabilityPerProperty() {

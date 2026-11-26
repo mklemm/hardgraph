@@ -1,8 +1,16 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio
 
 import java.util.UUID
 
 /**
+ * Writes scalar values and byte sequences to a binary codec payload. Its nullable operations
+ * write a presence marker before a present value.
+ *
  * @author Mirko Klemm 2026-11-20
  *
  */

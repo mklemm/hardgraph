@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.stream
 
 import net.codesup.hardgraph.objectio.DataSink
@@ -15,6 +20,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
+/** Checks compatibility of the stream and byte-buffer representations for binary payloads. */
 class StreamObjectIoTest {
     @Test
     fun streamAndBigEndianBufferProduceAndConsumeTheSameBytes() {

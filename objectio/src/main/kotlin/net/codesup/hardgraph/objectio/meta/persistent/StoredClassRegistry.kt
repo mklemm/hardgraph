@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.meta.persistent
 
 import java.util.UUID
@@ -64,6 +69,10 @@ class StoredClassRegistry(classLayouts: List<StoredClassLayout>) {
     internal fun currentLayouts(): Map<String, StoredClassLayout> = heads
 }
 
+/**
+ * Names the stored registry snapshot used for schema inspection and runtime binding after
+ * reopening a store.
+ */
 typealias StoredSchema = StoredClassRegistry
 
 private fun StoredTypeRef.snapshot(): StoredTypeRef =

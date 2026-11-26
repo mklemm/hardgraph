@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
 package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.store.VersionId
@@ -18,6 +23,10 @@ import kotlin.enums.enumEntries
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
+/**
+ * Exercises reconstruction of standard collection implementations, including collections that
+ * need runtime element or key types.
+ */
 @OptIn(ExperimentalUnsignedTypes::class)
 class StandardCollectionsTest {
     @Test
