@@ -3,7 +3,6 @@ package net.codesup.hardgraph.objectio.codecs.impl
 import net.codesup.hardgraph.objectio.meta.ProviderId
 import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.IdentityManager
-import net.codesup.hardgraph.objectio.IdentityManagerFactory
 import java.util.*
 
 /**
@@ -24,12 +23,4 @@ class ReferenceTableIdentityManager<T :Any>: IdentityManager<T> {
             VersionId(UUID.randomUUID())
         }
     }
-}
-
-class ReferenceTableIdentityManagerFactory: IdentityManagerFactory {
-    override val providerId: ProviderId? get() = null
-    override fun <T : Any> identityManager(): IdentityManager<T> {
-        return ReferenceTableIdentityManager()
-    }
-
 }

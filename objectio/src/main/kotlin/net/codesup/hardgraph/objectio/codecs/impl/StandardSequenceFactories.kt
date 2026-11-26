@@ -308,11 +308,6 @@ private fun unsignedStep(first: ULong, second: ULong): Long {
     return if (second >= first) distance.toLong() else -distance.toLong()
 }
 
-/** Carries the delegate's element type even when there are no decoded elements. */
-internal class DecodedSequenceElements : ArrayList<Any?>() {
-    var elementClass: KClass<*>? = null
-}
-
 private val emptyEnumSetFactory = EnumSet::class.java.getMethod("noneOf", Class::class.java)
 
 private fun buildEnumSet(elements: List<*>): EnumSet<*> {

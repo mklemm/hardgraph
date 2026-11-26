@@ -7,17 +7,6 @@ import net.codesup.hardgraph.objectio.store.VersionId
 /** Physical slots in stream order. Field names and runtime providers belong to the schema revision. */
 data class StoredWireLayout(val inlineTypeTag: InlineTypeTag, val body: WireBody)
 
-sealed interface WireBody {
-    data class Fields(val slots: List<WireSlot>) : WireBody
-    data class Sequence(val element: WireSlot) : WireBody
-    data class MapEntries(val key: WireSlot, val value: WireSlot) : WireBody
-    data class EnumByName(val symbols: List<String>) : WireBody
-    data class Codec(val format: PayloadEncoding.Codec) : WireBody
-}
-
-/** Concrete inline targets identify wire layouts. A concrete object reference carries only an ID. */
-data class WireSlot(val target: TypeRefTarget?, val nullable: Boolean, val kind: TypeKind?, val arguments: List<WireSlot>)
-
 private fun StoredTypeRef.wireSlot(wireId: (VersionId) -> VersionId): WireSlot {
     if ((target is TypeRefTarget.Layout || target is TypeRefTarget.History) && (kind == TypeKind.ReferenceType || kind == TypeKind.SoftReferenceType)) {
         return WireSlot(null, isNullable, kind, emptyList())

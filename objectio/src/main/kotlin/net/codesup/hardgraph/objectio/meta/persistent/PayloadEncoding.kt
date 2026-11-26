@@ -3,9 +3,6 @@ package net.codesup.hardgraph.objectio.meta.persistent
 import net.codesup.hardgraph.objectio.meta.ProviderId
 import net.codesup.hardgraph.objectio.meta.TypeRefTarget
 
-
-enum class InlineTypeTag { None, RuntimeLayoutVersionId }
-
 /** The non-null body of a record or inline value, after any runtime type tag. */
 sealed interface PayloadEncoding {
     data object OrderedProperties : PayloadEncoding

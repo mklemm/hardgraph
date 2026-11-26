@@ -16,7 +16,7 @@ internal class RegistryMetadata(val byteStore: ByteStore) {
     fun load(): StoredClassRegistry =
         byteStore.session(StorePartition.Meta).use { session ->
             val context = context(session)
-            context.withLoadTracker {
+            context.readCache.withScope {
                 StoredClassRegistry(context.findAll(StoredClassLayout::class).map { it.second })
             }
         }

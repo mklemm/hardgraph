@@ -3,14 +3,6 @@ package net.codesup.hardgraph.objectio.meta
 import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
 
-enum class ClassKind {
-    Class, Interface, Enum, Annotation, Object, CompanionObject, ValueClass, Record;
-
-    val isInterface: Boolean get() = this == Interface || this == Annotation
-}
-
-enum class ClassModality { Final, Open, Abstract, Sealed }
-
 internal fun KClass<*>.declarationKind(): ClassKind = when {
     java.isAnnotation -> ClassKind.Annotation
     java.isInterface -> ClassKind.Interface

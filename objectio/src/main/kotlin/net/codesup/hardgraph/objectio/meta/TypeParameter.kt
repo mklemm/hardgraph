@@ -20,15 +20,6 @@ data class TypeParameter(
     init { require(name.isNotBlank()) }
 }
 
-/** A declared type in a property, bound or supertype, including the projection at its use site. A star has no projection variance. */
-data class TypeBound(
-    val target: TypeRefTarget,
-    val isNullable: Boolean,
-    val variance: KVariance?,
-    val arguments: List<TypeBound>,
-    val kotlinCollectionClassifier: String? = null,
-)
-
 internal fun ClassRegistryBuilder.declaredParameters(owner: KClass<*>): List<TypeParameter> {
     val parameters = declarationParameters(owner)
     val targets = parameters.indices.map(TypeRefTarget::Parameter)

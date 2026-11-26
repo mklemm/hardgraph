@@ -54,7 +54,7 @@ class DefaultClassValueCodec<T : Any>(
     }
 
     override fun decode(context: CodecContext, id: VersionId, source: DataSource, arguments: List<CodecArgument<*>>): T =
-        context.withLoadTracker {
+        context.readCache.withScope {
             val properties = boundFields?.value ?: readFields(context.classRegistry)
             val builder = supportedClassLayout.objectBuilderFactory.objectBuilder(supportedClassLayout, context, id)
             for (property in properties) decodeProperty(context, property, source, builder, arguments)

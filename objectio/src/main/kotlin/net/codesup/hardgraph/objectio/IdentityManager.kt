@@ -11,7 +11,3 @@ interface IdentityManager<in T:Any> : LayoutComponent {
     fun obtainId(any: T): VersionId
     fun assignId(any: T, id: VersionId)
 }
-
-interface IdentityManagerFactory : LayoutComponent {
-    fun <T : Any> identityManager(): IdentityManager<T>
-}

@@ -36,8 +36,6 @@ internal fun StoredClassLayoutStructure.ancestors(
     }
 }
 
-internal data class InheritedField(val declaringLayout: VersionId, val field: StoredPropertyLayout)
-
 internal fun StoredClassLayoutStructure.inheritedFields(
     descriptor: (VersionId) -> StoredClassLayoutStructure,
 ): List<InheritedField> {

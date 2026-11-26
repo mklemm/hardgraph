@@ -577,6 +577,25 @@ class MVStoreByteStoreTest {
     }
 
     @Test
+    fun retriesAMissingReadAndChecksCachedTypesAcrossASessionWrite() {
+        MVStoreByteStore(directory.resolve("read-write-cache.mv")).use { store ->
+            val objects = store.objectStore { referenceClasses(Message::class, GraphRoot::class) }
+            objects.session().use { session ->
+                val id = VersionId(UUID.randomUUID())
+                assertEquals(null, session.find(id, Message::class))
+                session.put(id, Message("first"))
+                val first = session.get(id, Message::class)
+                assertFailsWith<IllegalArgumentException> { session.get(id, GraphRoot::class) }
+
+                session.put(id.next(), Message("second"))
+                assertSame(first, session.get(id, Message::class))
+                assertEquals(Message("second"), session.get(id.next(), Message::class))
+                session.commit()
+            }
+        }
+    }
+
+    @Test
     fun keepsEqualObjectsWithDifferentIdsDistinctAcrossSessions() {
         MVStoreByteStore(directory.resolve("distinct-reference-reads.mv")).use { store ->
             val objects = store.objectStore { referenceClass(GraphRoot::class) }

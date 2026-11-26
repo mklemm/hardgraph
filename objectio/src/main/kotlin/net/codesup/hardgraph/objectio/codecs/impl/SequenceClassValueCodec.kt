@@ -34,7 +34,7 @@ internal class SequenceClassValueCodec<C : Any>(override val supportedClassLayou
     }
 
     override fun decode(context: CodecContext, id: VersionId, source: DataSource, arguments: List<CodecArgument<*>>): C =
-        context.withLoadTracker {
+        context.readCache.withScope {
             val builder = supportedClassLayout.objectBuilderFactory.objectBuilder(supportedClassLayout, context, id)
             decodeProperties(context, source, builder, arguments)
             builder.build()

@@ -1,5 +1,9 @@
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.meta.forProperty
+import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
+import net.codesup.hardgraph.objectio.meta.persistent.toStoredTypeRef
+import net.codesup.hardgraph.objectio.store.StoredType
 import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 
@@ -16,4 +20,20 @@ internal fun <T : Any> CodecArgument<T>.classLayout(): ClassLayout<T> {
         "No class layout for ${codec.valueClass.qualifiedName}"
     }
     return classCodec.supportedClassLayout
+}
+
+internal fun CodecArgument<*>.storedType(): StoredType =
+    StoredType(type.typeId, type.arguments.map { it.toStoredTypeRef() })
+
+// A generic record keeps the exact arguments used by its writer. A referring declaration may
+// have been bound against a newer revision of the same referenced argument class.
+internal fun StoredType.matchesReference(expected: StoredType): Boolean {
+    fun matches(actual: StoredTypeRef, declared: StoredTypeRef): Boolean =
+        actual.kind == declared.kind && actual.isNullable == declared.isNullable &&
+            actual.target.forProperty(actual.kind) == declared.target.forProperty(declared.kind) &&
+            actual.arguments.size == declared.arguments.size &&
+            actual.arguments.indices.all { matches(actual.arguments[it], declared.arguments[it]) }
+
+    return typeId == expected.typeId && arguments.size == expected.arguments.size &&
+        arguments.indices.all { matches(arguments[it], expected.arguments[it]) }
 }

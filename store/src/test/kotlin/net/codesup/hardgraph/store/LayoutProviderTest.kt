@@ -21,6 +21,29 @@ class LayoutProviderTest {
     data class LegacyInvoice(val number: Int)
 
     @Test
+    fun duplicateWritesRequireBothTheOriginalHeaderAndPayload() {
+        val path = directory.resolve("duplicate-version.mv")
+        val first = Invoice(7)
+        val id = MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore { referenceClasses(Invoice::class, LegacyInvoice::class) }.session().use { session ->
+                session.put(first).also { session.commit() }
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore { referenceClasses(Invoice::class, LegacyInvoice::class) }.session().use { session ->
+                assertEquals(id, session.put(id, Invoice(7)))
+                assertFailsWith<IllegalStateException> { session.put(id, Invoice(8)) }
+                // The same integer produces the same bytes under a different class layout.
+                assertFailsWith<IllegalStateException> { session.put(id, LegacyInvoice(7)) }
+                session.commit()
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore(bytes.readSchema()).session().use { assertEquals(first, it.get(id, Invoice::class)) }
+        }
+    }
+
+    @Test
     fun readingAHardReferenceRequiresOnlyTheRecordedTargetCodec() {
         val path = directory.resolve("target-codec.mv")
         val original = Envelope(Invoice(7))
@@ -209,8 +232,15 @@ class LayoutProviderTest {
                     }
                 }
             }.session().use { session ->
-                assertEquals(Invoice(19), session.get(current, Invoice::class))
-                assertEquals(Invoice(19), session.get(old, Invoice::class))
+                val oldType = bytes.load(old).type
+                val (scannedId, scanned) = session.findAll<Invoice>(oldType).single()
+                assertEquals(old, scannedId)
+                assertEquals(Invoice(19), scanned)
+                assertSame(scanned, session.get(old, Invoice::class))
+                val queried = session.query<Invoice> { _, _, _ -> true }.toMap()
+                assertSame(scanned, queried[old])
+                assertEquals(Invoice(19), queried[current])
+                assertSame(queried[current], session.get(current, Invoice::class))
             }
         }
     }

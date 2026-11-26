@@ -17,23 +17,23 @@ class ServerSession internal constructor(
     Session {
     override fun commit() {
         synchronized(service.byteStore) {
-            val pending = codecContext.pendingLayoutVersions
+            val pending = codecContext.schemaChanges.revisions
             if (pending.isNotEmpty()) {
                 val current = RegistryMetadata(service.byteStore).load().currentLayouts()
-                for (version in pending.values) {
+                for (version in pending) {
                     val name = version.layout.className
                     val existing = current[name]
                     check(existing == null || existing == version || existing.id == version.previousVersion?.id) {
                         "Layout ID for $name changed since the registry was opened"
                     }
                 }
-                for (version in pending.values) {
+                for (version in pending) {
                     if (current[version.layout.className] != version) codecContext.writeLayout(version)
                 }
             }
             storeSession.commit()
-            pending.clear()
-            codecContext.clearReads()
+            codecContext.schemaChanges.clear()
+            codecContext.readCache.clear()
         }
     }
 
@@ -52,8 +52,8 @@ class ServerSession internal constructor(
         try {
             storeSession.rollback()
         } finally {
-            codecContext.clearReads()
-            codecContext.pendingLayoutVersions.clear()
+            codecContext.readCache.clear()
+            codecContext.schemaChanges.clear()
         }
     }
 
@@ -78,7 +78,7 @@ class ServerSession internal constructor(
 
     override fun delete(id: VersionId) {
         storeSession.delete(id, codecContext.partition)
-        codecContext.evictRead(id)
+        codecContext.readCache.evict(id)
     }
 
     override fun <T : Any> delete(value: T) {
@@ -92,7 +92,8 @@ class ServerSession internal constructor(
         try {
             storeSession.close()
         } finally {
-            codecContext.clearReads()
+            codecContext.schemaChanges.clear()
+            codecContext.readCache.clear()
         }
     }
 

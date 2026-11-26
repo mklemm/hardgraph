@@ -123,11 +123,6 @@ private fun emptyMap(entries: Map<*, *>, empty: Map<*, *>): Map<*, *> {
     return empty
 }
 
-/** Carries the key type for factories that need it when no entries were decoded. */
-internal class DecodedMapEntries : LinkedHashMap<Any?, Any?>() {
-    var keyClass: KClass<*>? = null
-}
-
 private val emptyEnumMapFactory = EnumMap::class.java.getConstructor(Class::class.java)
 
 private fun buildEnumMap(entries: Map<*, *>): EnumMap<*, *> {

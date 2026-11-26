@@ -3,16 +3,6 @@ package net.codesup.hardgraph.objectio.meta
 import net.codesup.hardgraph.objectio.store.VersionId
 import kotlin.reflect.KClass
 
-/** Stable application contract. Bump the version when a previous implementation is no longer compatible. */
-data class ProviderId(val name: String, val version: UInt = 1u) {
-    init { require(name.isNotBlank()) }
-}
-
-/** Built-in and explicitly configured local defaults may omit a provider ID. */
-interface LayoutComponent {
-    val providerId: ProviderId?
-}
-
 internal class ProviderTable<F : LayoutComponent>(private val role: String) {
     private val providers = mutableMapOf<ProviderId, (KClass<*>) -> F>()
 
