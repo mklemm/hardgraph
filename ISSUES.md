@@ -58,17 +58,15 @@ Object and metadata codecs share a rollback-only marker on the byte-store transa
 
 The writer reserves the revision ID before encoding children and batches inserts when it encounters a back-reference. The store inserts the revisions before retaining their hard edges. A builder can expose its final instance before decoding children. Successful graph reads promote their instances to the session cache. Constructor-only builders report the path to a back-reference they cannot construct. Reclamation of unreachable hard cycles is tracked separately under S2. [Builder contract](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/codecs/ObjectBuilder.kt) · [Reopen and failure tests](store/src/test/kotlin/net/codesup/hardgraph/store/CyclicObjectGraphTest.kt)
 
-### C3 · severe · The default identity manager outlives sessions and races on assignment
+### C3 · resolved · Concurrent sessions share revision IDs for live instances
 
-The layout’s default reference table holds strong references to instances in an unsynchronized identity map. Closing a session clears its read cache, but a long-lived registry still retains instances assigned through this manager. Concurrent sessions obtaining an ID for the same instance can also assign different histories. [ReferenceTableIdentityManager](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/codecs/impl/ReferenceTableIdentityManager.kt) · [ClassLayout](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/meta/ClassLayout.kt) · [ServerSession](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/store/ServerSession.kt)
+The default layout identity manager uses weak keys compared by JVM reference identity. Lookup, ID generation, explicit assignment and reference-queue cleanup share a per-manager lock. Concurrent implicit lookups of one live instance through the same manager return the same full revision ID. Writes to that revision still follow the storage engine’s transaction conflict rules. Equal but distinct instances receive separate histories. Collected instances release their keys and IDs on the next table access. [ReferenceTableIdentityManager](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/codecs/impl/ReferenceTableIdentityManager.kt) · [Identity and cleanup tests](objectio/src/test/kotlin/net/codesup/hardgraph/objectio/codecs/ReferenceTableIdentityManagerTest.kt)
 
-**Proposal.** Preserve cross-session identity for live instances with a weak, reference-identity keyed table, queue-based cleanup and atomic lookup-or-create. Test concurrent lookup on one instance and distinct IDs for two equal instances. A conventional equality-keyed weak map would merge the latter.
+The instance-to-ID association is independent of transaction commit. Retrying a rolled-back implicit write with the same live instance reuses its ID. An explicit write still rebinds the instance when the writer assigns the supplied revision, and rollback discards the stored write while preserving that association. [Concurrent session and rollback tests](store/src/test/kotlin/net/codesup/hardgraph/store/ConcurrentIdentityTest.kt)
 
-### C4 · medium · Runtime decoding accepts unread payload bytes
+### C4 · resolved · Trailing record bytes mark the transaction rollback-only
 
-The schema-only reader checks that it consumed the record. The object reader assigns the revision ID as soon as the codec returns. A mismatched custom codec that reads only a prefix can consequently produce a cached object even though structural inspection rejects the same bytes. [ObjectRecordReader](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/codecs/ObjectRecordReader.kt) · [StoredPayloadReader](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/meta/persistent/StoredPayloadReader.kt)
-
-**Proposal.** Check full consumption at the record boundary before assigning identity or populating the cache, for both direct and scanned reads. Test with a provider that deliberately leaves the last byte unread.
+Direct reads and scans verify that the codec consumed the entire record before assigning the revision ID or retaining the decoded instance. Trailing bytes raise an error with the record ID, layout ID and unread byte count. The transaction retains the first rollback cause. Catching the read error and attempting to commit discards pending writes. [ObjectRecordReader](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/codecs/ObjectRecordReader.kt) · [Direct read, query and scan regression tests](objectio/src/test/kotlin/net/codesup/hardgraph/objectio/codecs/RecordPayloadValidationTest.kt)
 
 ## Registration interface and pluggable custom types
 
@@ -84,5 +82,4 @@ The property DSL applies storage kinds to the root or any nested argument by zer
 
 ## Suggested order of work
 
-1. Make identity assignment safe across sessions (C3) so concurrent writers agree on the history of a shared instance.
-2. Settle field identity and the provider binding contracts (M1, R1) before more schemas and external providers rely on the current conventions. The remaining findings can be addressed independently.
+Settle field identity and the provider binding contracts (M1, R1) before more schemas and external providers rely on the current conventions. The remaining findings can be addressed independently.

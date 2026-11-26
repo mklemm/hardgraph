@@ -5,24 +5,28 @@
 
 package net.codesup.hardgraph.objectio.store
 
-/** Retains the first failed graph write for the lifetime of a byte-store transaction. */
+/** Retains the first failure requiring rollback for the lifetime of a byte-store transaction. */
 class RollbackOnly {
     private var cause: Throwable? = null
     val isMarked: Boolean get() = cause != null
+
+    internal fun mark(failure: Throwable) {
+        if (cause == null) cause = failure
+    }
 
     internal inline fun <T> graphWrite(action: () -> T): T {
         try {
             return action()
         } catch (failure: Throwable) {
-            if (cause == null) cause = failure
+            mark(failure)
             throw failure
         }
     }
 
-    /** Discards all pending work and rejects commit if an encoding failed. */
+    /** Discards all pending work and rejects commit if the transaction was marked rollback-only. */
     fun checkCommit(rollback: () -> Unit) {
         val failure = cause ?: return
         rollback()
-        throw IllegalStateException("Transaction is rollback-only after a failed graph write", failure)
+        throw IllegalStateException("Transaction is rollback-only", failure)
     }
 }

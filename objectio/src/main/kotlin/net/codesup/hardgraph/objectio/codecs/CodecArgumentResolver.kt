@@ -9,7 +9,6 @@ import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import net.codesup.hardgraph.objectio.meta.*
-import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import net.codesup.hardgraph.objectio.store.VersionId
 import kotlin.reflect.KClass
 
@@ -18,7 +17,7 @@ internal class CodecArgumentResolver(
     private val codecRegistry: CodecRegistry,
     private val deferHistoryCodecs: () -> Boolean,
 ) {
-    private val historyReadCodecs = mutableMapOf<VersionId, ClassValueCodec<*>>()
+    private val historyReadCodecs = mutableMapOf<Pair<VersionId, Boolean>, ClassValueCodec<*>>()
 
     fun <T : Any> codecFor(type: KClass<T>): ClassValueCodec<T> =
         codecRegistry.requireCodec(classRegistry.layoutFor(type))
@@ -52,35 +51,39 @@ internal class CodecArgumentResolver(
             return CodecArgument(type, PrimitiveCodecs.codecFor(type), emptyList())
         }
         val history = type.target as? TypeRefTarget.History
-        if (history != null && deferHistoryCodecs() && classRegistry.needsDeferredHistoryCodec(history)) {
+        val hasStars = type.arguments.hasStars()
+        if (history != null && deferHistoryCodecs() && (hasStars || classRegistry.needsDeferredHistoryCodec(history))) {
             // The header selects the read codec. Binding the head here would require its provider
             // even when the referenced record was written with an older, available provider.
             val id = classRegistry.historyHead(history)
             @Suppress("UNCHECKED_CAST")
-            val codec = historyReadCodecs.getOrPut(id) {
+            val codec = historyReadCodecs.getOrPut(id to hasStars) {
                 HistoryReadCodec(classRegistry.historyClass(history) as KClass<T>) {
-                    codecRegistry.requireCodec(classRegistry.layoutFor(type))
+                    codecForArguments(classRegistry.layoutFor(type), hasStars)
                 }
             } as ClassValueCodec<T>
-            val opaque = type.arguments.any { it.target == TypeRefTarget.Star } &&
-                classRegistry.descriptor(id).payloadEncoding is PayloadEncoding.Codec
-            val delegates = if (opaque) emptyList() else type.arguments.map { bindArgument(it, parentArguments) }
-            val refs = if (opaque) type.arguments else delegates.map { it.type }
+            val delegates = if (hasStars) emptyList() else type.arguments.map { bindArgument(it, parentArguments) }
+            val refs = if (hasStars) type.arguments else delegates.map { it.type }
             return CodecArgument(type.copy(target = TypeRefTarget.Layout(id), arguments = refs), codec, delegates)
         }
-        val codec = codecRegistry.requireCodec(classRegistry.layoutFor(type))
-        val layout = codec.supportedClassLayout
+        val layout = classRegistry.layoutFor(type)
         val refs = type.arguments.ifEmpty { layout.fixedCollectionArguments }
         validateArity(layout, refs.size)
-        val delegates = if (codec is SimpleCodecAdapter && refs.any { it.target == TypeRefTarget.Star }) {
-            // Simple codecs supply their own payload schema, as for KClass<*>.
-            emptyList()
-        } else {
-            refs.map { bindArgument(it, parentArguments) }
-        }
+        val unbound = refs.hasStars()
+        val codec = codecForArguments(layout, unbound)
+        val delegates = if (unbound) emptyList() else refs.map { bindArgument(it, parentArguments) }
         val resolved = type.copy(target = TypeRefTarget.Layout(layout.id),
-            arguments = if (delegates.size == refs.size) delegates.map { it.type } else refs)
+            arguments = if (unbound) refs else delegates.map { it.type })
         return CodecArgument(resolved, codec, delegates)
+    }
+
+    private fun List<TypeRef<*>>.hasStars(): Boolean = any { it.target == TypeRefTarget.Star }
+
+    private fun <T : Any> codecForArguments(layout: ClassLayout<T>, hasStars: Boolean): ClassValueCodec<T> {
+        require(!hasStars || layout.codecFactory.acceptsUnboundStarProjections) {
+            "Cannot bind a star projection for ${layout.kClass.qualifiedName} at layout ${layout.id}"
+        }
+        return codecRegistry.requireCodec(layout)
     }
 
     fun <T : Any> bindClassCodec(codec: ClassValueCodec<T>, arguments: List<CodecArgument<*>>): CodecArgument<T> {
@@ -95,7 +98,7 @@ internal class CodecArgumentResolver(
         return CodecArgument(TypeRef(layout.id, false, layout.kind, refs), codec, delegates)
     }
 
-      internal fun <T : Any> forRuntimeValue(argument: CodecArgument<T>, value: T): CodecArgument<out T> {
+    internal fun <T : Any> forRuntimeValue(argument: CodecArgument<T>, value: T): CodecArgument<out T> {
         val runtimeClass = value.storedObjectClass()
         if (runtimeClass != argument.codec.valueClass) {
             val factory = argument.classLayout().codecFactory
@@ -120,7 +123,7 @@ internal class CodecArgumentResolver(
         validateArity(layout, refs.size)
         return CodecArgument(
             TypeRef(TypeRefTarget.Layout(layout.id), declared.isNullable, declared.typeKind, refs),
-            codecRegistry.requireCodec(layout),
+            codecForArguments(layout, refs.hasStars()),
             arguments,
         )
     }

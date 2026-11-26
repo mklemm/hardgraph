@@ -8,27 +8,45 @@ package net.codesup.hardgraph.objectio.codecs.impl
 import net.codesup.hardgraph.objectio.meta.ProviderId
 import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.IdentityManager
-import java.util.*
+import java.lang.ref.Reference
+import java.lang.ref.ReferenceQueue
+import java.lang.ref.WeakReference
+import java.util.UUID
 
-/**
- * Tracks revision IDs by JVM reference identity so equal values in different instances can have
- * distinct histories.
- *
- * @author Mirko Klemm 2026-11-21
- *
- */
-class ReferenceTableIdentityManager<T :Any>: IdentityManager<T> {
+/** Shares revision IDs across sessions using weak JVM identity keys and atomic per-manager assignment. */
+class ReferenceTableIdentityManager<T : Any> : IdentityManager<T> {
     override val providerId: ProviderId? get() = null
-    private val references = IdentityHashMap<Any, VersionId>()
+    private val collected = ReferenceQueue<Any>()
+    private val references = HashMap<IdentityKey, VersionId>()
 
-    override fun assignId(any: T, id: VersionId) {
-        references[any] = id
+    private class IdentityKey(instance: Any, queue: ReferenceQueue<Any>) : WeakReference<Any>(instance, queue) {
+        private val hash = System.identityHashCode(instance)
+        override fun hashCode(): Int = hash
+
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true // A queued key can still remove its own entry.
+            val instance = get() ?: return false
+            return other is IdentityKey && other.refersTo(instance)
+        }
     }
 
-    @OptIn(ExperimentalStdlibApi::class)
-    override fun obtainId(any: T): VersionId {
-        return references.getOrPutIfMissing(any) {
-            VersionId(UUID.randomUUID())
+    override fun obtainId(any: T): VersionId = withKey(any) { key ->
+        references.getOrPut(key) { VersionId(UUID.randomUUID()) }
+    }
+
+    override fun assignId(any: T, id: VersionId) = withKey(any) { key ->
+        references[key] = id
+    }
+
+    private inline fun <R> withKey(instance: T, action: (IdentityKey) -> R): R = synchronized(references) {
+        while (true) {
+            val stale = collected.poll() ?: break
+            references.remove(stale)
+        }
+        try {
+            action(IdentityKey(instance, collected))
+        } finally {
+            Reference.reachabilityFence(instance)
         }
     }
 }

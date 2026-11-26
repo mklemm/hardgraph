@@ -15,6 +15,13 @@ import kotlin.reflect.KClass
  * publishes.
  */
 interface CodecFactory<T : Any> : LayoutComponent {
+    /**
+     * Whether this codec can process a type with an unbound star among its immediate arguments.
+     * In that case the type retains its argument descriptors and the codec receives an empty
+     * list of argument delegates. Codecs that need argument delegates keep the default.
+     */
+    val acceptsUnboundStarProjections: Boolean get() = false
+
     /** Whether non-container layouts include persistent properties selected by the object builder factory. */
     val includesBuilderProperties: Boolean get() = true
 

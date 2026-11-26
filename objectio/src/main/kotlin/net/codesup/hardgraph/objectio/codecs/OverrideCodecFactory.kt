@@ -22,6 +22,7 @@ class OverrideCodecFactory<T : Any>(
     val decoder: Decoder<T>?,
     val format: PayloadEncoding.Codec?,
 ) : CodecFactory<T> {
+    override val acceptsUnboundStarProjections: Boolean get() = delegateCodecFactory.acceptsUnboundStarProjections
     override val includesBuilderProperties: Boolean get() = delegateCodecFactory.includesBuilderProperties
     override val usesPropertyBuilder: Boolean get() = decoder == null && delegateCodecFactory.usesPropertyBuilder
     override val providerId: ProviderId? get() = null

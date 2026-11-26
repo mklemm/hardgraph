@@ -66,7 +66,10 @@ internal class ObjectRecordReader(
             context,
             id,
             readRecord = { StoredObject(type, bytes) },
-            decode = { codec, payload -> decodeStored(context, codec, id, ByteBufferDataSource(ByteBuffer.wrap(payload))) },
+            decode = { codec, payload ->
+                val buffer = ByteBuffer.wrap(payload)
+                decodeStored(context, codec, id, ByteBufferDataSource(buffer), buffer::remaining)
+            },
         ) { getCodecForQueriedObject<T>(id, it) }
 
     private fun <T : Any> getCodecForQueriedObject(id: VersionId, type: StoredType): CodecArgument<T> {
@@ -109,7 +112,8 @@ internal class ObjectRecordReader(
             try { storeSession.load(id, partition) } catch (_: NoSuchElementException) { throw MissingRecord(id) }
         },
         decode: (CodecArgument<out T>, ByteArray) -> T = { codec, bytes ->
-            StreamDataSource(ByteArrayInputStream(bytes)).use { decodeStored(context, codec, id, it) }
+            val input = ByteArrayInputStream(bytes)
+            StreamDataSource(input).use { decodeStored(context, codec, id, it, input::available) }
         },
         codecFor: (StoredType) -> CodecArgument<out T>,
     ): T = readCache.load(id, readRecord,
@@ -123,10 +127,19 @@ internal class ObjectRecordReader(
         },
     )
 
-    private fun <T : Any> decodeStored(context: CodecContext, codec: CodecArgument<T>, id: VersionId, source: DataSource): T =
-        codec.codec.decode(context, id, source, codec.arguments).also {
-            codec.classLayout().identityManager.assignId(it, id)
+    private inline fun <T : Any> decodeStored(
+        context: CodecContext, codec: CodecArgument<T>, id: VersionId, source: DataSource, remaining: () -> Int,
+    ): T {
+        val decoded = codec.codec.decode(context, id, source, codec.arguments)
+        val unread = remaining()
+        if (unread != 0) {
+            val failure = IllegalArgumentException("Trailing payload bytes in record $id (layout ${codec.type.typeId}, $unread unread)")
+            storeSession.rollbackOnly.mark(failure)
+            throw failure
         }
+        codec.classLayout().identityManager.assignId(decoded, id)
+        return decoded
+    }
 
     private fun <T : Any> checkedCodec(
         id: VersionId,
