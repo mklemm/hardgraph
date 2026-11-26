@@ -164,8 +164,11 @@ internal fun <T : Any> ClassRegistryBuilder.registerCollection(type: KClass<T>, 
     }
 }
 
-/** Reads committed metadata using only Hardgraph's bootstrap types. */
-fun ByteStore.readSchema(): StoredSchema = RegistryMetadata(this).load()
+/** Opens a short-lived transaction to read committed metadata. */
+fun ByteStore.readSchema(): StoredSchema = session(StorePartition.Meta).use { it.readSchema() }
+
+/** Reads the schema visible in this transaction. */
+fun ByteStoreSession.readSchema(): StoredSchema = RegistryMetadata(this).load()
 
 /** Open using a schema snapshot from this store. Only configured classes derive write layouts. */
 fun ByteStore.objectStore(schema: StoredSchema, block: ClassRegistryBuilder.() -> Unit = {}): ObjectStore =

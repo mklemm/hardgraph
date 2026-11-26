@@ -29,7 +29,7 @@ class ServerSession internal constructor(
         synchronized(service.byteStore) {
             val pending = codecContext.schemaChanges.revisions
             if (pending.isNotEmpty()) {
-                val current = RegistryMetadata(service.byteStore).load().currentLayouts()
+                val current = service.byteStore.session(StorePartition.Meta).use { RegistryMetadata(it).load().currentLayouts() }
                 for (version in pending) {
                     val name = version.layout.className
                     val existing = current[name]

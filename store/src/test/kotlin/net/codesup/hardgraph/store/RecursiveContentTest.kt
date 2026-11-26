@@ -95,7 +95,7 @@ class RecursiveContentTest {
             val schema = bytes.readSchema()
             assertEquals(encoding, requireNotNull(schema.latest(Rows::class.java.name)).layout.payloadEncoding)
             for ((id, example) in ids.zip(examples)) {
-                assertEquals(structuralValue(example), schema.readPayload(bytes.load(id)))
+                assertEquals(structuralValue(example), schema.readPayload(bytes.session().use { it.load(id) }))
             }
             bytes.objectStore(schema) { providers(Rows::class, codec, builder) }.session().use { session ->
                 assertEquals(examples, ids.map { session.get(it, Rows::class) })

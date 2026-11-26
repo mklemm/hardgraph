@@ -111,7 +111,7 @@ class SeriesProviderTest {
         }
         MVStoreByteStore(path).use { bytes ->
             val schema = bytes.readSchema()
-            val record = bytes.load(id)
+            val record = bytes.session().use { it.load(id) }
             assertEquals(requireNotNull(schema.latest(Series::class.java.name)).id, record.type.typeId)
             assertEquals(listOf(PrimitiveCodecs.idFor(Int::class), requireNotNull(schema.latest(Unit::class.java.name)).id),
                 record.type.arguments.map { it.typeId })
@@ -142,7 +142,7 @@ class SeriesProviderTest {
             val layout = requireNotNull(schema.latest(Series::class.java.name)).layout
             assertEquals(SeriesCodecFactory.providerId, layout.codecProvider)
             assertEquals(SeriesBuilderFactory.providerId, layout.builderProvider)
-            assertEquals(mapOf("series" to measurement.series.samples), schema.readPayload(bytes.load(id)))
+            assertEquals(mapOf("series" to measurement.series.samples), schema.readPayload(bytes.session().use { it.load(id) }))
             bytes.objectStore(schema) {
                 providers(Series::class, SeriesCodecFactory, SeriesBuilderFactory)
             }.session().use { session -> assertEquals(measurement, session.get(id, Measurement::class)) }

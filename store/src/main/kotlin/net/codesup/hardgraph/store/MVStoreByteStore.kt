@@ -65,8 +65,6 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
 
     private val sessions = mutableSetOf<MVSession>()
     private var closed = false
-    private val defaultSessionLock = Any()
-    private var defaultSession: MVSession? = null
 
     override fun session(partition: StorePartition): MVSession {
         check(!closed) { "Object store is closed" }
@@ -81,61 +79,6 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
                 failure.addSuppressed(rollbackFailure)
             }
             throw failure
-        }
-    }
-
-    // ObjectStore still extends StoreSession. Route its methods through a default session.
-    override fun store(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition) = synchronized(defaultSessionLock) {
-        defaultSession().store(id, type, value, partition)
-    }
-
-    override fun insert(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition): Boolean =
-        synchronized(defaultSessionLock) { defaultSession().insert(id, type, value, partition) }
-
-    override fun setPinned(id: VersionId, pinned: Boolean, partition: StorePartition): Boolean =
-        synchronized(defaultSessionLock) { defaultSession().setPinned(id, pinned, partition) }
-
-    override fun isPinned(id: VersionId, partition: StorePartition): Boolean =
-        synchronized(defaultSessionLock) { defaultSession().isPinned(id, partition) }
-
-    override fun latestId(objectId: UUID, partition: StorePartition): VersionId? =
-        synchronized(defaultSessionLock) { defaultSession().latestId(objectId, partition) }
-
-    override fun load(id: VersionId, partition: StorePartition): StoredObject = synchronized(defaultSessionLock) {
-        defaultSession().load(id, partition)
-    }
-
-    override fun queryBytes(
-        partition: StorePartition,
-        predicate: (StoredType, VersionId, ByteArray) -> Boolean
-    ): List<Pair<VersionId, StoredObject>> {
-        return defaultSession().queryBytes(partition, predicate)
-    }
-
-    override fun loadAll(
-        storedType: StoredType,
-        partition: StorePartition
-    ): List<Pair<VersionId, StoredObject>> {
-        return defaultSession().loadAll(storedType, partition)
-    }
-
-    override fun delete(id: VersionId, partition: StorePartition):ByteArray? {
-        return defaultSession().delete(id, partition)
-    }
-
-    override fun commit() = finishDefaultSession(MVSession::commit)
-
-    override fun rollback() = finishDefaultSession(MVSession::rollback)
-
-    private fun defaultSession(): MVSession =
-        defaultSession ?: session().also { defaultSession = it }
-
-    private fun finishDefaultSession(finish: (MVSession) -> Unit) = synchronized(defaultSessionLock) {
-        val session = defaultSession()
-        try {
-            finish(session)
-        } finally {
-            defaultSession = null
         }
     }
 

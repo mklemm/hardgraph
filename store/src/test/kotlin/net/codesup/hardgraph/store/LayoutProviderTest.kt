@@ -145,7 +145,7 @@ class LayoutProviderTest {
             val schema = bytes.readSchema()
             val stored = requireNotNull(schema.latest(Stage::class.java.name))
             assertEquals(key, stored.layout.codecProvider)
-            assertEquals("Paid", schema.readPayload(bytes.load(id)))
+            assertEquals("Paid", schema.readPayload(bytes.session().use { it.load(id) }))
             val beforeRead = constructions
             bytes.objectStore(schema) { codecProvider(key, Stage::class) { factory() } }.session().use { session ->
                 assertEquals(Stage.Paid, session.get(id, Stage::class))
@@ -184,7 +184,7 @@ class LayoutProviderTest {
                 assertEquals(listOf(contract, contract, contract),
                     listOf(version.layout.codecProvider, version.layout.builderProvider, version.layout.identityProvider))
             }
-            assertEquals(mapOf("number" to 7), schema.readPayload(bytes.load(old)))
+            assertEquals(mapOf("number" to 7), schema.readPayload(bytes.session().use { it.load(old) }))
             val calls = mutableListOf<String>()
             val objects = bytes.objectStore(schema) {
                 referenceClass<LegacyInvoice> { historicName(Invoice::class.java.name, 0u..0u) }
@@ -285,7 +285,7 @@ class LayoutProviderTest {
                     }
                 }
             }.session().use { session ->
-                val oldType = bytes.load(old).type
+                val oldType = bytes.session().use { it.load(old) }.type
                 val (scannedId, scanned) = session.findAll<Invoice>(oldType).single()
                 assertEquals(old, scannedId)
                 assertEquals(Invoice(19), scanned)

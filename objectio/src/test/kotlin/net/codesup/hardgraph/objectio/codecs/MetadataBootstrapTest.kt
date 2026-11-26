@@ -140,7 +140,7 @@ class MetadataBootstrapTest {
 
         metadata.remove(old.id)
         MemoryStore(objects, metadata).use { store ->
-            assertFailsWith<NoSuchElementException> { RegistryMetadata(store).load() }
+            assertFailsWith<NoSuchElementException> { store.session(StorePartition.Meta).use { RegistryMetadata(it).load() } }
         }
     }
 

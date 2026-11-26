@@ -22,11 +22,9 @@ When a commit has pending schema revisions, it takes a monitor on the byte store
 
 ## Storage engine interface
 
-### S1 · severe · Direct byte-store callers share a transaction
+### S1 · resolved · Byte-store callers own separate transactions
 
-`ByteStore` extends `ByteStoreSession`. MVStore implements the inherited operations through one default session. Caller A can insert a record and caller B can commit or roll it back. Locking individual methods cannot establish ownership across those calls. Explicitly opened sessions already provide the right isolation boundary. [ByteStore](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/store/ByteStore.kt) · [MVStoreByteStore](store/src/main/kotlin/net/codesup/hardgraph/store/MVStoreByteStore.kt)
-
-**Proposal.** Make the store a session factory and give commit and rollback exclusively to the session owner. A convenience transaction block can open and finish its own session. Verify that B’s rollback cannot discard A’s pending insert.
+`ByteStore` now opens explicit sessions. MVStore and the in-memory fixture both keep record operations, commit and rollback on those sessions. Reading a schema through an existing session leaves its transaction open. The MVStore isolation test verifies that one session can roll back while another still has a pending write, and that the surviving write persists after commit and reopen. [ByteStore](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/store/ByteStore.kt) · [MVStore isolation tests](store/src/test/kotlin/net/codesup/hardgraph/store/MVStoreByteStoreTest.kt)
 
 ### S2 · severe · Deletion can break a retained graph and hide the cause
 
@@ -100,6 +98,6 @@ Runtime-versus-declared type selection already delegates to the codec factory. A
 
 ## Suggested order of work
 
-1. Establish transaction ownership, synchronized session enrollment and failure atomicity (S1, S3, C1). These changes provide the transaction boundary needed to maintain reference edges.
+1. Synchronize session enrollment and make failed graph writes atomic (S3, C1). These changes provide the transaction boundary needed to maintain reference edges.
 2. Protect existing references on delete and make identity assignment safe across sessions (S2, C3). These directly affect whether a retained graph can be reopened with its intended identity.
 3. Settle field identity and the provider binding contracts (M1, R1, R2) before more schemas and external providers rely on the current conventions. The remaining findings can be addressed independently.

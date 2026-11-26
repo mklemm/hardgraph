@@ -91,7 +91,7 @@ class MVStoreByteStoreTest {
             assertEquals(published, bytes.readSchema().classLayouts.toSet())
             bytes.objectStore(bytes.readSchema()) { model(this) }.publishSchema()
             assertEquals(published, bytes.readSchema().classLayouts.toSet())
-            assertTrue(bytes.queryBytes(StorePartition.Objects) { _, _, _ -> true }.isEmpty())
+            assertTrue(bytes.session().use { it.queryBytes(StorePartition.Objects) { _, _, _ -> true } }.isEmpty())
         }
     }
 
@@ -164,7 +164,7 @@ class MVStoreByteStoreTest {
             assertEquals(listOf(TypeRefTarget.Parameter(0), TypeRefTarget.Parameter(1)),
                 entry.members.map { (it as Content.Slot).type.target })
             assertEquals(mapOf("groups" to listOf(listOf("today", listOf("Done", null, "Waiting")))),
-                schema.readPayload(bytes.load(id)))
+                schema.readPayload(bytes.session().use { it.load(id) }))
             bytes.objectStore(schema).session().use { assertEquals(report, it.get(id, StatusReport::class)) }
         }
     }
@@ -191,7 +191,7 @@ class MVStoreByteStoreTest {
         }
         MVStoreByteStore(path).use { bytes ->
             val schema = bytes.readSchema()
-            val record = bytes.load(id)
+            val record = bytes.session().use { it.load(id) }
             assertEquals("Sent", schema.readPayload(record))
             val invalid = record.copy(type = StoredType(second.id))
             assertContains(assertFailsWith<IllegalArgumentException> { schema.readPayload(invalid) }.message.orEmpty(), "Sent")
@@ -211,8 +211,8 @@ class MVStoreByteStoreTest {
             val first = bytes.write(1u)
             val second = bytes.write(2u)
             val schema = bytes.readSchema()
-            val old = bytes.load(first)
-            val current = bytes.load(second)
+            val old = bytes.session().use { it.load(first) }
+            val current = bytes.session().use { it.load(second) }
             assertEquals(old.type.typeId.next(), current.type.typeId)
             val format = PayloadEncoding.Codec("test.status", 1u)
             assertEquals(format, schema.layout(old.type.typeId)?.layout?.payloadEncoding)
@@ -836,7 +836,7 @@ class MVStoreByteStoreTest {
         MVStoreByteStore(file).use { store ->
             val server = store.objectStore()
             server.session().use { session ->
-                val fields = assertIs<Map<*, *>>(store.readSchema().readPayload(store.load(id)))
+                val fields = assertIs<Map<*, *>>(store.readSchema().readPayload(store.session().use { it.load(id) }))
                 val inline = assertIs<Map<*, *>>(fields["inline"])
                 assertIs<VersionId>(inline["x"])
                 assertEquals("inline", inline["y"])
@@ -918,11 +918,16 @@ class MVStoreByteStoreTest {
                     assertFailsWith<NoSuchElementException> { other.load(committedId) }
                     assertFailsWith<NoSuchElementException> { writer.load(discardedId) }
 
-                    writer.commit()
-                    assertFailsWith<IllegalStateException> { writer.load(committedId) }
-                    assertContentEquals(payload, other.load(committedId).bytes)
                     other.rollback()
                     assertFailsWith<IllegalStateException> { other.store(discardedId, type, payload) }
+                    assertContentEquals(payload, writer.load(committedId).bytes)
+                    writer.readSchema()
+                    store.session().use { observer ->
+                        assertFailsWith<NoSuchElementException> { observer.load(committedId) }
+                        writer.commit()
+                        assertContentEquals(payload, observer.load(committedId).bytes)
+                    }
+                    assertFailsWith<IllegalStateException> { writer.load(committedId) }
                 }
             }
         }
@@ -1005,26 +1010,32 @@ class MVStoreByteStoreTest {
             mapKeyType = StoredTypeRef(VersionId(UUID.randomUUID()), false, TypeKind.ValueType),
         )
         val original = byteArrayOf(0, -1, 42)
-        MVStoreByteStore(file).use { store ->
-            assertFailsWith<NoSuchElementException> { store.load(id) }
-            store.store(id, originalType, original)
-            original[0] = 99
-            store.load(id).bytes[1] = 99
-            store.commit()
+        MVStoreByteStore(file).use { backend ->
+            backend.session().use { store ->
+                assertFailsWith<NoSuchElementException> { store.load(id) }
+                store.store(id, originalType, original)
+                original[0] = 99
+                store.load(id).bytes[1] = 99
+                store.commit()
+            }
         }
 
-        MVStoreByteStore(file).use { store ->
-            val record = store.load(id)
-            assertEquals(originalType, record.type)
-            assertContentEquals(byteArrayOf(0, -1, 42), record.bytes)
-            store.store(id, replacementType, byteArrayOf())
-            store.commit()
+        MVStoreByteStore(file).use { backend ->
+            backend.session().use { store ->
+                val record = store.load(id)
+                assertEquals(originalType, record.type)
+                assertContentEquals(byteArrayOf(0, -1, 42), record.bytes)
+                store.store(id, replacementType, byteArrayOf())
+                store.commit()
+            }
         }
 
-        MVStoreByteStore(file).use { store ->
-            val record = store.load(id)
-            assertEquals(replacementType, record.type)
-            assertContentEquals(byteArrayOf(), record.bytes)
+        MVStoreByteStore(file).use { backend ->
+            backend.session().use { store ->
+                val record = store.load(id)
+                assertEquals(replacementType, record.type)
+                assertContentEquals(byteArrayOf(), record.bytes)
+            }
         }
     }
 
@@ -1039,30 +1050,38 @@ class MVStoreByteStoreTest {
         val replacement = byteArrayOf(2)
 
         MVStoreByteStore(file).use { backend ->
-            val store: ByteStore = backend
-            store.store(newId, replacementType, replacement)
-            store.rollback()
-            assertFailsWith<NoSuchElementException> { store.load(newId) }
+            backend.session().use { store ->
+                store.store(newId, replacementType, replacement)
+                store.rollback()
+            }
+            backend.session().use { store ->
+                assertFailsWith<NoSuchElementException> { store.load(newId) }
 
-            store.store(originalId, originalType, original)
-            store.commit()
+                store.store(originalId, originalType, original)
+                store.commit()
+            }
+            backend.session().use { store ->
+                store.store(originalId, replacementType, replacement)
+                store.store(newId, replacementType, replacement)
+                assertEquals(replacementType, store.load(originalId).type)
+                assertContentEquals(replacement, store.load(newId).bytes)
+                store.rollback()
+            }
+            backend.session().use { store ->
+                assertEquals(originalType, store.load(originalId).type)
+                assertContentEquals(original, store.load(originalId).bytes)
+                assertFailsWith<NoSuchElementException> { store.load(newId) }
 
-            store.store(originalId, replacementType, replacement)
-            store.store(newId, replacementType, replacement)
-            assertEquals(replacementType, store.load(originalId).type)
-            assertContentEquals(replacement, store.load(newId).bytes)
-            store.rollback()
-            assertEquals(originalType, store.load(originalId).type)
-            assertContentEquals(original, store.load(originalId).bytes)
-            assertFailsWith<NoSuchElementException> { store.load(newId) }
-
-            store.store(newId, replacementType, replacement)
-            store.commit()
+                store.store(newId, replacementType, replacement)
+                store.commit()
+            }
         }
 
-        MVStoreByteStore(file).use { store ->
-            assertContentEquals(original, store.load(originalId).bytes)
-            assertContentEquals(replacement, store.load(newId).bytes)
+        MVStoreByteStore(file).use { backend ->
+            backend.session().use { store ->
+                assertContentEquals(original, store.load(originalId).bytes)
+                assertContentEquals(replacement, store.load(newId).bytes)
+            }
         }
     }
 
@@ -1075,19 +1094,25 @@ class MVStoreByteStoreTest {
         val committed = byteArrayOf(1)
         val pending = ByteArray(1024 * 1024) { 2 }
 
-        MVStoreByteStore(file).use { store ->
-            store.store(committedId, type, committed)
-            store.commit()
-            store.store(committedId, type, pending)
+        MVStoreByteStore(file).use { backend ->
+            backend.session().use { store ->
+                store.store(committedId, type, committed)
+                store.commit()
+            }
+            // Leave this session open so closing the store exercises rollback.
+            val pendingSession = backend.session()
+            pendingSession.store(committedId, type, pending)
             for (id in pendingIds) {
-                store.store(id, type, pending)
+                pendingSession.store(id, type, pending)
             }
         }
 
-        MVStoreByteStore(file).use { store ->
-            assertContentEquals(committed, store.load(committedId).bytes)
-            for (id in pendingIds) {
-                assertFailsWith<NoSuchElementException> { store.load(id) }
+        MVStoreByteStore(file).use { backend ->
+            backend.session().use { store ->
+                assertContentEquals(committed, store.load(committedId).bytes)
+                for (id in pendingIds) {
+                    assertFailsWith<NoSuchElementException> { store.load(id) }
+                }
             }
         }
     }

@@ -16,7 +16,9 @@ import java.util.UUID
 internal class MemoryStore(
     private val committed: MutableMap<VersionId, StoredObject> = mutableMapOf(),
     private val metadata: MutableMap<VersionId, StoredObject> = mutableMapOf(),
-) : ByteStore, ByteStoreSession by MemorySession(committed, metadata) {
+) : ByteStore {
+    override fun close() = Unit
+
     override fun session(partition: StorePartition): ByteStoreSession = MemorySession(committed, metadata)
 
     internal class MemorySession(

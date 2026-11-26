@@ -55,14 +55,14 @@ class WireLayoutTest {
         }
         MVStoreByteStore(path).use { bytes ->
             val schema = bytes.readSchema()
-            val old = requireNotNull(schema.layout(bytes.load(oldId).type.typeId))
-            val current = requireNotNull(schema.layout(bytes.load(newId).type.typeId))
+            val old = requireNotNull(schema.layout(bytes.session().use { it.load(oldId) }.type.typeId))
+            val current = requireNotNull(schema.layout(bytes.session().use { it.load(newId) }.type.typeId))
             assertEquals(old.id.next(), current.id)
             assertEquals(old.wireLayoutId, current.wireLayoutId)
             assertSame(schema.wireLayout(old.id), schema.wireLayout(current.id))
             assertEquals("kotlin.collections.MutableList", old.layout.propertyLayouts.single().declaredType.arguments.single().kotlinCollectionClassifier)
             assertEquals("kotlin.collections.List", current.layout.propertyLayouts.single().declaredType.arguments.single().kotlinCollectionClassifier)
-            assertEquals(mapOf("items" to listOf(listOf("old"))), schema.readPayload(bytes.load(oldId)))
+            assertEquals(mapOf("items" to listOf(listOf("old"))), schema.readPayload(bytes.session().use { it.load(oldId) }))
             bytes.objectStore(schema) { referenceClass<Rows>() }.session().use { session ->
                 assertEquals(Rows(listOf(listOf("old"))), session.get(oldId, Rows::class))
                 assertEquals(Rows(listOf(listOf("new"))), session.get(newId, Rows::class))
@@ -208,8 +208,8 @@ class WireLayoutTest {
             assertTrue(old.layout.propertyLayouts.single().isVar)
             assertFalse(current.layout.propertyLayouts.single().isVar)
             assertEquals(old.wireLayoutId, current.wireLayoutId)
-            assertEquals(old.id, bytes.load(oldId).type.typeId)
-            assertEquals(mapOf("count" to 7), schema.readPayload(bytes.load(oldId)))
+            assertEquals(old.id, bytes.session().use { it.load(oldId) }.type.typeId)
+            assertEquals(mapOf("count" to 7), schema.readPayload(bytes.session().use { it.load(oldId) }))
             bytes.objectStore(schema) { builderProvider(setter.providerId, Setting::class) { setter } }.session().use { session ->
                 val failure = assertFailsWith<IllegalArgumentException> { session.get(oldId, Setting::class) }
                 assertContains(failure.message.orEmpty(), "Missing setter for ${Setting::class.java.name}.count on schema ${old.id}")

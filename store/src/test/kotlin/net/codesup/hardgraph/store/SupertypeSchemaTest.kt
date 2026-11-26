@@ -137,7 +137,7 @@ class SupertypeSchemaTest {
 
             bytes.objectStore(schema).session().use { session ->
                 for ((id, label) in listOf(old to "old", current to "current")) {
-                    val fields = assertIs<Map<*, *>>(schema.readPayload(bytes.load(id)))
+                    val fields = assertIs<Map<*, *>>(schema.readPayload(bytes.session().use { it.load(id) }))
                     assertEquals(setOf("label", "payload", "related"), fields.keys)
                     assertEquals(listOf(7, null), fields["payload"])
                     if (id == old) assertIs<VersionId>(fields["related"]) else assertIs<java.util.UUID>(fields["related"])
