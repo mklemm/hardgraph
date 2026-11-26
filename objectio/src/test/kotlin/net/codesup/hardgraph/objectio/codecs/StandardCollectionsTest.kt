@@ -72,6 +72,7 @@ class StandardCollectionsTest {
     fun reopensEmptyEnumCollectionsWithDelegatingBuilders() {
         val objects = mutableMapOf<VersionId, StoredObject>()
         val metadata = mutableMapOf<VersionId, StoredObject>()
+        val heads = mutableMapOf<String, VersionId>()
         val built = mutableListOf<KClass<*>>()
 
         fun <T : Any> delegatingFactory(type: KClass<T>): ObjectBuilderFactory<T> {
@@ -89,7 +90,7 @@ class StandardCollectionsTest {
 
         val setFactory = delegatingFactory(EnumSet::class)
         val mapFactory = delegatingFactory(EnumMap::class)
-        val id = MemoryStore(objects, metadata).use { store ->
+        val id = MemoryStore(objects, metadata, heads).use { store ->
             store.objectStore {
                 valueClass(EnumSet::class) { setObjectBuilderFactory(setFactory) }
                 valueClass(EnumMap::class) { setObjectBuilderFactory(mapFactory) }
@@ -99,7 +100,7 @@ class StandardCollectionsTest {
                     .also { session.commit() }
             }
         }
-        MemoryStore(objects, metadata).use { store ->
+        MemoryStore(objects, metadata, heads).use { store ->
             store.objectStore {
                 builderProvider(requireNotNull(setFactory.providerId), EnumSet::class) { setFactory }
                 builderProvider(requireNotNull(mapFactory.providerId), EnumMap::class) { mapFactory }
@@ -204,18 +205,19 @@ class StandardCollectionsTest {
     fun restoresFactoryProducedCollectionsWithAFreshRegistry() {
         val objects = mutableMapOf<VersionId, StoredObject>()
         val metadata = mutableMapOf<VersionId, StoredObject>()
+        val heads = mutableMapOf<String, VersionId>()
         val input = Views(
             Collections.unmodifiableList(listOf("first", "second")),
             linkedMapOf("first" to 1, "second" to 2).reversed(),
             intArrayOf(3, 1, 2).asList(),
             enumEntries<DayOfWeek>(),
         )
-        val id = MemoryStore(objects, metadata).use { store ->
+        val id = MemoryStore(objects, metadata, heads).use { store ->
             store.objectStore { referenceClass<Views>() }.session().use { session ->
                 session.put(input).also { session.commit() }
             }
         }
-        MemoryStore(objects, metadata).use { store ->
+        MemoryStore(objects, metadata, heads).use { store ->
             store.objectStore().session().use { session ->
                 val restored = session.get(id, Views::class)
                 assertEquals(input.list, restored.list)

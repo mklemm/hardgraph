@@ -21,14 +21,14 @@ private fun StoredTypeRef.wireSlot(wireId: (VersionId) -> VersionId): WireSlot {
 }
 
 internal fun StoredClassLayoutStructure.wireLayout(
-    descriptor: (VersionId) -> StoredClassLayoutStructure,
+    owner: VersionId, descriptor: (VersionId) -> StoredClassLayoutStructure,
     wireId: (VersionId) -> VersionId,
 ): StoredWireLayout {
     fun slot(ref: StoredTypeRef) = ref.wireSlot(wireId)
 
     val body = when (val encoding = payloadEncoding) {
         PayloadEncoding.OrderedProperties -> WireBody.Fields(java.util.List.copyOf(
-            propertyLayouts.map { slot(it.type) } + inheritedFields(descriptor).map { slot(it.field.type) }
+            orderedFields(owner, descriptor).map { slot(it.field.type) }
         ))
         is PayloadEncoding.Content -> WireBody.Content(encoding.root.mapSlots(::slot))
         is PayloadEncoding.EnumByName -> WireBody.EnumByName(encoding.symbols)
@@ -48,7 +48,7 @@ internal fun assignWireLayouts(revisions: List<StoredClassLayout>, history: Stor
         for (revision in revisions) {
             val previous = revision.previousVersion ?: continue
             if (ids[revision.id] == revision.id) continue
-            if (revision.layout.wireLayout(::descriptor, ::wireId) != history.wireLayout(previous.id)) {
+            if (revision.layout.wireLayout(revision.id, ::descriptor, ::wireId) != history.wireLayout(previous.id)) {
                 ids[revision.id] = revision.id
                 changed = true
             }

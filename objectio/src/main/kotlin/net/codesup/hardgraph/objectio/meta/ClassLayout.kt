@@ -64,11 +64,16 @@ class ClassLayout<T : Any>(
         identityManager, revision, fixedCollectionArguments, typeParameters, supertypes, classKind, modality,
     )
 
-    internal fun historicalLayout(version: StoredClassLayout): ClassLayout<T> {
+    internal fun historicalLayout(
+        version: StoredClassLayout,
+        bindingNames: Map<UUID, String> = propertyLayouts.associate { it.localId to it.prop.name },
+    ): ClassLayout<T> {
         val members = if (kClass.java.name == version.layout.className) kClass.declaredMemberProperties else kClass.memberProperties
         val properties = members.associateBy { it.name }
+        val boundNames = bindingNames.values.toSet()
         val historicalProperties = version.layout.propertyLayouts.map { stored ->
-            val property = requireNotNull(properties[stored.name]) {
+            val name = bindingNames[stored.localId] ?: stored.name.takeUnless { it in boundNames }
+            val property = requireNotNull(properties[name]) {
                 "Layout ${version.id} refers to missing property ${version.layout.className}.${stored.name}"
             }
             historicalProperty(property, stored)

@@ -258,16 +258,23 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         classes.keys.removeAll { it.java.name in unavailable }
         if (discoverWriteClasses) registerAvailableClasses(bindings.keys, unavailable)
         while (true) {
-            val layouts = mutableListOf<ClassLayout<*>>()
+            val built = mutableMapOf<ClassLayoutBuilder<*>, ClassLayout<*>>()
+            fun buildLayout(builder: ClassLayoutBuilder<*>): ClassLayout<*> = built.getOrPut(builder) {
+                builder.buildWriteLayout { parentId ->
+                    val parent = classes.values.first { it.id == parentId }
+                    (buildLayout(parent).updatedVersion ?: requireNotNull(parent.storedVersion)).layout
+                }
+            }
             var processed = 0
             while (processed < classes.size) {
                 // Building properties may discover more current classes.
                 val batch = classes.values.drop(processed)
                 processed += batch.size
-                batch.filter { it.historicClassName == null }.mapTo(layouts) { it.buildWriteLayout() }
+                batch.filter { it.historicClassName == null }.forEach(::buildLayout)
             }
             // A changed ID can also change the stored shape of any layout that refers to it.
             // Each restored layout can advance only once, so cyclic references still converge.
+            val layouts = built.values
             var changed = false
             for (layout in layouts) {
                 if (classes.getValue(layout.kClass).advanceVersion(layout)) changed = true
@@ -285,10 +292,10 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         }
     }
 
-    private fun bindStoredLayout(version: StoredClassLayout): ClassLayout<*> {
+    private fun bindStoredLayout(version: StoredClassLayout, names: Map<UUID, String>): ClassLayout<*> {
         val name = version.layout.className
         val type = requireNotNull(availableClass(name)) { "No JVM binding for $name at layout ${version.id}" }
-        return ClassLayoutBuilder.fromStored(this, type, version).bindStored(version)
+        return ClassLayoutBuilder.fromStored(this, type, version).bindStored(version, names)
     }
 
     // A missing provider anywhere in a stored graph must not make an unrelated read fail at boot.

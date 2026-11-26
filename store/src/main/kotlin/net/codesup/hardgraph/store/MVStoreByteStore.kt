@@ -29,6 +29,16 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
         TransactionStore(database).also {
             it.init()
             it.endLeftoverTransactions()
+            if (database.hasMap(TRANSACTIONAL_TYPE_MAP_NAME) && !database.hasMap(MVSchemaHeads.MAP_NAME)) {
+                val tx = it.begin()
+                try {
+                    check(tx.openTypeMap().isEmpty()) {
+                        "This development store has metadata without a transactional schema head index. Use a fresh store."
+                    }
+                } finally {
+                    tx.rollback()
+                }
+            }
         }
     } catch (failure: Throwable) {
         database.closeImmediately()
@@ -43,7 +53,8 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
         check(!closed) { "Object store is closed" }
         val transaction = transactions.begin()
         try {
-            MVSession(database, transaction, transaction.openObjectMap(), transaction.openTypeMap(), ::removeSession)
+            MVSession(database, transaction, transaction.openObjectMap(), transaction.openTypeMap(),
+                MVSchemaHeads(transaction), ::removeSession)
                 .also { sessions.add(it) }
         } catch (failure: Throwable) {
             try {

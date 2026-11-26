@@ -13,20 +13,24 @@ import net.codesup.hardgraph.objectio.store.StorePartition
 import net.codesup.hardgraph.objectio.store.StoredType
 import net.codesup.hardgraph.objectio.store.RollbackOnly
 import net.codesup.hardgraph.objectio.store.requireSameRevision
+import net.codesup.hardgraph.objectio.store.isPublishedLayout
 import net.codesup.hardgraph.objectio.store.ReferenceGraph
 import java.util.UUID
 
 internal class MemoryStore(
     private val committed: MutableMap<VersionId, StoredObject> = mutableMapOf(),
     private val metadata: MutableMap<VersionId, StoredObject> = mutableMapOf(),
+    private val heads: MutableMap<String, VersionId> = mutableMapOf(),
 ) : ByteStore {
+
     override fun close() = Unit
 
-    override fun session(): ByteStoreSession = MemorySession(committed, metadata)
+    override fun session(): ByteStoreSession = MemorySession(committed, metadata, heads)
 
     internal class MemorySession(
         private val objects: MutableMap<VersionId, StoredObject>,
         private val metadata: MutableMap<VersionId, StoredObject>,
+        private val heads: MutableMap<String, VersionId>,
     ) : ByteStoreSession {
         private val pending = mutableMapOf<Pair<StorePartition, VersionId>, StoredObject?>()
         val size: Int get() = queryBytes(StorePartition.Objects) { _, _, _ -> true }.size
@@ -34,8 +38,40 @@ internal class MemoryStore(
         private fun committed(partition: StorePartition) =
             if (partition == StorePartition.Meta) metadata else objects
 
+        private val originalHeads = mutableMapOf<String, VersionId?>()
+        private val pendingHeads = mutableMapOf<String, VersionId?>()
+
+        override fun schemaHead(className: String): VersionId? = synchronized(heads) {
+            if (className in pendingHeads) pendingHeads[className] else heads[className]
+        }
+
+        private fun nameFor(history: UUID): String? =
+            (heads.keys + pendingHeads.keys).firstOrNull { schemaHead(it)?.objectId == history }
+
+        override fun schemaHead(history: UUID): VersionId? = synchronized(heads) {
+            nameFor(history)?.let(::schemaHead)
+        }
+
+        private fun setHead(name: String, revision: VersionId?) {
+            if (name !in originalHeads) originalHeads[name] = heads[name]
+            pendingHeads[name] = revision
+        }
+
+        override fun advanceSchemaHead(className: String, expected: VersionId?, revision: VersionId) = synchronized(heads) {
+            require(expected == null || expected.objectId == revision.objectId && expected < revision)
+            val owner = nameFor(revision.objectId)
+            check(owner == null || owner == className) { "Layout history ${revision.objectId} already belongs to $owner" }
+            val current = schemaHead(className)
+            check(current == expected || current == revision) { "Layout ID for $className changed since the registry was opened" }
+            setHead(className, revision)
+        }
+
         override fun store(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition) {
             val old = current(id, partition)
+            if (old != null && old.type.isPublishedLayout(partition)) {
+                old.requireSameRevision(id, StoredObject(type, value))
+                return
+            }
             require(old == null || old.hardReferences.isEmpty()) { "Cannot overwrite a source of hard references: $id" }
             pending[partition to id] = StoredObject(type, value.copyOf(), old?.pinned ?: false, old?.incomingReferences ?: 0)
         }
@@ -91,13 +127,39 @@ internal class MemoryStore(
             remove = { pending[partition to it] = null },
         )
 
-        override fun delete(id: VersionId, partition: StorePartition): List<VersionId> = graph(partition).delete(id)
+        override fun delete(id: VersionId, partition: StorePartition): List<VersionId> = synchronized(heads) {
+            graph(partition).delete(id, partition)
+        }
 
         override var rollbackOnly = RollbackOnly()
             private set
 
-        override fun commit() {
+        override fun commit() = synchronized(heads) {
             rollbackOnly.checkCommit(::rollback)
+            try {
+                for ((key, replacement) in pending) {
+                    val (partition, id) = key
+                    val existing = committed(partition)[id] ?: continue
+                    if (existing.type.isPublishedLayout(partition)) {
+                        checkNotNull(replacement) { "Cannot delete published layout $id" }
+                        existing.requireSameRevision(id, replacement)
+                    }
+                }
+                for ((name, expected) in originalHeads) {
+                    check(heads[name] == expected) { "Layout ID for $name changed since the registry was opened" }
+                }
+                for ((name, revision) in pendingHeads) {
+                    check(revision == null || (heads.keys + pendingHeads.keys).none {
+                        it != name && schemaHead(it)?.objectId == revision.objectId
+                    }) { "Conflicting history for $name" }
+                }
+            } catch (failure: Throwable) {
+                rollback()
+                throw failure
+            }
+            for ((name, head) in pendingHeads) if (head == null) heads.remove(name) else heads[name] = head
+            pendingHeads.clear()
+            originalHeads.clear()
             for ((key, record) in pending) {
                 val (partition, id) = key
                 val committed = committed(partition)
@@ -107,6 +169,8 @@ internal class MemoryStore(
         }
 
         override fun rollback() {
+            pendingHeads.clear()
+            originalHeads.clear()
             rollbackOnly = RollbackOnly()
             pending.clear()
         }

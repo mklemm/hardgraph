@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.objectio.meta.persistent
 
+import net.codesup.hardgraph.objectio.meta.PropertyId
 import net.codesup.hardgraph.objectio.meta.ClassKind
 import net.codesup.hardgraph.objectio.meta.ClassModality
 import net.codesup.hardgraph.objectio.meta.ProviderId
@@ -28,11 +29,14 @@ data class StoredClassLayoutStructure(
     val rawCodecOverride: Boolean = false,
     val typeParameters: List<TypeParameter> = emptyList(),
     val supertypes: List<TypeBound> = emptyList(),
-    val inheritedPropertyNames: List<String> = emptyList(),
+    /** Complete wire order for mixed declared and inherited fields. Empty uses declaration order. */
+    val propertyOrder: List<PropertyId> = emptyList(),
     val classKind: ClassKind = ClassKind.Class,
     val modality: ClassModality = ClassModality.Final,
 ) {
     init {
+        require(propertyLayouts.distinctBy { it.localId }.size == propertyLayouts.size) { "Duplicate field ID on $className" }
+        require(propertyOrder.distinct().size == propertyOrder.size) { "Duplicate wire slot on $className" }
         require(typeParameters.indices.all { typeParameters[it].index == it }) {
             "Type parameter indices for $className must match declaration order"
         }

@@ -5,7 +5,9 @@
 
 package net.codesup.hardgraph.objectio.meta.persistent
 
+import java.util.UUID
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
+import net.codesup.hardgraph.objectio.meta.PropertyId
 import net.codesup.hardgraph.objectio.meta.TypeBound
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.meta.TypeRefTarget
@@ -41,18 +43,46 @@ internal fun StoredClassLayoutStructure.ancestors(
     }
 }
 
-internal fun StoredClassLayoutStructure.inheritedFields(
-    descriptor: (VersionId) -> StoredClassLayoutStructure,
-): List<InheritedField> {
-    if (inheritedPropertyNames.isEmpty()) return emptyList()
-    val wanted = inheritedPropertyNames.toMutableSet()
-    return buildList {
-        for (parent in ancestors(descriptor)) {
-            for (field in descriptor(parent.typeId).propertyLayouts) {
-                if (wanted.remove(field.name)) add(InheritedField(parent.typeId, field.copy(type = field.type.substitute(parent.arguments))))
+/** Resolves the stored slot sequence against the exact supertype revisions, substituting their arguments. */
+internal fun StoredClassLayoutStructure.orderedFields(
+    id: VersionId, descriptor: (VersionId) -> StoredClassLayoutStructure,
+): List<ResolvedProperty> {
+    val local = propertyLayouts.map { ResolvedProperty(id, it) }
+    if (propertyOrder.isEmpty()) return local
+    val fields = local.associateByTo(mutableMapOf()) { PropertyId(id.objectId, it.field.localId) }
+    val missing = propertyOrder.toMutableSet()
+    require(missing.containsAll(fields.keys)) { "Missing declared slot on $className" }
+    missing.removeAll(fields.keys)
+    for (parent in ancestors(descriptor)) {
+        for (field in descriptor(parent.typeId).propertyLayouts) {
+            val key = PropertyId(parent.typeId.objectId, field.localId)
+            if (missing.remove(key)) {
+                fields[key] = ResolvedProperty(parent.typeId, field.copy(type = field.type.substitute(parent.arguments)))
             }
-            if (wanted.isEmpty()) break
         }
-        require(wanted.isEmpty()) { "Missing inherited declarations $wanted for $className" }
+        if (missing.isEmpty()) break
     }
+    require(missing.isEmpty()) { "Missing inherited declarations $missing for $className" }
+    return propertyOrder.map(fields::getValue)
+}
+
+/** Select inherited declarations once at publication; subsequent reads use only qualified IDs. */
+internal fun StoredClassLayoutStructure.orderProperties(
+    owner: VersionId, inheritedNames: Set<Pair<UUID, String>>, previous: StoredClassLayoutStructure?,
+    descriptor: (VersionId) -> StoredClassLayoutStructure,
+): List<PropertyId> {
+    if (inheritedNames.isEmpty()) return emptyList()
+    val selected = propertyLayouts.mapTo(linkedSetOf()) { PropertyId(owner.objectId, it.localId) }
+    val wanted = inheritedNames.toMutableSet()
+    for (parent in ancestors(descriptor)) {
+        for (field in descriptor(parent.typeId).propertyLayouts) {
+            if (wanted.remove(parent.typeId.objectId to field.name)) selected.add(PropertyId(parent.typeId.objectId, field.localId))
+        }
+        if (wanted.isEmpty()) break
+    }
+    require(wanted.isEmpty()) { "Missing inherited declarations $wanted for $className" }
+    val oldOrder = previous?.propertyOrder.orEmpty().ifEmpty {
+        previous?.propertyLayouts.orEmpty().map { PropertyId(owner.objectId, it.localId) }
+    }
+    return oldOrder.filter { selected.remove(it) } + selected
 }

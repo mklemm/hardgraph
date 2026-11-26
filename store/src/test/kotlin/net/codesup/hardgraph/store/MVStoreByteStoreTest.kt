@@ -121,6 +121,80 @@ class MVStoreByteStoreTest {
     }
 
     @Test
+    fun competingPublishersCannotAdvanceTheSamePredecessor() {
+        val path = directory.resolve("competing-heads.mv")
+        val name = VersionedReceipt::class.java.name
+        val (winner, loser) = MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore { registerOriginalReceiptLayout() }.publishSchema()
+            val snapshot = bytes.readSchema()
+            val parent = requireNotNull(snapshot.latest(name))
+            val publishers = List(2) { bytes.objectStore(snapshot) { referenceClass<VersionedReceipt>() } }
+            val proposals = publishers.map { requireNotNull(it.classRegistry.layoutFor(VersionedReceipt::class).updatedVersion) }
+            assertNotEquals(proposals[0].id, proposals[1].id)
+            assertTrue(proposals.all { it.previousVersion == parent })
+            val ready = CyclicBarrier(2)
+            val pool = Executors.newFixedThreadPool(2)
+            try {
+                val commits = publishers.mapIndexed { index, publisher ->
+                    pool.submit<Pair<VersionId, IllegalStateException?>> {
+                        publisher.session().use { session ->
+                            val data = session.put(VersionedReceipt(index, "candidate"))
+                            ready.await(10, TimeUnit.SECONDS)
+                            try {
+                                session.commit()
+                                data to null
+                            } catch (conflict: IllegalStateException) {
+                                data to conflict
+                            }
+                        }
+                    }
+                }
+                val outcomes = commits.map { it.get(30, TimeUnit.SECONDS) }
+                val success = outcomes.indices.single { outcomes[it].second == null }
+                val rejected = 1 - success
+                assertContains(outcomes[rejected].second!!.message.orEmpty(), "Layout ID for $name")
+                (proposals[success].id to outcomes[success].first) to (proposals[rejected].id to outcomes[rejected].first)
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val history = bytes.readSchema().history(winner.first.objectId)
+            assertEquals(2, history.size)
+            assertEquals(winner.first, history.last().id)
+            bytes.session().use { session ->
+                assertEquals(winner.first, session.schemaHead(name))
+                assertEquals(winner.first, session.schemaHead(winner.first.objectId))
+                assertEquals(winner.first, session.load(winner.second).type.typeId)
+                assertFailsWith<NoSuchElementException> { session.load(loser.first, StorePartition.Meta) }
+                assertFailsWith<NoSuchElementException> { session.load(loser.second) }
+            }
+        }
+    }
+
+    @Test
+    fun schemaPublicationNeedsOnlyItsOwnTransactionAndNoLayoutScan() {
+        MVStoreByteStore(directory.resolve("indexed-publication.mv")).use { bytes ->
+            val snapshot = bytes.readSchema()
+            var opened = 0
+            val indexed = object : ByteStore by bytes {
+                override fun session(): ByteStoreSession {
+                    opened++
+                    return object : ByteStoreSession by bytes.session() {
+                        override fun loadAllByLayout(layoutId: VersionId, partition: StorePartition): List<Pair<VersionId, StoredObject>> =
+                            error("Unexpected layout scan during publication")
+                    }
+                }
+            }
+            val store = indexed.objectStore(snapshot) { referenceClass<VersionedReceipt>() }
+            store.publishSchema()
+            assertEquals(1, opened)
+            store.publishSchema()
+            assertEquals(2, opened)
+        }
+    }
+
+    @Test
     fun inspectsLayoutHistoryWithoutLoadingEitherDomainClass() {
         val path = directory.resolve("schema-only.mv")
         val leaf = StoredClassLayout(

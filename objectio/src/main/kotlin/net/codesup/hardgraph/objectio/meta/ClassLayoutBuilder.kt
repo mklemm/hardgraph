@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.objectio.meta
 
+import net.codesup.hardgraph.objectio.meta.persistent.orderProperties
 import net.codesup.hardgraph.objectio.meta.persistent.mapSlots
 import net.codesup.hardgraph.objectio.meta.persistent.providerKey
 import net.codesup.hardgraph.objectio.meta.persistent.InlineTypeTag
@@ -28,6 +29,8 @@ import kotlin.reflect.KProperty1
 import kotlin.reflect.KType
 import kotlin.reflect.full.createType
 import kotlin.reflect.full.declaredMemberProperties
+import kotlin.reflect.jvm.javaGetter
+import kotlin.reflect.jvm.javaField
 import kotlin.reflect.jvm.jvmErasure
 
 /** Writes a class payload to the receiving data sink with access to the current codec context. */
@@ -131,9 +134,10 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     internal var identityManager: IdentityManager<T>? = null
 
     private val properties: Map<KProperty1<T, *>, PropertyLayoutBuilder<T, out Any>> by lazy {
-        val storedProperties = storedVersion?.layout?.propertyLayouts.orEmpty().associateBy { it.name }
         kClass.declaredMemberProperties.associateWith { property ->
-            PropertyLayoutBuilder(registryBuilder, kClass, property, storedProperties[property.name])
+            val localId = if (id == VersionId.bootstrap(id.objectId))
+                UUID.nameUUIDFromBytes("${id.objectId}.${property.name}".encodeToByteArray()) else UUID.randomUUID()
+            PropertyLayoutBuilder(registryBuilder, kClass, property, storedVersion, localId)
         }
     }
 
@@ -272,7 +276,9 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         if (stored.identityProvider != null) identityManager = null
     }
 
-    internal fun bindStored(historical: StoredClassLayout): ClassLayout<T> {
+    internal fun bindStored(
+        historical: StoredClassLayout, bindingNames: Map<UUID, String> = emptyMap(),
+    ): ClassLayout<T> {
         val stored = historical.layout
         val selectedCodecFactory = storedCodec(stored, historical.id)
         val builderFactory = stored.builderProvider?.let { builder(it, historical.id) } ?: builderFactory(stored.payloadEncoding)
@@ -281,7 +287,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         return ClassLayout(
             historical.id, kClass, historical.layout.kind, historical.layout.payloadEncoding, historical.layout.inlineTypeTag, emptyList(),
             configuredCodec, builderFactory, manager, null, classKind = stored.classKind, modality = stored.modality,
-        ).historicalLayout(historical)
+        ).historicalLayout(historical, bindingNames)
     }
 
     private fun writeCodecFactory(): CodecFactory<T> {
@@ -293,7 +299,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         }
     }
 
-    internal fun buildWriteLayout(): ClassLayout<T> {
+    internal fun buildWriteLayout(descriptor: (VersionId) -> StoredClassLayoutStructure): ClassLayout<T> {
         val stored = storedVersion?.layout
         val selectedCodecId = codecId ?: stored?.codecProvider?.takeIf { codecFactory == null && customFormat == null }
         val selectedBuilderId = builderId ?: stored?.builderProvider?.takeIf { objectBuilderFactory == null }
@@ -313,18 +319,21 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         val modality = kClass.declarationModality()
         val tag = if (kClass.isFinal || kClass.java.isEnum) InlineTypeTag.None else InlineTypeTag.RuntimeLayoutVersionId
         val reflectMembers = constructionEncoding !is PayloadEncoding.Content && selectedCodecFactory.includesBuilderProperties
-        val selectedNames = if (reflectMembers) {
-            builderFactory.resolveProperties().mapTo(mutableSetOf()) { it.name }
+        val selected = if (reflectMembers) {
+            builderFactory.resolveProperties()
         } else {
             emptySet()
         }
 
+        val selectedNames = selected.mapTo(mutableSetOf()) { it.name }
         val supertypes = kClass.supertypes.map { registryBuilder.declarationType(kClass, it) }
         val parameters = registryBuilder.declaredParameters(kClass)
+        val oldPositions = stored?.propertyLayouts.orEmpty().mapIndexed { index, field -> field.localId to index }.toMap()
         val propertyLayouts = if (selectedNames.isEmpty()) emptyList() else properties
             .filterKeys { it.name in selectedNames }.values.map { it.build() }
+            .sortedWith(compareBy({ oldPositions[it.localId] ?: Int.MAX_VALUE }, { it.prop.name }))
 
-        val newStoredVersion = StoredClassLayoutStructure(
+        val structure = StoredClassLayoutStructure(
             kClass.java.name,
             propertyLayouts.map {
                 it.toStoreVersion()
@@ -339,9 +348,17 @@ class ClassLayoutBuilder<T : Any> internal constructor(
                 (codecFactory == null && codecId == null && stored?.rawCodecOverride == true),
             parameters,
             supertypes,
-            (selectedNames - propertyLayouts.map { it.prop.name }.toSet()).sorted(),
-            classKind, modality,
-        ).takeIf {
+            classKind = classKind, modality = modality,
+        )
+        val declaredNames = propertyLayouts.mapTo(mutableSetOf()) { it.prop.name }
+        val inherited = selected.filter { it.name !in declaredNames }.mapTo(linkedSetOf()) { prop ->
+            val owner = requireNotNull(prop.javaGetter?.declaringClass ?: prop.javaField?.declaringClass) {
+                "Cannot determine the declaring class of $prop"
+            }
+            registryBuilder.classLayoutBuilder(owner.kotlin).id.objectId to prop.name
+        }
+        val order = structure.orderProperties(id, inherited, stored, descriptor)
+        val newStoredVersion = structure.copy(propertyOrder = order).takeIf {
             storedVersion?.layout != it
         }?.let {
             val versionId = if (id == storedVersion?.id) id.next() else id

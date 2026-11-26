@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.objectio.meta.persistent
 
+import java.util.UUID
 import kotlin.reflect.KVisibility
 import net.codesup.hardgraph.objectio.meta.TypeBound
 import net.codesup.hardgraph.objectio.meta.TypeRefTarget
@@ -19,6 +20,10 @@ data class StoredPropertyLayout(
     val declaredType: TypeBound = type.asInvariantDeclaration(),
     val visibility: KVisibility? = null,
     val isVar: Boolean = false,
+    /** Stable within the declaring class history, including after a rename. */
+    val localId: UUID = UUID.randomUUID(),
+    /** Last explicit rename, including a hint installed on a newly created store. */
+    val previousName: String? = null,
 )
 
 // For programmatically constructed fields whose codec type is also their declared type.

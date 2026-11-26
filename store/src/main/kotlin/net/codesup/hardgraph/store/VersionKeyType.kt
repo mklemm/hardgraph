@@ -28,7 +28,7 @@ class VersionKeyType : BasicDataType<ByteArray>() {
     override fun createStorage(size: Int): Array<ByteArray?> = arrayOfNulls(size)
 
     internal companion object {
-        private const val KEY_SIZE = 32
+        const val KEY_SIZE = 32
 
         fun encode(id: VersionId): ByteArray = ByteBuffer.allocate(KEY_SIZE)
             .putLong(id.objectId.mostSignificantBits)

@@ -9,6 +9,7 @@ import net.codesup.hardgraph.objectio.meta.persistent.StoredPropertyLayout
 import net.codesup.hardgraph.objectio.meta.persistent.asInvariantDeclaration
 import net.codesup.hardgraph.objectio.meta.persistent.toTypeRef
 import net.codesup.hardgraph.objectio.meta.persistent.toStoredTypeRef
+import java.util.UUID
 import kotlin.reflect.KMutableProperty1
 import kotlin.reflect.KVisibility
 import kotlin.reflect.KProperty1
@@ -27,14 +28,18 @@ class PropertyLayout<P : Any, T : Any>(
     val declaredType: TypeBound = typeLayout.type.toStoredTypeRef().asInvariantDeclaration(),
     val visibility: KVisibility? = prop.visibility,
     val isVar: Boolean = prop is KMutableProperty1<*, *>,
+    val localId: UUID = UUID.randomUUID(),
+    val previousName: String? = null,
+    val storedName: String = prop.name,
 ) {
-    constructor(prop: KProperty1<P, T?>, type: TypeRef<T>, declaredType: TypeBound = type.toStoredTypeRef().asInvariantDeclaration()) :
-        this(prop, TypeRefLayout(type), declaredType)
+    constructor(prop: KProperty1<P, T?>, type: TypeRef<T>, declaredType: TypeBound = type.toStoredTypeRef().asInvariantDeclaration(),
+                localId: UUID = UUID.randomUUID(), previousName: String? = null) :
+        this(prop, TypeRefLayout(type), declaredType, localId = localId, previousName = previousName)
 
     internal constructor(prop: KProperty1<P, T?>, stored: StoredPropertyLayout) :
-        this(prop, TypeRefLayout(stored.type.toTypeRef()), stored.declaredType, stored.visibility, stored.isVar)
+        this(prop, TypeRefLayout(stored.type.toTypeRef()), stored.declaredType, stored.visibility, stored.isVar, stored.localId, stored.previousName, stored.name)
 
     val type: TypeRef<T> get() = typeLayout.type
 
-    fun toStoreVersion() = StoredPropertyLayout(prop.name, type.toStoredTypeRef(), declaredType, visibility, isVar)
+    fun toStoreVersion() = StoredPropertyLayout(storedName, type.toStoredTypeRef(), declaredType, visibility, isVar, localId, previousName)
 }

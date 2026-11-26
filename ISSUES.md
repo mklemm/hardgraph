@@ -1,24 +1,72 @@
 # Hardgraph architecture review
 
-**Overall rating: 6/10, slightly above average for an early-stage persistence library.** This is an engineering judgment from a source review, not a measured industry percentile. On this scale, 5 means a coherent prototype whose guarantees still depend on caller discipline. An 8 would require transaction isolation, graph integrity and provider substitution to hold across implementations and failure paths. Against that production standard, Hardgraph falls short.
+**Overall rating — 7/10, up from 6/10.** Hardgraph is above average for an early-stage persistence library. The scale is the same engineering judgment used in the previous review. A 5 denotes a coherent prototype whose guarantees depend on caller discipline. An 8 requires transaction isolation, graph integrity and provider substitution across implementations and failure paths. The higher score reflects competing-publisher rollback, stable inherited property identity, and regression coverage across store reopen and external providers. Three public operations can still defeat schema retention, immutable revision identity or transaction ownership. Those gaps keep the rating below 8. The comparison is qualitative and uses no industry percentile.
 
 The strongest decision is the split between the exact schema revision stored on each record, the wire layout used to interpret its bytes, and the runtime binding used to build an instance. A declaration can evolve without necessarily changing the decoder. Recursive content descriptors and versioned provider IDs also solve a real extension problem. External-provider reopen tests exercise the boundary from a consumer’s perspective. These choices put the model ahead of the operational guarantees underneath it. [Wire-layout tests](store/src/test/kotlin/net/codesup/hardgraph/store/WireLayoutTest.kt) · [External generic provider tests](store/src/test/kotlin/net/codesup/hardgraph/store/SeriesProviderTest.kt) · [Recursive content tests](store/src/test/kotlin/net/codesup/hardgraph/store/RecursiveContentTest.kt)
 
 **Scope and severity.** This review follows schema publication, object reads and writes, MVStore transactions, and custom provider binding in the working tree. The findings describe source-level behavior. Concurrency findings distinguish reproduced failures from scenarios inferred from the code. **severe** means a public path can compromise identity, stored graph integrity or transaction ownership. **medium** means a supported use case has a material correctness, scalability or extensibility limit. **minor** means a narrower contract discrepancy with a localized fix. Intentionally excluding properties the builder considers irrelevant and requiring executable providers at boot are design choices. [Project concept](CONCEPT.md)
 
+## Current findings
+
+The review used the working tree, including the staged M1 and M2 changes. The full Gradle suite passed (141 tests). The failure scenarios below follow from the cited source paths. The suite establishes the baseline for existing guarantees. The proposed regression cases describe additional coverage.
+
+### Metadata model
+
+**M3 · severe · A metadata delete can strand a committed object.** A record header names an exact layout revision, but the reference graph counts edges within a partition. A public metadata session can delete that revision while its object remains pinned in the objects partition. Deleting an older layout can also break a successor’s predecessor chain because metadata encoding skips outgoing-edge tracking. The head index handles removal of a head, but cannot establish whether deleting the record is safe. The wire-layout test helper already exercises the public delete operation and then replaces the record. Stopping after the delete leaves a fresh reader without the descriptor. [Record writer](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/codecs/ObjectRecordWriter.kt) · [MVStore deletion](store/src/main/kotlin/net/codesup/hardgraph/store/MVSession.kt) · [Test helper](store/src/test/kotlin/net/codesup/hardgraph/store/WireLayoutTest.kt)
+
+**Proposal.** Make published layout revisions append-only in normal sessions, enforcing the rule at the byte-store boundary as well. Keep fixture rewrites behind a test helper. If schema pruning becomes necessary, give it a transaction that verifies reachability from record headers, type arguments, wire anchors and other layouts. Verify that deleting a referenced historical layout is rejected and both object revisions still decode after reopening.
+
+### Storage engine interface
+
+**S7 · severe · Raw writes can replace an immutable revision.** `ByteStoreSession.store` allows a second payload and even a different type under the same ID when the existing revision has no outgoing hard references. An incoming reference or root pin does not prevent replacement. A hard reference to a leaf can therefore acquire a different value without any change to the parent or its target ID. A session that already cached the leaf can disagree with a fresh reader. [Byte-store contract](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/store/ByteStoreSession.kt) · [MVStore implementation](store/src/main/kotlin/net/codesup/hardgraph/store/MVSession.kt)
+
+**Proposal.** Route normal raw writes through immutable insertion with an equality check on collision, as the graph writer already does. Move intentional record corruption to a test-only fixture. Test an identical retry and a conflicting replacement of a referenced leaf, then reopen and verify the original leaf and incoming count.
+
+**S8 · medium · Unreachable hard-reference cycles retain storage indefinitely.** Two nodes that point to each other each have a positive incoming count. Releasing their last external pin or deleting their sole external parent leaves both counts positive. Repeated deletion cannot collect them. Cycles now round-trip through production builders, so this limitation matters to applications that create and retire graphs. [Reference counting](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/store/ReferenceGraph.kt) · [Cycle tests](store/src/test/kotlin/net/codesup/hardgraph/store/CyclicObjectGraphTest.kt)
+
+**Proposal.** Keep reference counting for ordinary deletes. Add an explicit collection operation that traces hard edges from pins on a consistent snapshot and rechecks reachability or excludes concurrent writers before sweeping. Define the treatment of deliberately unpinned standalone roots. Test a cycle reachable from a second pin, then release that pin and verify collection and rollback.
+
+**S9 · medium · JTA can silently reuse the wrong runtime model.** The transaction registry key contains only the byte store. Two differently configured `ObjectStore` facades over the same backend in one ambient transaction receive the first facade’s managed session, including its class registry and codec bindings. Which facade is accessed first can determine how the second decodes a record. [JTA session lookup](hardgraph-jta/src/main/kotlin/net/codesup/hardgraph/jta/JtaObjectStore.kt) · [JTA tests](hardgraph-jta/src/test/kotlin/net/codesup/hardgraph/jta/JtaByteStoreTest.kt)
+
+**Proposal.** Retain one enlisted resource per backend. Record the owning model on it and reject a second incompatible facade before access, or support distinct typed contexts with shared transaction completion. Test two models over the same backend in both access orders.
+
+### Codec model
+
+**C5 · medium · Record length checks depend on the read path.** A direct read of a string uses a stream decoder that allocates the declared UTF-8 byte count before checking whether the record contains that many bytes. A scan uses a buffer decoder that checks the remaining bytes first. A short damaged record with a large positive length can therefore cause a large allocation during a direct lookup. The trailing-byte check runs after decoding. [Read paths](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/codecs/ObjectRecordReader.kt) · [Stream decoder](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/stream/DataInputDataSource.kt) · [Buffer decoder](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/buffer/ByteBufferDataSource.kt)
+
+**Proposal.** Decode in-memory record payloads through a common bounded source. Validate lengths before allocating and give malformed framing a consistent transaction outcome. Use a short record with an overstated length to compare direct reads, scans and schema-only reads.
+
+**C6 · minor · Class literals do not round-trip across JVM naming conventions.** The standard `KClass` codec writes Kotlin’s qualified name and passes it to `Class.forName` on read. A nested class has a dotted Kotlin name and a JVM binary name containing `$`. Scalars such as `Int::class` also need an explicit primitive mapping. Structural reads return the stored string, so they can pass even when a typed read fails. [Standard scalar registration](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/store/ServiceBootstrap.kt) · [Structural scalar reader](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/meta/persistent/StoredPayloadReader.kt)
+
+**Proposal.** Define the class-literal representation using JVM binary names and primitive tags, and resolve it through the runtime binding’s class loader without initializing the class. Verify reopened typed and structural reads for a nested class, a primitive and an array.
+
+### Registration interface and pluggable custom types
+
+**R3 · severe · A codec can complete its caller’s transaction.** The public `CodecContext.storeSession` exposes `commit()` and `rollback()` to an external provider. An encoder can write a child, commit the byte transaction, then throw before the parent and pending schema have been written. Marking the transaction rollback-only in the outer writer is then too late. The existing failed-graph-write regression covers a throwing encoder while the transaction is still owned by the session. [Codec context](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/codecs/CodecContext.kt) · [Session completion](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/store/ServerSession.kt) · [Graph write regressions](store/src/test/kotlin/net/codesup/hardgraph/store/MVStoreByteStoreTest.kt)
+
+**Proposal.** Give providers a transaction-scoped interface for nested values, references and slot binding. Keep completion on the owning session or JTA resource. Compile the external provider fixtures against the narrowed API and retain the throw-after-child rollback test.
+
+## Priority
+
+Address R3 and S7 first to close the public ways around transaction ownership and revision immutability. M3 is equally severe and can be fixed independently by making published metadata append-only. S8 calls for a collection policy decision. S9, C5 and C6 each have a localized implementation and regression case.
+
+## Previous findings
+
+All fourteen findings from the first review remain resolved. Their original IDs and verification notes follow.
+
 ## Metadata model
 
-### M1 · medium · A property rename loses its persistent identity
+### M1 · resolved · Property identity survives declared and inherited renames
 
-A stored field has a name and type information, but no stable field ID. Inherited field selection also carries property names. An old revision still describes its own bytes, but the schema gives a historical binder no way to tell a rename from removing one property and adding another of the same type. This is the evolution case anticipated in §8.3 of the concept. [StoredPropertyLayout](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/meta/persistent/StoredPropertyLayout.kt) · [StoredClassLayoutStructure](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/meta/persistent/StoredClassLayoutStructure.kt)
+Each persistent property has a local UUID scoped to the declaring class history. On the declaring class, `property(Account::displayName) { renamedFrom("name") }` carries the predecessor’s ID, storage configuration and wire position into the new revision. Inherited slots reference qualified IDs in wire order. Historical reads use the exact stored field type and the current accessor for that ID. Schema-only reads retain the field names of the recorded revision. [Property builder](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/meta/PropertyLayoutBuilder.kt) · [Inherited field resolution](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/meta/persistent/InheritedProperties.kt)
 
-**Proposal.** Identify a field by its declaring class history and a stable local ID. Keep its revision-specific name for reflection and inspection. Let the DSL associate a renamed property with its existing ID. Verify a rename in a base class by reopening old and new subclass records and checking that the field binds correctly in both.
+A pure rename creates a schema revision that shares the previous wire layout. Once published, the rename hint can be omitted. Reopen tests exercise both old and new subclass records, conflicting hints, and appending a declared field after inherited wire slots. [Wire layout tests](store/src/test/kotlin/net/codesup/hardgraph/store/WireLayoutTest.kt)
 
-### M2 · medium · Checking a schema head reloads the entire schema history
+### M2 · resolved · Schema publication advances a transactional history head
 
-When a commit has pending schema revisions, it takes a monitor on the byte store, opens another session and materializes every stored class layout to check the head for each affected name. An unrelated class with a long history therefore increases publication cost while other session commits wait. The head check and publication also rely on all writers sharing that JVM monitor. [RegistryMetadata](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/meta/persistent/RegistryMetadata.kt) · [ServerSession](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/store/ServerSession.kt)
+MVStore indexes each class history’s head and maintains a unique class-name lookup. Publication checks the expected predecessor under a transactional row lock. The head, name claim, layout record and pending object writes commit together. Repeating the current revision verifies the immutable record. A competing successor or conflicting initial history aborts publication. The commit path uses indexed lookups in its existing transaction. Full schema inspection still enumerates historical records. [MVStore index](store/src/main/kotlin/net/codesup/hardgraph/store/MVSchemaHeads.kt) · [Commit path](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/store/ServerSession.kt)
 
-**Proposal.** Maintain a transactional head index keyed by class history, with a name lookup for bootstrap. Compare each affected head against the expected parent and advance it in the same transaction as the new revisions. Keep full-history enumeration for inspection. Verify that two publishers racing from one parent cannot both advance the head.
+Two publishers starting from the same predecessor race to commit different successors. After reopening, both index lookups return the winner, and the losing layout and object are absent. A separate test checks that explicit publication uses one transaction and performs no layout scan. [Publication tests](store/src/test/kotlin/net/codesup/hardgraph/store/MVStoreByteStoreTest.kt)
 
 ## Storage engine interface
 
@@ -70,16 +118,10 @@ Direct reads and scans verify that the codec consumed the entire record before a
 
 ## Registration interface and pluggable custom types
 
-### R1 · medium · Star-projection handling depends on a concrete adapter
+### R1 · resolved · Codec factories declare whether they accept unbound stars
 
-Runtime-versus-declared type selection already delegates to the codec factory. A different decision still inspects the implementation: direct binding allows unbound stars for `SimpleCodecAdapter`, while deferred historical binding infers the behavior from an opaque payload descriptor. A decorator forwarding all codec operations can lose the direct-binding behavior solely because its concrete class differs. [CodecArgumentResolver](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/codecs/CodecArgumentResolver.kt)
-
-**Proposal.** Make the requirement for bound arguments an explicit codec or format capability. Use the same rule during direct and historical binding without instantiating an unavailable head provider. Verify a decorated opaque codec for a star-projected property on write and after reopen.
+`CodecFactory.acceptsUnboundStarProjections` defaults to false. Simple codec factories opt in, and the override factory forwards its delegate’s policy. When an opted-in codec handles a star-projected type, its binding preserves the original type arguments and passes an empty list of argument delegates. For a reference to a class history, the reader checks the factory selected by the target record’s exact layout revision. The history head’s provider can be absent. [Codec factory contract](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/codecs/CodecFactory.kt) · [Decorated codec reopen test](store/src/test/kotlin/net/codesup/hardgraph/store/LayoutProviderTest.kt)
 
 ### R2 · resolved · Property storage kinds follow declared type argument paths
 
 The property DSL applies storage kinds to the root or any nested argument by zero-based path. Map keys, map values and custom generic arguments use the same type-reference builder. Restoring a schema preserves these choices. [PropertyLayoutBuilder](objectio/src/main/kotlin/net/codesup/hardgraph/objectio/meta/PropertyLayoutBuilder.kt) · [Schema restoration tests](objectio/src/test/kotlin/net/codesup/hardgraph/objectio/codecs/MetadataBootstrapTest.kt)
-
-## Suggested order of work
-
-Settle field identity and the provider binding contracts (M1, R1) before more schemas and external providers rely on the current conventions. The remaining findings can be addressed independently.

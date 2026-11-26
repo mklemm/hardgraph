@@ -71,6 +71,18 @@ Explicit `put` calls pin the stored revision by default. Use `topLevel = false` 
 
 Both MVStore partitions use 32-byte keys consisting of the 16-byte history UUID followed by the 16-byte revision UUIDv7 in network byte order. The highest unsigned bytewise key in a history determines its latest visible revision. Hard references store both UUIDs and soft references store only the history UUID. Use a fresh store with this development format.
 
+### Renaming a persistent property
+
+Declare the previous name on the class that owns the property. For example, to rename `Account.name` to `displayName`:
+
+```kotlin
+referenceClass<Account> {
+    property(Account::displayName) { renamedFrom("name") }
+}
+```
+
+Publish the revised schema or commit a record that uses it. Subsequent openings can omit the hint. Subclasses inherit the same property ID, and old records bind to the current accessor. Schema-only inspection reports the name used by each revision. A rename preserves the field’s wire position.
+
 ### Publishing a model before writing objects
 
 Call `publishSchema()` on the configured object store to commit all explicitly registered write layouts and their dependencies, including classes with no stored instances.
@@ -84,7 +96,7 @@ objects.publishSchema()
 val schema = bytes.readSchema()
 ```
 
-Publication runs in its own transaction. Repeating it with the same layouts preserves their version IDs. Historical replacement classes serve as read bindings, and built-in layouts are included when explicitly registered or required by the model. By default, opening the store only configures the registry, and writing objects persists the layouts they use.
+Publication runs in its own transaction. A transactional index compares each class history’s head with the expected predecessor. A competing successor rolls back the publication and its pending writes. Repeating it with the same layouts preserves their version IDs. Historical replacement classes serve as read bindings, and built-in layouts are included when explicitly registered or required by the model. By default, opening the store only configures the registry, and writing objects persists the layouts they use.
 
 ### Inspecting and binding a stored schema
 

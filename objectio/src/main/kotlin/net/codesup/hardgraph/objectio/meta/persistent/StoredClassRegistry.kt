@@ -19,7 +19,7 @@ class StoredClassRegistry(classLayouts: List<StoredClassLayout>) {
             layout.copy(
                 layout = layout.layout.copy(propertyLayouts = java.util.List.copyOf(fields), payloadEncoding = layout.layout.payloadEncoding.snapshot(),
                     supertypes = java.util.List.copyOf(layout.layout.supertypes.map(TypeBound::snapshot)),
-                    inheritedPropertyNames = java.util.List.copyOf(layout.layout.inheritedPropertyNames),
+                    propertyOrder = java.util.List.copyOf(layout.layout.propertyOrder),
                     typeParameters = java.util.List.copyOf(layout.layout.typeParameters.map {
                         it.copy(upperBounds = java.util.List.copyOf(it.upperBounds.map(TypeBound::snapshot)))
                     })),
@@ -44,7 +44,7 @@ class StoredClassRegistry(classLayouts: List<StoredClassLayout>) {
     /** Resolve a schema revision to the physical format shared with its wire-compatible predecessors. */
     fun wireLayout(schemaId: VersionId): StoredWireLayout {
         return wireLayouts.computeIfAbsent(byId.getValue(schemaId).wireLayoutId) { anchor ->
-            byId.getValue(anchor).layout.wireLayout({ byId.getValue(it).layout }, { byId[it]?.wireLayoutId ?: it })
+            byId.getValue(anchor).layout.wireLayout(anchor, { byId.getValue(it).layout }, { byId[it]?.wireLayoutId ?: it })
         }
     }
 

@@ -55,6 +55,7 @@ internal class CodecArgumentResolver(
         if (history != null && deferHistoryCodecs() && (hasStars || classRegistry.needsDeferredHistoryCodec(history))) {
             // The header selects the read codec. Binding the head here would require its provider
             // even when the referenced record was written with an older, available provider.
+            // Carry stars to that exact layout so its factory can decide whether it needs delegates.
             val id = classRegistry.historyHead(history)
             @Suppress("UNCHECKED_CAST")
             val codec = historyReadCodecs.getOrPut(id to hasStars) {
@@ -111,7 +112,7 @@ internal class CodecArgumentResolver(
         argument: CodecArgument<T>, typeId: VersionId,
     ): CodecArgument<out T> {
         val declared = argument.type
-        if (typeId == declared.typeId) return argument
+        if (typeId == declared.typeId && !declared.arguments.hasStars()) return argument
         val declaredClass = argument.codec.valueClass
         val layout = classRegistry.runtimeLayoutFor(typeId, declaredClass)
         val arguments = when {

@@ -55,6 +55,11 @@ internal class ObjectRecordWriter(
         if (id in reservedIds && cyclicRecords == null) cyclicRecords = linkedMapOf()
     }
 
+    fun publishLayout(context: CodecContext, version: StoredClassLayout) {
+        val binding = resolver.bindClassCodec(resolver.codecFor(StoredClassLayout::class), emptyList())
+        storeBound(context, version, binding, publishing = true)
+    }
+
     fun store(context: CodecContext, value: Any, id: VersionId? = null): VersionId {
         val codec = resolver.codecFor(value.storedObjectClass())
         return storeChecked(context, value, resolver.bindClassCodec(codec, emptyList()), id)
@@ -63,7 +68,8 @@ internal class ObjectRecordWriter(
     private fun <T : Any> storeChecked(context: CodecContext, value: Any, binding: CodecArgument<T>, id: VersionId? = null): VersionId =
         storeBound(context, binding.codec.valueClass.cast(value), binding, id)
 
-    fun <T : Any> storeBound(context: CodecContext, value: T, binding: CodecArgument<T>, id: VersionId? = null): VersionId {
+    fun <T : Any> storeBound(context: CodecContext, value: T, binding: CodecArgument<T>, id: VersionId? = null,
+                             publishing: Boolean = false): VersionId {
         val layout = binding.classLayout()
         classRegistry.requireWritableLayout(layout.id)
         val type = binding.storedType()
@@ -77,7 +83,15 @@ internal class ObjectRecordWriter(
             check(reservedIds.add(objectId)) { "Distinct in-progress objects claim revision $objectId" }
             encoding[value] = Reservation(objectId, type)
             try {
+                val schema = (value as? StoredClassLayout)?.takeIf { partition == StorePartition.Meta }
+                if (schema != null) {
+                    require(schema.id == objectId) { "Layout record ID must match ${schema.id}" }
+                    if (publishing) storeSession.advanceSchemaHead(schema.layout.className, schema.previousVersion?.id, schema.id)
+                }
                 val record = encodeRecord(context, value, binding, type)
+                // An explicit metadata import may include previously unstored ancestors; encode them first.
+                if (schema != null && !publishing)
+                    storeSession.advanceSchemaHead(schema.layout.className, schema.previousVersion?.id, schema.id)
                 val batch = cyclicRecords
                 if (batch != null) {
                     batch.putIfAbsent(objectId, record)?.requireSameRevision(objectId, record)

@@ -69,7 +69,9 @@ class MutableBuilderTest {
             val layout = schema.latest(Node::class.java.name)!!.layout
             assertEquals(PropertySetterObjectBuilderStrategy.providerId, layout.builderProvider)
             assertEquals(setOf("label", "computed", "next"), layout.propertyLayouts.map { it.name }.toSet())
-            assertEquals(listOf("inherited"), layout.inheritedPropertyNames)
+            val parent = requireNotNull(schema.latest(Parent::class.java.name))
+            assertEquals(parent.layout.propertyLayouts.single().localId, layout.propertyOrder.last().localId)
+            assertEquals(parent.id.objectId, layout.propertyOrder.last().declaringHistory)
             bytes.objectStore().session().use { session ->
                 val old = session.get<Node>(first)
                 val latest = session.get<Node>(second)

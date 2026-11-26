@@ -47,13 +47,14 @@ class MetadataBootstrapTest {
     fun restoresStarAsTheExistingSingletonAfterReopen() {
         val objects = mutableMapOf<VersionId, StoredObject>()
         val metadata = mutableMapOf<VersionId, StoredObject>()
-        val id = MemoryStore(objects, metadata).use { store ->
+        val heads = mutableMapOf<String, VersionId>()
+        val id = MemoryStore(objects, metadata, heads).use { store ->
             store.objectStore().session().use { session ->
                 session.put(TypeRefTarget.Star).also { session.commit() }
             }
         }
 
-        MemoryStore(objects, metadata).use { store ->
+        MemoryStore(objects, metadata, heads).use { store ->
             store.objectStore().session().use { session ->
                 assertSame(TypeRefTarget.Star, session.get(id, TypeRefTarget.Star::class))
                 assertEquals(id, session.put(TypeRefTarget.Star))
@@ -91,6 +92,7 @@ class MetadataBootstrapTest {
     fun reopensMetadataWithAReferenceToTheUnchangedPreviousVersion() {
         val objects = mutableMapOf<VersionId, StoredObject>()
         val metadata = mutableMapOf<VersionId, StoredObject>()
+        val heads = mutableMapOf<String, VersionId>()
         val old = StoredClassLayout(
             VersionId(UUID.randomUUID()),
             StoredClassLayoutStructure(Note::class.java.name, arrayListOf()),
@@ -109,7 +111,7 @@ class MetadataBootstrapTest {
             old,
         )
 
-        MemoryStore(objects, metadata).use { store ->
+        MemoryStore(objects, metadata, heads).use { store ->
             store.objectStore().session(StorePartition.Meta).use { session ->
                 assertEquals(old.id, session.put(old))
                 session.commit()
@@ -117,7 +119,7 @@ class MetadataBootstrapTest {
         }
         val originalRecord = metadata.getValue(old.id)
 
-        MemoryStore(objects, metadata).use { store ->
+        MemoryStore(objects, metadata, heads).use { store ->
             store.objectStore().session(StorePartition.Meta).use { session ->
                 assertEquals(current.id, session.put(current))
                 session.commit()
@@ -126,7 +128,7 @@ class MetadataBootstrapTest {
         assertSame(originalRecord, metadata.getValue(old.id))
         assertEquals(setOf(old.id, current.id), metadata.keys)
 
-        MemoryStore(objects, metadata).use { store ->
+        MemoryStore(objects, metadata, heads).use { store ->
             val bootstrap = ClassRegistry.build(ClassRegistryBuilder::metaConfig)
             store.session().use { session ->
                 val context = CodecContext(
@@ -139,7 +141,7 @@ class MetadataBootstrapTest {
         }
 
         metadata.remove(old.id)
-        MemoryStore(objects, metadata).use { store ->
+        MemoryStore(objects, metadata, heads).use { store ->
             assertFailsWith<NoSuchElementException> { store.session().use { RegistryMetadata(it).load() } }
         }
     }
@@ -234,7 +236,8 @@ class MetadataBootstrapTest {
     fun rejectsTruncatedRegistryMetadataOnReopen() {
         val committed = mutableMapOf<VersionId, StoredObject>()
         val metadata = mutableMapOf<VersionId, StoredObject>()
-        val id = MemoryStore(committed, metadata).use { store ->
+        val heads = mutableMapOf<String, VersionId>()
+        val id = MemoryStore(committed, metadata, heads).use { store ->
             val objects = store.objectStore { referenceClass(Note::class) }
             objects.session().use {
                 it.put(Note("metadata", false))
@@ -244,7 +247,7 @@ class MetadataBootstrapTest {
         }
         metadata[id] = metadata.getValue(id).copy(bytes = byteArrayOf())
 
-        MemoryStore(committed, metadata).use { store ->
+        MemoryStore(committed, metadata, heads).use { store ->
             assertFailsWith<BufferUnderflowException> { store.objectStore() }
         }
     }
@@ -253,10 +256,11 @@ class MetadataBootstrapTest {
     fun restoresRegistryLayoutsAndIdsAfterReopeningTheStore() {
         val committed = mutableMapOf<VersionId, StoredObject>()
         val metadata = mutableMapOf<VersionId, StoredObject>()
+        val heads = mutableMapOf<String, VersionId>()
         val random = Random(42)
         val notes = List(4) { Note("note-${random.nextInt()}", random.nextBoolean()) }
         val readings = List(4) { Reading(random.nextInt(), random.nextDouble()) }
-        val (originalLayouts, noteIds, readingIds) = MemoryStore(committed, metadata).use { store ->
+        val (originalLayouts, noteIds, readingIds) = MemoryStore(committed, metadata, heads).use { store ->
             val server = store.objectStore { registerTestClasses() }
             val layouts = server.classRegistry.layoutSignatures()
             server.session().use { session ->
@@ -267,7 +271,7 @@ class MetadataBootstrapTest {
             }
         }
 
-        MemoryStore(committed, metadata).use { store ->
+        MemoryStore(committed, metadata, heads).use { store ->
             val server = store.objectStore { registerTestClasses() }
             assertEquals(originalLayouts, server.classRegistry.layoutSignatures())
             server.session().use { session ->

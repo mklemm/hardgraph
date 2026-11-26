@@ -18,7 +18,16 @@ interface ByteStoreSession: AutoCloseable {
     /** Shared by all codec contexts and partitions participating in this transaction. */
     val rollbackOnly: RollbackOnly
 
-    /** Writes raw payload bytes for a source without outgoing hard references. */
+    /** Looks up the current schema revision without loading its layout or predecessor chain. */
+    fun schemaHead(className: String): VersionId?
+    fun schemaHead(history: UUID): VersionId?
+
+    /** Claims the class name and advances its history from [expected] in this transaction.
+     * Repeating the current revision is idempotent. A competing head fails the publication.
+     */
+    fun advanceSchemaHead(className: String, expected: VersionId?, revision: VersionId)
+
+    /** Writes raw payload bytes for a source without outgoing hard references. Published layouts allow only identical retries. */
     fun store(id: VersionId, type:StoredType, value: ByteArray, partition: StorePartition = StorePartition.Objects)
 
     /** Inserts an immutable revision, retaining each listed hard-reference occurrence only on insertion. */
@@ -59,6 +68,6 @@ interface ByteStoreSession: AutoCloseable {
     /** Discards all pending writes and restores the last committed state. */
     fun rollback()
 
-    /** Releases the root pin, collects unreferenced descendants and returns all physically removed IDs. */
+    /** Releases the root pin, collects unreferenced descendants and returns all physically removed IDs. Published layouts reject explicit deletion and survive collection. */
     fun delete(id: VersionId, partition: StorePartition = StorePartition.Objects): List<VersionId>
 }

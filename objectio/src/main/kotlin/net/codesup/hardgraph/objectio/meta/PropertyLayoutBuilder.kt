@@ -6,7 +6,8 @@
 package net.codesup.hardgraph.objectio.meta
 
 import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs.idFor
-import net.codesup.hardgraph.objectio.meta.persistent.StoredPropertyLayout
+import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayout
+import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
 import net.codesup.hardgraph.objectio.meta.persistent.toTypeRef
@@ -19,9 +20,19 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
     private val classRegistryBuilder: ClassRegistryBuilder,
     private val owner: KClass<P>,
     val property: KProperty1<P, T?>,
-    private val stored: StoredPropertyLayout? = null,
+    private val predecessor: StoredClassLayout?,
+    private val newLocalId: UUID,
 ) {
     private val edge = TypeRefLayoutBuilder()
+
+    private var previousName: String? = null
+
+    /** Carries the predecessor declaration's identity and wire configuration into this property. */
+    fun renamedFrom(name: String) {
+        require(name.isNotBlank()) { "Expected a predecessor name for ${owner.java.name}.${property.name}" }
+        require(previousName == null || previousName == name) { "Conflicting rename hints for $property" }
+        previousName = name
+    }
 
     fun type(configure: TypeRefLayoutBuilder.() -> Unit) = edge.configure()
 
@@ -41,10 +52,23 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
     }
 
     fun build(): PropertyLayout<P, T> {
+        val fields = predecessor?.layout?.propertyLayouts.orEmpty()
+        val current = fields.singleOrNull { it.name == property.name }
+        val stored = previousName?.let { name ->
+            val previous = fields.singleOrNull { it.name == name }
+            require(predecessor == null || previous != null || current?.previousName == name) {
+                "Unknown predecessor property ${owner.java.name}.$name"
+            }
+            require(current == null || previous == null || current.localId == previous.localId) {
+                "Conflicting property identities for ${owner.java.name}.${property.name} and $name"
+            }
+            previous ?: current
+        } ?: current
         val type = property.returnType
         val base = classRegistryBuilder.reflectedEdge(owner, type, stored?.type, stored?.declaredType)
         val ref = edge.resolve(classRegistryBuilder, owner, base, type).toTypeRef<T>()
-        return PropertyLayout(property, ref, classRegistryBuilder.declarationType(owner, type, propertyType = ref))
+        val declaration = classRegistryBuilder.declarationType(owner, type, propertyType = ref)
+        return PropertyLayout(property, ref, declaration, stored?.localId ?: newLocalId, previousName ?: stored?.previousName)
     }
 }
 

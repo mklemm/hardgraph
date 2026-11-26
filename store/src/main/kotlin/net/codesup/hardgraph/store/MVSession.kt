@@ -21,6 +21,7 @@ import org.h2.mvstore.tx.Transaction
 import org.h2.mvstore.tx.TransactionMap
 import net.codesup.hardgraph.objectio.store.RollbackOnly
 import net.codesup.hardgraph.objectio.store.requireSameRevision
+import net.codesup.hardgraph.objectio.store.isPublishedLayout
 import net.codesup.hardgraph.objectio.store.ReferenceGraph
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -32,6 +33,7 @@ class MVSession internal constructor(
     private val transaction: Transaction,
     private val objects: TransactionMap<ByteArray, ByteArray>,
     private val types: TransactionMap<ByteArray, ByteArray>,
+    private val schema: MVSchemaHeads,
     private val onEnd: (MVSession) -> Unit,
 ) : ByteStoreSession, AutoCloseable {
 
@@ -40,11 +42,31 @@ class MVSession internal constructor(
         StorePartition.Meta -> types
     }
 
+    override fun schemaHead(className: String): VersionId? {
+        checkOpen()
+        return schema.head(className)
+    }
+
+    override fun schemaHead(history: UUID): VersionId? {
+        checkOpen()
+        return schema.head(history)
+    }
+
+    override fun advanceSchemaHead(className: String, expected: VersionId?, revision: VersionId) =
+        atomic { schema.advance(className, expected, revision) }
+
     override fun store(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition) {
         checkOpen()
         val records = partition(partition)
         val key = VersionKeyType.encode(id)
+        // Claim an absent metadata key before checking its type so a concurrent publication cannot be overwritten.
+        if (partition == StorePartition.Meta &&
+            records.putIfAbsent(key, encodeRecord(StoredObject(type, value))) == null) return
         val old = records.lock(key)?.let { decodeRecord(id, it) }
+        if (old != null && old.type.isPublishedLayout(partition)) {
+            old.requireSameRevision(id, StoredObject(type, value))
+            return
+        }
         require(old == null || old.hardReferences.isEmpty()) { "Cannot overwrite a source of hard references: $id" }
         records[key] = encodeRecord(StoredObject(type, value, old?.pinned ?: false, old?.incomingReferences ?: 0))
     }
@@ -160,7 +182,7 @@ class MVSession internal constructor(
     }
 
     override fun delete(id: VersionId, partition: StorePartition): List<VersionId> =
-        atomic { graph(partition(partition)).delete(id) }
+        atomic { graph(partition(partition)).delete(id, partition) }
 
     override val rollbackOnly = RollbackOnly()
 

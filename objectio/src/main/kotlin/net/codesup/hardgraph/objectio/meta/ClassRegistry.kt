@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.objectio.meta
 
+import java.util.UUID
 import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayout
 import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayoutStructure
@@ -30,7 +31,7 @@ class ClassRegistry internal constructor(
     history: StoredClassRegistry?,
     bindings: Map<VersionId, Lazy<ClassLayout<*>>>,
     bindingClasses: Map<VersionId, KClass<*>>,
-    bindStored: (StoredClassLayout) -> ClassLayout<*>,
+    bindStored: (StoredClassLayout, Map<UUID, String>) -> ClassLayout<*>,
 ) {
     companion object {
         fun build(block: ClassRegistryBuilder.() -> Unit): ClassRegistry {
@@ -66,11 +67,19 @@ class ClassRegistry internal constructor(
         }
     }
 
+    private fun bindingNames(owner: VersionId): Map<UUID, String> =
+        byHistory[owner.objectId]?.propertyLayouts?.associate { it.localId to it.prop.name }
+            ?: storedHistory?.history(owner.objectId)?.lastOrNull()?.layout?.propertyLayouts.orEmpty()
+                .associate { it.localId to it.name }
+
+    internal fun currentPropertyName(owner: VersionId, localId: UUID): String? =
+        bindingNames(owner)[localId]
+
     private val byClass = classes.associateBy { it.kClass }
     private val byName = classes.associateBy { it.kClass.java.name }
     private val deferredReads = history?.classLayouts.orEmpty()
         .filter { it.id !in bindings && it.layout.className !in byName }
-        .associate { stored -> stored.id to lazy { bindStored(stored) } }
+        .associate { stored -> stored.id to lazy { bindStored(stored, bindingNames(stored.id)) } }
 
     private val providerLayouts = history?.classLayouts.orEmpty().filter { it.layout.requiresProvider }.mapTo(mutableSetOf()) { it.id }
 
@@ -82,7 +91,7 @@ class ClassRegistry internal constructor(
                 val current = byName.getValue(head.layout.className)
                 if (version.id != current.id) put(version.id, lazy {
                     if (version.id in providerLayouts || head.id in providerLayouts || current.updatedVersion?.layout?.requiresProvider == true)
-                        bindStored(version)
+                        bindStored(version, bindingNames(version.id))
                     else current.historicalLayout(version)
                 })
             }

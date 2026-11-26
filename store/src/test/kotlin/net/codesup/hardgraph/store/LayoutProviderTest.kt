@@ -73,6 +73,52 @@ class LayoutProviderTest {
         }
     }
 
+    data class StarEnvelope(val box: Box<*>)
+
+    @Test
+    fun decoratedCodecReadsStarProjectionUsingTheRecordedRevisionsPolicy() {
+        val path = directory.resolve("decorated-star.mv")
+        val key = ProviderId("test.decorated-star")
+        val simple = SimpleCodecRegistry.SimpleCodec(Box::class, PayloadEncoding.Codec(key.name, key.version),
+            { box -> putString(box.item as String) }, { Box(getString()) })
+        val base = SimpleCodecAdapterFactory(simple)
+        val decorated = object : CodecFactory<Box<*>> by base {
+            override val providerId = key
+            override fun createCodec(codecRegistryBuilder: CodecRegistryBuilder, classLayout: ClassLayout<Box<*>>) =
+                object : ClassValueCodec<Box<*>> by base.createCodec(codecRegistryBuilder, classLayout) {}
+        }
+        val id = MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore {
+                referenceClass(Box::class) { setCodecFactory(decorated) }
+                referenceClass<StarEnvelope>()
+            }.session().use { session ->
+                session.put(StarEnvelope(Box("historical"))).also { session.commit() }
+            }
+        }
+        fun checkReopen() = MVStoreByteStore(path).use { bytes ->
+            val schema = bytes.readSchema()
+            bytes.objectStore(schema) { codecProvider(key, Box::class) { decorated } }.session().use { session ->
+                assertEquals("historical", session.get(id, StarEnvelope::class).box.item)
+            }
+            // Even an opaque format must reject stars if its selected factory requires bound arguments.
+            val strict = object : CodecFactory<Box<*>> by decorated {
+                override val acceptsUnboundStarProjections = false
+            }
+            bytes.objectStore(schema) { codecProvider(key, Box::class) { strict } }.session().use { session ->
+                val failure = assertFailsWith<IllegalArgumentException> { session.get(id, StarEnvelope::class) }
+                assertContains(failure.message.orEmpty(), "star projection")
+            }
+        }
+        checkReopen()
+        MVStoreByteStore(path).use { bytes ->
+            val head = object : CodecFactory<Box<*>> by DefaultClassValueCodecFactory<Box<*>>() {
+                override val providerId = ProviderId("test.star-head")
+            }
+            bytes.objectStore { referenceClass(Box::class) { setCodecFactory(head) } }.publishSchema()
+        }
+        checkReopen() // Only the original provider is available.
+    }
+
     @Test
     fun duplicateWritesRequireBothTheOriginalHeaderAndPayload() {
         val path = directory.resolve("duplicate-version.mv")

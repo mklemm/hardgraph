@@ -92,7 +92,7 @@ class CodecContext internal constructor(
         writer.recordHardReference(id)
     }
 
-    internal fun writeLayout(version: StoredClassLayout) { metaContext.store(version) }
+    internal fun writeLayout(version: StoredClassLayout) { metaContext.writer.publishLayout(metaContext, version) }
 
     internal fun storeClassLayout(layout: ClassLayout<*>) = schemaChanges.collect(layout)
 

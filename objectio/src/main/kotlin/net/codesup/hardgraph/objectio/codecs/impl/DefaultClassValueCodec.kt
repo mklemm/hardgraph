@@ -16,7 +16,7 @@ import net.codesup.hardgraph.objectio.codecs.ObjectBuilder
 import net.codesup.hardgraph.objectio.codecs.CodecArgument
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.PropertyLayout
-import net.codesup.hardgraph.objectio.meta.persistent.inheritedFields
+import net.codesup.hardgraph.objectio.meta.persistent.orderedFields
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
 import kotlin.reflect.KProperty1
 import kotlin.reflect.full.memberProperties
@@ -84,18 +84,21 @@ class DefaultClassValueCodec<T : Any>(
 
 internal fun <T : Any> ClassLayout<T>.resolvePropertyFields(registry: ClassRegistry): List<PropertyLayout<T, *>> {
     val descriptor = registry.descriptor(id)
-    val inherited = descriptor.inheritedFields(registry::descriptor)
-    if (inherited.isEmpty()) return propertyLayouts
+    if (descriptor.propertyOrder.isEmpty()) return propertyLayouts
     val aliasAccessors by lazy { kClass.memberProperties.associateBy { it.name } }
-    return propertyLayouts + inherited.map { (ownerId, field) ->
+    return descriptor.orderedFields(id, registry::descriptor).map { (ownerId, field) ->
+        if (ownerId == id) return@map propertyLayouts.single { it.localId == field.localId }
         val prop = if (descriptor.className == kClass.java.name) {
             val owner = requireNotNull(registry.layoutById(ownerId))
             require(owner.kClass.java.isAssignableFrom(kClass.java)) {
                 "Inherited field ${field.name} requires ${owner.kClass.java.name} on ${kClass.java.name}"
             }
             @Suppress("UNCHECKED_CAST")
-            (owner.propertyLayouts.first { it.prop.name == field.name }.prop as KProperty1<T, Any?>)
-        } else aliasAccessors.getValue(field.name)
+            (owner.propertyLayouts.single { it.localId == field.localId }.prop as KProperty1<T, Any?>)
+        } else {
+            // A historical replacement can bind even when the original base class is unavailable.
+            registry.currentPropertyName(ownerId, field.localId)?.let(aliasAccessors::get) ?: aliasAccessors.getValue(field.name)
+        }
         PropertyLayout(prop, field)
     }
 }

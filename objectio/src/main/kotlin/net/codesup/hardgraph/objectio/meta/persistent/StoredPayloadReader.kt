@@ -46,7 +46,7 @@ private class StoredPayloadReader(
         val layout = descriptor(id)
         return when (val body = schema.wireLayout(id).body) {
             is WireBody.Fields -> {
-                val fields = layout.propertyLayouts + layout.inheritedFields(::descriptor).map { it.field }
+                val fields = layout.orderedFields(id, ::descriptor).map { it.field }
                 fields.map { field -> field.name to value(field.type, arguments) }.toMap()
             }
             is WireBody.Content -> {

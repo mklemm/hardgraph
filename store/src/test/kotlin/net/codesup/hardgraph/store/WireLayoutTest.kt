@@ -70,6 +70,107 @@ class WireLayoutTest {
         }
     }
 
+    open class OldAccount(val alpha: String, val middle: String)
+    class OldCustomer(alpha: String, middle: String) : OldAccount(alpha, middle)
+    open class Account(val zulu: String, val middle: String)
+    class Customer(zulu: String, middle: String) : Account(zulu, middle)
+
+    @Test
+    fun inheritedRenameKeepsFieldIdentityAndWireOrderAfterReopenWithoutHint() {
+        val path = directory.resolve("inherited-rename.mv")
+        val oldId = MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore { referenceClass<OldCustomer>() }
+            val id = store.session().use { session ->
+                session.put(OldCustomer("old first", "old second")).also { session.commit() }
+            }
+            store.useCurrentName(OldAccount::class, Account::class)
+            store.useCurrentName(OldCustomer::class, Customer::class)
+            id
+        }
+        fun ClassRegistryBuilder.registerRename() {
+            referenceClass<Account> { property(Account::zulu) { renamedFrom("alpha") } }
+            referenceClass<Customer>()
+        }
+        val newId = MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore { registerRename() }
+            store.session().use { session ->
+                assertEquals("old first", session.get(oldId, Customer::class).zulu)
+                session.put(Customer("new first", "new second")).also { session.commit() }
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore { registerRename() }.publishSchema()
+            val schema = bytes.readSchema()
+            val parent = requireNotNull(schema.latest(Account::class.java.name))
+            val child = requireNotNull(schema.latest(Customer::class.java.name))
+            val oldParent = requireNotNull(parent.previousVersion)
+            val oldChild = requireNotNull(child.previousVersion)
+            assertNull(oldParent.previousVersion)
+            assertNull(oldChild.previousVersion)
+            assertEquals(listOf("alpha", "middle"), oldParent.layout.propertyLayouts.map { it.name })
+            assertEquals(listOf("zulu", "middle"), parent.layout.propertyLayouts.map { it.name })
+            assertEquals(oldParent.layout.propertyLayouts.map { it.localId }, parent.layout.propertyLayouts.map { it.localId })
+            assertEquals(parent.layout.propertyLayouts.map { PropertyId(parent.id.objectId, it.localId) }, child.layout.propertyOrder)
+            assertEquals(oldChild.layout.propertyOrder, child.layout.propertyOrder)
+            assertEquals(oldParent.wireLayoutId, parent.wireLayoutId)
+            assertEquals(oldChild.wireLayoutId, child.wireLayoutId)
+            bytes.session().use { records ->
+                assertEquals(mapOf("alpha" to "old first", "middle" to "old second"), schema.readPayload(records.load(oldId)))
+                assertEquals(mapOf("zulu" to "new first", "middle" to "new second"), schema.readPayload(records.load(newId)))
+            }
+            for (store in listOf(bytes.objectStore(schema), bytes.objectStore())) {
+                store.session().use { session ->
+                    val old = session.get(oldId, Customer::class)
+                    val current = session.get(newId, Customer::class)
+                    assertEquals(listOf("old first", "old second"), listOf(old.zulu, old.middle))
+                    assertEquals(listOf("new first", "new second"), listOf(current.zulu, current.middle))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun validatesRenameHintsAndCanBootstrapWithTheHint() {
+        val path = directory.resolve("rename-hints.mv")
+        fun publish(hint: String) = MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore {
+                referenceClass<Account> { property(Account::zulu) { renamedFrom(hint) } }
+            }.publishSchema()
+        }
+        publish("alpha")
+        publish("alpha")
+        assertFailsWith<IllegalArgumentException> { publish("typo") }
+        assertFailsWith<IllegalArgumentException> { publish("middle") }
+        MVStoreByteStore(path).use { bytes ->
+            assertNull(bytes.readSchema().latest(Account::class.java.name)!!.previousVersion)
+        }
+    }
+
+    class ExtendedCustomer(alpha: String, middle: String, val added: String) : OldAccount(alpha, middle)
+
+    @Test
+    fun newlyDeclaredFieldFollowsExistingInheritedWireSlots() {
+        val path = directory.resolve("added-slot.mv")
+        MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore { referenceClass<OldCustomer>() }
+            store.publishSchema()
+            store.useCurrentName(OldCustomer::class, ExtendedCustomer::class)
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val id = bytes.objectStore { referenceClass<ExtendedCustomer>() }.session().use { session ->
+                session.put(ExtendedCustomer("a", "b", "c")).also { session.commit() }
+            }
+            val schema = bytes.readSchema()
+            val layout = requireNotNull(schema.latest(ExtendedCustomer::class.java.name))
+            val previous = requireNotNull(layout.previousVersion)
+            assertEquals(previous.layout.propertyOrder + PropertyId(layout.id.objectId, layout.layout.propertyLayouts.single().localId),
+                layout.layout.propertyOrder)
+            val fields = schema.readPayload(bytes.session().use { it.load(id) }) as Map<*, *>
+            assertEquals(listOf("alpha", "middle", "added"), fields.keys.toList())
+            assertEquals(listOf("a", "b", "c"), fields.values.toList())
+        }
+    }
+
     interface Named { val name: String }
     open class NamedBase(override val name: String) : Named
     class NamedRecord(name: String, val count: Int) : NamedBase(name)
@@ -96,7 +197,8 @@ class WireLayoutTest {
             val contract = requireNotNull(schema.latest(Named::class.java.name))
             assertEquals(listOf("name"), contract.layout.propertyLayouts.map { it.name })
             val record = requireNotNull(schema.latest(NamedRecord::class.java.name))
-            assertEquals(listOf("name"), record.layout.inheritedPropertyNames)
+            val base = requireNotNull(schema.latest(NamedBase::class.java.name))
+            assertEquals(PropertyId(base.id.objectId, base.layout.propertyLayouts.single().localId), record.layout.propertyOrder.last())
             bytes.objectStore(schema) {
                 referenceClass<HistoricalRecord> {
                     historicName(NamedRecord::class.java.name)

@@ -5,7 +5,6 @@
 
 package net.codesup.hardgraph.objectio.store
 
-import net.codesup.hardgraph.objectio.meta.persistent.RegistryMetadata
 import java.util.UUID
 import net.codesup.hardgraph.objectio.Session
 import net.codesup.hardgraph.objectio.codecs.CodecContext
@@ -27,30 +26,15 @@ class ServerSession internal constructor(
     Session {
     override fun commit() {
         storeSession.rollbackOnly.checkCommit(::rollback)
-        synchronized(service.byteStore) {
-            val pending = codecContext.schemaChanges.revisions
-            if (pending.isNotEmpty()) {
-                val current = service.byteStore.session().use { RegistryMetadata(it).load().currentLayouts() }
-                for (version in pending) {
-                    val name = version.layout.className
-                    val existing = current[name]
-                    check(existing == null || existing == version || existing.id == version.previousVersion?.id) {
-                        "Layout ID for $name changed since the registry was opened"
-                    }
-                }
-                try {
-                    for (version in pending) {
-                        if (current[version.layout.className] != version) codecContext.writeLayout(version)
-                    }
-                } catch (failure: Throwable) {
-                    runCatching { rollback() }.exceptionOrNull()?.let(failure::addSuppressed)
-                    throw failure
-                }
-            }
-            storeSession.commit()
-            codecContext.schemaChanges.clear()
-            codecContext.readCache.clear()
+        try {
+            for (version in codecContext.schemaChanges.revisions) codecContext.writeLayout(version)
+        } catch (failure: Throwable) {
+            runCatching { rollback() }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
         }
+        storeSession.commit()
+        codecContext.schemaChanges.clear()
+        codecContext.readCache.clear()
     }
 
     override fun latestId(objectId: UUID): VersionId? = storeSession.latestId(objectId, codecContext.partition)
