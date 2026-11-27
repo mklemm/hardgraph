@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Timebill · Store overview</title>
+    <link rel="stylesheet" href="browser.css">
+    <script defer src="overview.js"></script>
+</head>
+<body>
+<header><strong>Timebill</strong><a href="index.html">Schema browser</a></header>
+<main>
+    <h1>Store overview</h1>
+    <p id="status" role="status">Loading store statistics…</p>
+    <div id="statistics" hidden>
+        <dl class="counts">
+            <dt>Registered ClassLayouts (histories)</dt><dd id="classLayoutHistories"></dd>
+            <dt>Published ClassLayout revisions</dt><dd id="classLayoutRevisions"></dd>
+            <dt>Pinned object revisions</dt><dd id="pinnedObjects"></dd>
+            <dt>Unpinned object revisions</dt><dd id="unpinnedObjects"></dd>
+            <dt>Most revisions in an object history</dt><dd id="maxObjectRevisions"></dd>
+            <dt>Most revisions in a ClassLayout history</dt><dd id="maxClassLayoutRevisions"></dd>
+        </dl>
+        <h2>Indexes (<span id="indexCount"></span>)</h2>
+        <table><thead><tr><th scope="col">Name</th><th scope="col">Distinct keys</th></tr></thead>
+            <tbody id="indexes"></tbody></table>
+        <section id="key-browser" hidden>
+            <h2 id="key-heading"></h2>
+            <label>Index key<select id="keys"></select></label>
+            <p id="key-status" role="status"></p>
+            <ul id="matches"></ul>
+        </section>
+    </div>
+</main>
+</body>
+</html>

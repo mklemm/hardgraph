@@ -35,3 +35,4 @@ include(":maintenance")
 
 include(":mvstore-api")
 include(":hardgraph-mvstore-se-bom")
+include(":examples:timebill-web")

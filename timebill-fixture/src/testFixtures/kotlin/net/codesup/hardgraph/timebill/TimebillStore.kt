@@ -16,6 +16,12 @@ fun ByteStore.timebillStore(configure: ClassRegistryBuilder.() -> Unit = {}): Ob
     timebillStore(SchemaPublicationMode.Automatic, configure)
 
 fun ByteStore.timebillStore(publicationMode: SchemaPublicationMode, configure: ClassRegistryBuilder.() -> Unit = {}): ObjectStore = objectStore(publicationMode) {
+    registerTimebillModel()
+    configure()
+}
+
+/** Registers the immutable Timebill entities, inline values and their codecs. */
+fun ClassRegistryBuilder.registerTimebillModel() {
     simpleValueClasses {
         codec<URI>({ putString(it.toString()) }, { URI(getString()) })
         codec<BinaryValue>({ putByteArray(it.bytes()) }, { BinaryValue(getByteArray()) })
@@ -34,5 +40,4 @@ fun ByteStore.timebillStore(publicationMode: SchemaPublicationMode, configure: C
     referenceClass<Timesheet> { identityManager(IdentifiableIdentityManager()) }
     referenceClass<User> { identityManager(IdentifiableIdentityManager()) }
     referenceClass<Workspace> { identityManager(IdentifiableIdentityManager()) }
-    configure()
 }

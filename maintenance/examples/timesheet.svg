@@ -1,5 +1,5 @@
-<svg width="4096" height="588" class="hardgraph-diagram" viewBox="0 0 4096 588" xmlns="http://www.w3.org/2000/svg">
-    <title>net.codesup.hardgraph.timebill.model.Timesheet · Object payload</title>
+<svg width="4096" height="482" class="hardgraph-diagram" viewBox="0 0 4096 482" xmlns="http://www.w3.org/2000/svg">
+    <title>net.codesup.hardgraph.timebill.model.Timesheet</title>
     <style type="text/css">.hardgraph-diagram {
 font-family: SansSerif, sans-serif;
 }
@@ -110,15 +110,10 @@ fill: #bfe5da;
 fill: #e1e4e8;
 }
 </style>
-    <rect class="background" height="588" width="4096"/>
+    <rect class="background" height="482" width="4096"/>
     <text class="size-30 bold" x="24" y="40">Timesheet</text>
     <text class="size-14" x="24" y="63">net.codesup.hardgraph.timebill.model.Timesheet</text>
-    <text class="size-16 bold" x="24" y="94">Object payload   /   16 SVG units per byte</text>
-    <text class="size-14 node" x="24" y="118">Blue · node or structure</text>
-    <text class="size-14 edge" x="250" y="118">Amber · property or content edge</text>
-    <text class="size-14" x="24" y="146">Repeats show one item. Hover over an info icon for the full header. Nullable values are shown present.</text>
-    <text class="size-14" x="24" y="167">¹ Polymorphic values show the declared layout. Other layouts carry type arguments and their own payload.</text>
-    <g aria-label="baselines · Polymorphic inline · List" transform="translate(24,186)">
+    <g aria-label="baselines · Polymorphic inline · List" transform="translate(24,80)">
         <title>baselines · Polymorphic inline · List</title>
         <rect class="edge-panel" height="346" width="1088"/>
         <text class="size-11 edge bold" x="2" y="14">baselines · Polymorphic inline · List</text>
@@ -184,7 +179,7 @@ fill: #e1e4e8;
         </g>
         <rect class="edge-border" height="346" width="1088"/>
     </g>
-    <g aria-label="days · Polymorphic inline · List" transform="translate(1112,186)">
+    <g aria-label="days · Polymorphic inline · List" transform="translate(1112,80)">
         <title>days · Polymorphic inline · List</title>
         <rect class="edge-panel" height="346" width="1296"/>
         <text class="size-11 edge bold" x="2" y="14">days · Polymorphic inline · List</text>
@@ -329,7 +324,7 @@ fill: #e1e4e8;
         </g>
         <rect class="edge-border" height="346" width="1296"/>
     </g>
-    <g aria-label="id · Primitive" transform="translate(2408,186)">
+    <g aria-label="id · Primitive" transform="translate(2408,80)">
         <title>id · Primitive</title>
         <rect class="edge-panel" height="346" width="512"/>
         <text class="size-11 edge bold" x="2" y="14">id · Primitive</text>
@@ -353,7 +348,7 @@ fill: #e1e4e8;
         </g>
         <rect class="edge-border" height="346" width="512"/>
     </g>
-    <g aria-label="monthInYear · Primitive" transform="translate(2920,186)">
+    <g aria-label="monthInYear · Primitive" transform="translate(2920,80)">
         <title>monthInYear · Primitive</title>
         <rect class="edge-panel" height="346" width="64"/>
         <g class="header-info">
@@ -370,7 +365,7 @@ fill: #e1e4e8;
         </g>
         <rect class="edge-border" height="346" width="64"/>
     </g>
-    <g aria-label="number · Primitive" transform="translate(2984,186)">
+    <g aria-label="number · Primitive" transform="translate(2984,80)">
         <title>number · Primitive</title>
         <rect class="edge-panel" height="346" width="64"/>
         <text class="size-11 edge bold" x="2" y="14">number</text>
@@ -382,7 +377,7 @@ fill: #e1e4e8;
         </g>
         <rect class="edge-border" height="346" width="64"/>
     </g>
-    <g aria-label="projectId · Primitive" transform="translate(3048,186)">
+    <g aria-label="projectId · Primitive" transform="translate(3048,80)">
         <title>projectId · Primitive</title>
         <rect class="edge-panel" height="346" width="512"/>
         <text class="size-11 edge bold" x="2" y="14">projectId · Primitive</text>
@@ -406,7 +401,7 @@ fill: #e1e4e8;
         </g>
         <rect class="edge-border" height="346" width="512"/>
     </g>
-    <g aria-label="sourceId · Primitive" transform="translate(3560,186)">
+    <g aria-label="sourceId · Primitive" transform="translate(3560,80)">
         <title>sourceId · Primitive</title>
         <rect class="edge-panel" height="346" width="256"/>
         <text class="size-11 edge bold" x="2" y="14">sourceId · Primitive</text>
@@ -418,7 +413,7 @@ fill: #e1e4e8;
         </g>
         <rect class="edge-border" height="346" width="256"/>
     </g>
-    <g aria-label="updateSequence · Primitive" transform="translate(3816,186)">
+    <g aria-label="updateSequence · Primitive" transform="translate(3816,80)">
         <title>updateSequence · Primitive</title>
         <rect class="edge-panel" height="346" width="128"/>
         <text class="size-11 edge bold" x="2" y="14">updateSequence</text>
@@ -430,7 +425,7 @@ fill: #e1e4e8;
         </g>
         <rect class="edge-border" height="346" width="128"/>
     </g>
-    <g aria-label="version · Primitive" transform="translate(3944,186)">
+    <g aria-label="version · Primitive" transform="translate(3944,80)">
         <title>version · Primitive</title>
         <rect class="edge-panel" height="346" width="64"/>
         <text class="size-11 edge bold" x="2" y="14">version</text>
@@ -442,7 +437,7 @@ fill: #e1e4e8;
         </g>
         <rect class="edge-border" height="346" width="64"/>
     </g>
-    <g aria-label="year · Primitive" transform="translate(4008,186)">
+    <g aria-label="year · Primitive" transform="translate(4008,80)">
         <title>year · Primitive</title>
         <rect class="edge-panel" height="346" width="64"/>
         <text class="size-11 edge bold" x="2" y="14">year</text>

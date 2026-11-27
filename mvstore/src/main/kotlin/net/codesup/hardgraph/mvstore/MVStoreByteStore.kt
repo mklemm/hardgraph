@@ -159,10 +159,15 @@ class MVStoreByteStore @JvmOverloads constructor(
         for (event in events) writer.indexes.journal.remove(event.key)
     }
 
-    private fun withSnapshot(action: (MVSession) -> Unit) {
+    override fun statistics() = synchronized(indexLock) {
+        synchronized(lifecycleLock) { check(!closed) { "Object store is closed" } }
+        withSnapshot(includeActiveIndexes = true) { it.statistics() }
+    }
+
+    private fun <T> withSnapshot(includeActiveIndexes: Boolean = false, action: (MVSession) -> T): T {
         val tx = transactions.begin({ _, _, _, _ -> }, 0, 0, IsolationLevel.SNAPSHOT)
-        newSession(tx) {}.use {
-            it.pinIndexSnapshot()
+        return newSession(tx) {}.use {
+            it.pinIndexSnapshot(includeActiveIndexes)
             action(it)
         }
     }

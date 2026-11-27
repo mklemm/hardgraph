@@ -17,6 +17,8 @@ import java.util.UUID
 interface ByteStoreSession: AutoCloseable {
     /** Active definitions remain stable for this transaction. */
     fun indexes(): List<IndexDefinition> = emptyList()
+    /** Lists the distinct canonical keys in the named active index visible to this transaction. */
+    fun indexKeys(name: String): List<IndexKey> = throw UnsupportedOperationException("Index key enumeration unavailable")
     fun lookupIndex(name: String, key: IndexKey): List<VersionId> = throw NoSuchElementException("Unknown index $name")
 
     /** Shared by all codec contexts and partitions participating in this transaction. */

@@ -16,5 +16,8 @@ interface ByteStore: AutoCloseable {
     fun buildIndex(build: IndexBuild, replace: Boolean): Unit = throw UnsupportedOperationException("Secondary indexes unavailable")
     fun dropIndex(name: String): Unit = throw UnsupportedOperationException("Secondary indexes unavailable")
 
+    /** Reads a committed overview of the object, schema and active index data. */
+    fun statistics(): StoreStatistics = throw UnsupportedOperationException("Store statistics unavailable")
+
     fun session(): ByteStoreSession
 }

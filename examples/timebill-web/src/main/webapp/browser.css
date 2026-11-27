@@ -1,0 +1,21 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #f7f8f7; color: #19333d; font: 1rem/1.5 Inter, sans-serif; }
+header { padding: 1rem 4vw; background: #17343c; color: white; display: flex; align-items: center; gap: 2rem; }
+header span, #details { font-size: .88rem; }
+main { padding: 1.5rem 4vw; }
+h1, h2 { font-family: Georgia, serif; font-weight: normal; margin-bottom: .6rem; }
+h1 { font-size: 2.3rem; }
+.controls { display: flex; flex-wrap: wrap; gap: 1rem; }
+label { display: grid; gap: .25rem; max-width: 100%; }
+input, select, button { font: inherit; padding: .45rem .6rem; border: 1px solid #afbdc1; border-radius: .3rem; max-width: 100%; }
+select { width: min(52rem, 90vw); }
+.band { overflow: auto; max-height: 65vh; background: white; border: 1px solid #d1d9da; }
+.band svg { display: block; }
+button { background: #205762; color: white; cursor: pointer; }
+#details { overflow-wrap: anywhere; }
+.toggle { display: flex; align-items: center; gap: .4rem; }
+#object-diagram { margin-top: 1rem; }
+header a { color: white; }
+.counts { display: grid; grid-template-columns: auto auto; gap: .4rem 2rem; width: fit-content; }
+.counts dd, td:last-child { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+th, td { padding: .3rem 1rem; text-align: left; }

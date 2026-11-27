@@ -57,6 +57,12 @@ class ClassLayoutDiagram(
                 style { unsafe { +diagramStyles } }
             }
             body {
+                aside("diagram-legend") {
+                    attributes["aria-label"] = "Class layout legend"
+                    p { +"Object payload · $pixelsPerByte SVG units per byte. Blue frames mark nodes or structures. Amber frames mark property or content edges." }
+                    p { +"Repeats show one item. Nullable values are shown present. Hover over an info icon for the full header." }
+                    p { +"¹ Polymorphic values show the declared layout. Other layouts carry type arguments and their own payload." }
+                }
                 while (queue.isNotEmpty()) {
                     val entry = queue.removeFirst()
                     val svg = renderLayout(entry.layout, entry.args) { target, args ->
@@ -211,6 +217,10 @@ private typealias ReferenceVisitor = (ClassLayout<*>, List<TypeRef<*>>) -> Unit
 private val diagramStyles = CssBuilder().apply {
     rule("body") {
         margin = Margin(0.px)
+    }
+    rule(".diagram-legend") {
+        padding = Padding(0.px, 24.px)
+        fontFamily = "sans-serif"
     }
     rule(".layout") {
         width = 100.pct

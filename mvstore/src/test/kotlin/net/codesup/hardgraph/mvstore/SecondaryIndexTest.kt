@@ -41,6 +41,75 @@ class SecondaryIndexTest {
     }
 
     @Test
+    fun enumeratesDistinctBinaryKeysAndResolvesExactRevisionsAfterReopen() {
+        val path = directory.resolve("browse.mv")
+        val empty = IndexKey.bytes(byteArrayOf())
+        val prefix = IndexKey.bytes(byteArrayOf(-1))
+        val longer = IndexKey.bytes(byteArrayOf(-1, 0))
+        val first = VersionId(UUID.randomUUID())
+        val second = first.next()
+        MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore {
+                referenceClass<Contact>()
+                indexProvider(binary, Contact::class, format) {
+                    if (it.name == "first") listOf(empty, prefix) else listOf(prefix, longer)
+                }
+            }
+            store.createIndex("contacts", binary)
+            store.session().use { writer ->
+                writer.put(first, Contact("first"))
+                writer.put(second, Contact("second"))
+                bytes.session().use { assertTrue(it.indexKeys("contacts").isEmpty()) }
+                writer.commit()
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            bytes.session().use { reader ->
+                val keys = reader.indexKeys("contacts")
+                assertEquals(3, keys.size)
+                assertEquals(setOf(empty, prefix, longer), keys.toSet())
+                assertEquals(listOf(first), reader.lookupIndex("contacts", empty))
+                assertEquals(listOf(first, second), reader.lookupIndex("contacts", prefix))
+                assertEquals(listOf(second), reader.lookupIndex("contacts", longer))
+            }
+        }
+    }
+
+    @Test
+    fun statisticsCountCommittedRevisionsAndDistinctActiveKeysAcrossReopen() {
+        val path = directory.resolve("overview.mv")
+        val empty = StoreStatistics(0, 0, 0, 0, 0, 0, emptyMap())
+        val expected = MVStoreByteStore(path).use { bytes ->
+            assertEquals(empty, bytes.statistics())
+            val store = bytes.objectStore { contacts() }
+            store.createIndex("words", words)
+            store.createIndex("raw", binary)
+            val first = VersionId(UUID.randomUUID())
+            store.session().use {
+                it.put(first, Contact("blue"))
+                it.put(first.next(), Contact("blue red"))
+                it.put(Contact("red"), topLevel = false)
+                assertEquals(mapOf("words" to 0L, "raw" to 0L), bytes.statistics().indexKeyCounts)
+                it.commit()
+            }
+            val published = bytes.readSchema().classLayouts.map { it.id }
+            val layout = store.classRegistry.layoutFor(Contact::class).id
+            bytes.session().use { tx ->
+                // Add a second metadata revision and an unrelated metadata row to exercise the header filter.
+                val descriptor = tx.load(layout, StorePartition.Meta)
+                tx.store(layout.next(), descriptor.type, descriptor.bytes, StorePartition.Meta)
+                tx.store(VersionId(UUID.randomUUID()), StoredType(layout), byteArrayOf(), StorePartition.Meta)
+                tx.commit()
+            }
+            StoreStatistics(published.distinctBy { it.objectId }.size.toLong(), published.size + 1L,
+                2, 1, 2, 2, mapOf("words" to 2L, "raw" to 3L)).also {
+                assertEquals(it, bytes.statistics())
+            }
+        }
+        MVStoreByteStore(path).use { assertEquals(expected, it.statistics()) }
+    }
+
+    @Test
     fun indexPublicationSharesCommittedRevisionsOnlyAfterSuccessfulBackfill() {
         MVStoreByteStore(directory.resolve("index-publication.mv")).use { bytes ->
             val indexedLayouts = mutableSetOf<VersionId>()

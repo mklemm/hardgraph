@@ -21,6 +21,8 @@
             <option value="$PROJECT_DIR$" />
             <option value="$PROJECT_DIR$/api" />
             <option value="$PROJECT_DIR$/buildSrc" />
+            <option value="$PROJECT_DIR$/examples" />
+            <option value="$PROJECT_DIR$/examples/timebill-web" />
             <option value="$PROJECT_DIR$/hardgraph-mvstore-se-bom" />
             <option value="$PROJECT_DIR$/jta" />
             <option value="$PROJECT_DIR$/maintenance" />

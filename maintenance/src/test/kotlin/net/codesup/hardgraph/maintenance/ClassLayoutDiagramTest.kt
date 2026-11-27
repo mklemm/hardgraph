@@ -85,10 +85,21 @@ class ClassLayoutDiagramTest {
             val diagram = ClassLayoutDiagram(registry)
             val layout = registry.layoutFor(Timesheet::class)
             fun regions(html: String): List<Pair<String, Int>> {
-                val divs = parse(html).getElementsByTagName("div")
+                val document = parse(html)
+                val legends = document.getElementsByTagName("aside")
+                assertEquals(1, legends.length)
+                for (text in listOf("Object payload", "16 SVG units per byte", "Blue", "Amber", "Repeats", "¹ Polymorphic")) {
+                    assertContains(legends.item(0).textContent, text)
+                }
+                val divs = document.getElementsByTagName("div")
                 return List(divs.length) { i ->
                     val region = divs.item(i) as Element
                     assertEquals(1, region.getElementsByTagNameNS("http://www.w3.org/2000/svg", "svg").length)
+                    val svg = region.getElementsByTagNameNS("*", "svg").item(0) as Element
+                    val headings = (0 until svg.childNodes.length).map { svg.childNodes.item(it) }
+                        .takeWhile { it.localName != "g" }.filter { it.localName == "text" }.map { it.textContent }
+                    val qualifiedName = region.getAttribute("aria-label")
+                    assertEquals(listOf(qualifiedName.substringAfterLast('.').substringAfterLast('$'), qualifiedName), headings)
                     region.getAttribute("aria-label").substringAfterLast('.') to region.getAttribute("data-depth").toInt()
                 }
             }

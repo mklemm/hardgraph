@@ -22,6 +22,8 @@ import net.codesup.hardgraph.api.store.ReferenceGraph
 import net.codesup.hardgraph.api.store.IndexBuild
 import net.codesup.hardgraph.api.store.IndexDefinition
 import net.codesup.hardgraph.api.store.IndexKey
+import net.codesup.hardgraph.api.store.StoreStatistics
+import net.codesup.hardgraph.api.store.isPublishedLayout
 import java.util.UUID
 
 /** One transaction. Commit and rollback end the session, and closing an open session rolls it back. */
@@ -42,6 +44,11 @@ class MVSession internal constructor(
         return indexes.all()
     }
 
+    override fun indexKeys(name: String): List<IndexKey> {
+        checkOpen()
+        return indexes.keys(name)
+    }
+
     override fun lookupIndex(name: String, key: IndexKey): List<VersionId> {
         checkOpen()
         return indexes.lookup(name, key)
@@ -49,9 +56,47 @@ class MVSession internal constructor(
 
     /** Pin the record and journal roots together, including all reads made by typed extractors. */
     @Suppress("UNCHECKED_CAST")
-    internal fun pinIndexSnapshot() {
-        val roots = hashSetOf(objects.map, types.map, indexes.journal.map)
+    internal fun pinIndexSnapshot(includeActiveIndexes: Boolean) {
+        val roots = hashSetOf(objects.map, types.map)
+        if (includeActiveIndexes) indexes.activeMaps().values.mapTo(roots) { it.map }
+        else roots.add(indexes.journal.map)
         transaction.markStatementStart(roots as HashSet<MVMap<Any, VersionedValue<Any>>>)
+    }
+
+    internal fun statistics(): StoreStatistics {
+        val objectHistories = HistoryCounts()
+        var pinned = 0L
+        for ((key, bytes) in objects.entries) {
+            objectHistories.add(VersionKeyType.decode(key).objectId)
+            if (MVRecordFormat.readPin(bytes)) pinned++
+        }
+        val layouts = HistoryCounts()
+        for ((key, bytes) in types.entries) {
+            val id = VersionKeyType.decode(key)
+            if (MVRecordFormat.probeType(id, bytes).isPublishedLayout(StorePartition.Meta)) layouts.add(id.objectId)
+        }
+        return StoreStatistics(layouts.histories, layouts.revisions, pinned, objectHistories.revisions - pinned,
+            objectHistories.maximum, layouts.maximum, indexes.keyCounts())
+    }
+
+    /** Version keys place every revision of a history next to its predecessor. */
+    private class HistoryCounts {
+        var histories = 0L
+        var revisions = 0L
+        var maximum = 0L
+        private var current: UUID? = null
+        private var length = 0L
+
+        fun add(history: UUID) {
+            if (history != current) {
+                current = history
+                histories++
+                length = 0L
+            }
+            revisions++
+            length++
+            maximum = maxOf(maximum, length)
+        }
     }
 
     internal fun indexRows(definition: IndexDefinition) = objects.entries.asSequence().mapNotNull { (key, bytes) ->

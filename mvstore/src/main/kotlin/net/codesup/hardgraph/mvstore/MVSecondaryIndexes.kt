@@ -77,6 +77,33 @@ internal class MVSecondaryIndexes(private val transaction: Transaction) {
         }
     }
 
+    fun activeMaps() = definitions.keys.associateWith { postings(active(it)) }
+
+    fun keyCounts() = activeMaps().mapValues { (_, map) ->
+        var count = 0L
+        for (entry in distinctForwardEntries(map)) count++
+        count
+    }
+
+    fun keys(name: String): List<IndexKey> {
+        require(name in definitions) { "Unknown index $name" }
+        return distinctForwardEntries(postings(active(name))).map { entry ->
+            IndexKey.bytes(entry.copyOfRange(1 + Int.SIZE_BYTES, entry.size - VersionKeyType.KEY_SIZE))
+        }.toList()
+    }
+
+    private fun distinctForwardEntries(map: TransactionMap<ByteArray, ByteArray>) = sequence {
+        var previous: ByteArray? = null
+        for (entry in matching(map, byteArrayOf(0))) {
+            val last = previous
+            val end = entry.size - VersionKeyType.KEY_SIZE
+            if (last == null || !java.util.Arrays.equals(last, 0, last.size - VersionKeyType.KEY_SIZE, entry, 0, end)) {
+                yield(entry)
+                previous = entry
+            }
+        }
+    }
+
     fun all() = definitions.values.toList()
     fun definition(name: String) = definitions[name]
 

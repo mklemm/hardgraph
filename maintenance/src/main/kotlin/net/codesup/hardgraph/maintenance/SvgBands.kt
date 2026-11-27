@@ -20,7 +20,7 @@ import javax.xml.transform.stream.StreamResult
 import kotlin.math.ceil
 
 private const val namespace = "http://www.w3.org/2000/svg"
-private const val pixelsPerByte = 16
+internal const val pixelsPerByte = 16
 private val fontMetrics = FontRenderContext(AffineTransform(), true, true)
 
 private fun textWidth(text: String, size: Int, bold: Boolean = false): Int =
@@ -151,19 +151,19 @@ internal fun renderBands(name: String, qualifiedName: String, fields: List<Band>
     val doc = GenericDOMImplementation.getDOMImplementation().createDocument(namespace, "svg", null)
     val svg = doc.documentElement
     svg.setAttribute("class", "hardgraph-diagram")
-    svg.add("title").textContent = "$qualifiedName · $subject"
+    svg.add("title").textContent = if (measurement == null) qualifiedName else "$qualifiedName · $subject"
     svg.add("style", "type" to "text/css").textContent = svgDiagramStyles
     val background = svg.add("rect", "width" to width, "class" to "background")
     svg.text(24, 40, name, 30, bold = true)
     svg.text(24, 63, qualifiedName, 14)
-    svg.text(24, 94, "$subject   /   16 SVG units per byte", 16, bold = true)
-    svg.text(24, 118, "Blue · node or structure", 14, "node")
-    svg.text(250, 118, "Amber · property or content edge", 14, "edge")
-    if (measurement == null) {
-        svg.text(24, 146, "Repeats show one item. Hover over an info icon for the full header. Nullable values are shown present.", 14)
-        svg.text(24, 167, "¹ Polymorphic values show the declared layout. Other layouts carry type arguments and their own payload.", 14)
-    } else svg.text(24, 146, measurement, 14)
-    var y = if (measurement == null) 186 else 160
+    var y = 80
+    if (measurement != null) {
+        svg.text(24, 94, "$subject   /   $pixelsPerByte SVG units per byte", 16, bold = true)
+        svg.text(24, 118, "Blue · node or structure", 14, "node")
+        svg.text(250, 118, "Amber · property or content edge", 14, "edge")
+        svg.text(24, 146, measurement, 14)
+        y = 160
+    }
     if (expectedBytes != null && expectedBytes > 0) {
         val ruler = svg.add("g", "class" to "byte-offset-ruler", "transform" to "translate(24,$y)")
         ruler.add("title").textContent = "Byte offsets from the start of the displayed record or payload"

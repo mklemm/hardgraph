@@ -14,6 +14,8 @@ Published coordinates below use `VERSION` as a placeholder for the Hardgraph rel
 | [`net.codesup.util.hardgraph:hardgraph-jta:VERSION`](jta/) | One-phase Jakarta Transactions integration. Integration tests exercise transaction-scoped access, including injection into a CDI transactional bean. Two-phase prepare and XA recovery are unavailable. |
 | [`net.codesup.util.hardgraph:hardgraph-mvstore-se-bom:VERSION`](hardgraph-mvstore-se-bom/) | Maven platform for the local Java SE stack, comprising the API, typed options, and MVStore provider. |
 
+The [Payara Micro example](examples/timebill-web/README.md) injects a transactional Hardgraph session into a stateless REST resource and browses the Timebill schema.
+
 The repository also includes [diagram tooling](maintenance/) and the [Timebill comparison fixture](timebill-fixture/README.md).
 
 Regenerate the [Timesheet diagram](maintenance/examples/timesheet.svg) with `./gradlew :maintenance:timesheetDiagram`. For another class, call `ClassLayoutDiagram(registry).render(registry.layoutFor(MyClass::class))`.

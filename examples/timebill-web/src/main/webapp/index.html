@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Timebill · Schema browser</title>
+    <link rel="stylesheet" href="browser.css">
+    <script defer src="browser.js"></script>
+</head>
+<body>
+<header><strong>Timebill</strong><span>Hardgraph / Schema browser</span><a href="overview.html">Store overview</a></header>
+<main>
+    <section><h1>Layout revisions</h1>
+        <div class="controls"><label>Filter classes<input type="search" id="filter" placeholder="Class name"></label>
+            <label>Class and revision<select id="layouts"></select></label></div>
+        <p id="details"></p>
+        <aside aria-label="Class layout legend">
+            <p>Object payload · 16 SVG units per byte. Blue frames mark nodes or structures. Amber frames mark property or content edges.</p>
+            <p>Repeats show one item. Nullable values are shown present. Hover over an info icon for the full header.</p>
+            <p>¹ Polymorphic values show the declared layout. Other layouts carry type arguments and their own payload.</p>
+        </aside>
+        <div class="band" id="diagram"></div>
+    </section>
+    <section><h2>Stored object revisions</h2>
+        <div class="controls">
+            <label>Object and revision<select id="objects"></select></label>
+            <label class="toggle"><input type="checkbox" id="include-header"> Include binary record header</label>
+        </div>
+        <div class="band" id="object-diagram"></div>
+    </section>
+    <section><h2>Sample workspaces</h2>
+        <ul id="workspaces"></ul>
+        <button id="create" type="button">Add random workspace</button>
+    </section>
+    <p id="status" role="status"></p></main>
+</body>
+</html>
