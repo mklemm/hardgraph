@@ -965,7 +965,7 @@ A transaction can change several entities as one atomic unit. In particular, it 
 
 # 17. Proposed module structure
 
-The following structure is a proposal. The implementation may adopt a different organization.
+The following structure is a proposal. The implementation may adopt a different organization. For the current Gradle modules, see the [module list](README.md#modules).
 
 ```text
 objectdb/

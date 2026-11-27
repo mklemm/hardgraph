@@ -8,18 +8,11 @@ plugins {
     // The shared code is located in `buildSrc/src/main/kotlin/kotlin-jvm.gradle.kts`.
     id("buildsrc.convention.kotlin-jvm")
 
-    // Apply the Application plugin to add support for building an executable JVM application.
-    application
+    `java-library`
 }
 dependencies {
-    implementation(project(":mvstore-api"))
+    api(project(":mvstore-api"))
     implementation(libs.h2)
     testImplementation(testFixtures(project(":api")))
     testImplementation(kotlin("test"))
-}
-
-application {
-    // Define the Fully Qualified Name for the application main class
-    // (Note that Kotlin compiles `App.kt` to a class with FQN `com.example.app.AppKt`.)
-    mainClass = "net.codsup.app.AppKt"
 }

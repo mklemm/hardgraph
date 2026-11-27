@@ -4,13 +4,17 @@ Hardgraph is an embedded object store written in Kotlin for the JVM. Application
 
 ## Modules
 
-| Module | Role |
+Published coordinates below use `VERSION` as a placeholder for the Hardgraph release you select.
+
+| Maven coordinates | Role |
 | --- | --- |
-| [`api`](api/) | Object sessions, class registration and layout metadata, binary codecs, and the `ByteStore` backend interface. |
-| [`mvstore-api`](mvstore-api/) | Typed MVStore settings for applications using runtime provider discovery. |
-| [`mvstore`](mvstore/) | File-backed H2 MVStore implementation using `TransactionStore`, with separate maps for object records and metadata. |
-| [`jta`](jta/) | One-phase Jakarta Transactions integration. Integration tests exercise transaction-scoped access, including injection into a CDI transactional bean. Two-phase prepare and XA recovery are unavailable. |
-| [`maintenance`](maintenance/) | Renders a registered class layout as an SVG payload diagram. |
+| [`net.codesup.util.hardgraph:hardgraph-core:VERSION`](api/) | Object sessions, class registration and layout metadata, binary codecs, and the `ByteStore` backend interface. |
+| [`net.codesup.util.hardgraph:hardgraph-mvstore-api:VERSION`](mvstore-api/) | Typed MVStore settings for applications using runtime provider discovery. |
+| [`net.codesup.util.hardgraph:hardgraph-mvstore:VERSION`](mvstore/) | File-backed H2 MVStore implementation using `TransactionStore`, with separate maps for object records and metadata. |
+| [`net.codesup.util.hardgraph:hardgraph-jta:VERSION`](jta/) | One-phase Jakarta Transactions integration. Integration tests exercise transaction-scoped access, including injection into a CDI transactional bean. Two-phase prepare and XA recovery are unavailable. |
+| [`net.codesup.util.hardgraph:hardgraph-mvstore-se-bom:VERSION`](hardgraph-mvstore-se-bom/) | Maven platform for the local Java SE stack, comprising the API, typed options, and MVStore provider. |
+
+The repository also includes [diagram tooling](maintenance/) and the [Timebill comparison fixture](timebill-fixture/README.md).
 
 Regenerate the [Timesheet diagram](maintenance/examples/timesheet.svg) with `./gradlew :maintenance:timesheetDiagram`. For another class, call `ClassLayoutDiagram(registry).render(registry.layoutFor(MyClass::class))`.
 
@@ -26,18 +30,48 @@ Standard bootstrap also describes the wire formats for `Duration`, `Instant`, `L
 
 ## Build and use
 
-The Gradle build targets JDK 25. Run `./gradlew build` to build the library modules or `./gradlew check` to run their checks and tests. Applications using Jakarta Transactions can add the adapter with `implementation(project(":jta"))`.
+The Gradle build targets JDK 25. Run `./gradlew build` to build the library modules or `./gradlew check` to run their checks and tests.
 
-### Opening an object store
+### Application dependencies
 
-For an application in this Gradle build, declare the API and the MVStore provider in separate dependency scopes.
+For a local Java SE application, the SE BOM supplies the core API and typed MVStore settings at compile time and the MVStore provider at runtime. Replace `VERSION` in the examples with your chosen release.
+
+**Gradle Kotlin DSL**
+
+```kotlin
+repositories { mavenCentral() }
+
+val hardgraphVersion = "VERSION"
+dependencies {
+    implementation(platform("net.codesup.util.hardgraph:hardgraph-mvstore-se-bom:$hardgraphVersion"))
+}
+```
+
+**Maven** — add this entry under `<dependencies>` to pull in the local stack. Importing the BOM under `<dependencyManagement>` with `<scope>import</scope>` only manages versions and requires separate dependency declarations.
+
+```xml
+<dependency>
+    <groupId>net.codesup.util.hardgraph</groupId>
+    <artifactId>hardgraph-mvstore-se-bom</artifactId>
+    <version>VERSION</version>
+    <type>pom</type>
+</dependency>
+```
+
+To select libraries individually, use the following Gradle dependencies with the same `hardgraphVersion`. The typed settings API transitively exposes `hardgraph-core`. Applications using only the default settings can depend directly on `net.codesup.util.hardgraph:hardgraph-core:$hardgraphVersion` at compile time.
 
 ```kotlin
 dependencies {
-    implementation(project(":api"))
-    runtimeOnly(project(":mvstore"))
+    implementation("net.codesup.util.hardgraph:hardgraph-mvstore-api:$hardgraphVersion")
+    runtimeOnly("net.codesup.util.hardgraph:hardgraph-mvstore:$hardgraphVersion")
+    // Add when integrating with Jakarta Transactions:
+    // implementation("net.codesup.util.hardgraph:hardgraph-jta:$hardgraphVersion")
 }
 ```
+
+Publication instructions are in the [release guide](RELEASING.md).
+
+### Opening an object store
 
 `ObjectStoreBootstrap.open(path)` creates or reopens a file using the first `ByteStoreFactory` that Java’s `ServiceLoader` discovers on the thread context class loader. The optional trailing lambda is the usual `ClassRegistryBuilder` DSL. On reopen, the bootstrap reads the committed schema before applying your registrations. Closing the returned `ObjectStore` releases its backing file.
 
@@ -59,7 +93,7 @@ ObjectStoreBootstrap.open(Path.of("notes.mv")) { referenceClass<Note>() }.use { 
 
 ### Opening MVStore with backend-specific settings
 
-For typed MVStore settings, use `implementation(project(":mvstore-api"))`, which also exposes `api`. Pass its `MVStoreOptions` to the bootstrap. The bootstrap selects a provider that supports these settings. The provider dependency remains `runtimeOnly`, and the trailing lambda configures the model.
+Both the SE BOM and the individual dependency setup above make `MVStoreOptions` available to the bootstrap. The bootstrap selects a provider that supports these settings. The provider dependency remains `runtimeOnly`, and the trailing lambda configures the model.
 
 ```kotlin
 import net.codesup.hardgraph.mvstore.MVStoreOptions
@@ -288,4 +322,4 @@ Use `session.get(oldId, OldReceipt::class)` to read the old revision, then `sess
 - **Phase 2 has some building blocks.** Collection codecs and shared-reference decoding work. Immutable graph reconciliation, structural comparison, ChangeSets, and object-level optimistic concurrency remain open.
 - **Phase 3 supports named equality indexes.** Phases 4–6 cover enhancement, replication and caching, and advanced distribution.
 
-This assessment is based on the production code and existing tests. `./gradlew --offline check` passed across all three modules. The test suite validates current behavior, including reopening stores with historical layouts and committing or rolling back through JTA. No performance measurements were run.
+This assessment is based on the production code and existing tests. Run `./gradlew --offline check` from the repository root to check all modules. The test suite validates current behavior, including reopening stores with historical layouts and committing or rolling back through JTA. No performance measurements were run.

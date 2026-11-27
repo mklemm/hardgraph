@@ -1175,7 +1175,7 @@ Ein Property-basierter Merge allein gewährleistet keine vollständige Serialisi
 
 # 17. Vorgeschlagene Modulstruktur
 
-Die folgende Struktur ist ein Architekturvorschlag, keine bereits getroffene Implementierungsentscheidung.
+Die folgende Struktur ist ein Architekturvorschlag, keine bereits getroffene Implementierungsentscheidung. Die aktuellen Gradle-Module sind in der [Modulübersicht](README.md#modules) aufgeführt.
 
 ```text
 objectdb/

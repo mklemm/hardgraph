@@ -15,10 +15,10 @@ The fixture imports a file-backed H2 snapshot through EclipseLink, writes a new 
 
 From the repository root, run the synthetic comparison with `./gradlew :timebill-fixture:test`. It creates its own H2 database, including a workspace and its composed seller profile sharing a primary key. A separate test opens fresh JPA and Hardgraph sessions and walks every workspace property in the JPA metamodel, recursively comparing embeddables and associated entities. When both local database files are present, the suite also runs this comparison against the development snapshot.
 
-To migrate a development snapshot, supply the H2 file and an unused destination. Relative paths resolve inside this fixture module.
+To migrate a development snapshot, supply the H2 file and an unused destination. Relative paths resolve inside this fixture module. The development comparison test and the stored-revision diagram task read the destination shown below.
 
 ```sh
-./gradlew :timebill-fixture:migrate --args='local/tables.mv.db local/comparison.mv'
+./gradlew :timebill-fixture:migrate --args='local/tables.mv.db local/timebill.mv'
 ```
 
 The local H2 fixture was rebuilt from the development snapshot with randomized same-length text and binary values and consistently remapped UUIDs. Fixed role and mail-state labels, nulls, empty values, numbers and timestamps are preserved. The companion Hardgraph store is generated from this sanitized H2 file. Both belong in the Git-ignored `timebill-fixture/local/` directory. The migration opens H2 read-only with schema generation disabled. Set `TIMEBILL_DB_USER` and `TIMEBILL_DB_PASSWORD` for a snapshot with credentials other than the development defaults. Verification completes before the output file is published.

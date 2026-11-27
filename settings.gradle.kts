@@ -34,3 +34,4 @@ include(":timebill-fixture")
 include(":maintenance")
 
 include(":mvstore-api")
+include(":hardgraph-mvstore-se-bom")
