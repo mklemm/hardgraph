@@ -28,6 +28,13 @@ import kotlin.reflect.KClass
  */
 fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Unit): ClassRegistryBuilder {
 
+    registerDefaultValueTypes()
+    metaConfig()
+    configure()
+    return this
+}
+
+private fun ClassRegistryBuilder.registerDefaultValueTypes() {
     val arrayClasses = listOf(
         CharArray::class,
         ByteArray::class,
@@ -41,11 +48,7 @@ fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Uni
     )
     (arrayClasses + standardSequenceFactories.keys + standardMapFactories.keys).forEach { registerCollection(it) }
 
-    metaConfig()
-
     simpleValueClasses { registerStandardScalars() }
-    configure()
-    return this
 }
 
 internal fun SimpleCodecRegistry.registerStandardScalars() {
@@ -184,19 +187,31 @@ fun ByteStoreSession.readSchema(): StoredSchema = RegistryMetadata(this).load()
 
 /** Open using a schema snapshot from this store. Only configured classes derive write layouts. */
 fun ByteStore.objectStore(schema: StoredSchema, block: ClassRegistryBuilder.() -> Unit = {}): ObjectStore =
-    bindSchema(schema, false, block)
+    objectStore(schema, SchemaPublicationMode.Automatic, block)
+
+/** Binds a schema snapshot with the selected write publication policy. */
+fun ByteStore.objectStore(schema: StoredSchema, publicationMode: SchemaPublicationMode, block: ClassRegistryBuilder.() -> Unit = {}): ObjectStore =
+    bindSchema(schema, false, publicationMode, block)
 
 /** Retains automatic write registration of available stored classes for existing callers. */
 fun ByteStore.objectStore(block: ClassRegistryBuilder.() -> Unit = {}): ObjectStore =
-    bindSchema(readSchema(), true, block)
+    objectStore(SchemaPublicationMode.Automatic, block)
+
+/** Opens the stored schema with the selected write publication policy. */
+fun ByteStore.objectStore(publicationMode: SchemaPublicationMode, block: ClassRegistryBuilder.() -> Unit = {}): ObjectStore =
+    bindSchema(readSchema(), true, publicationMode, block)
 
 private fun ByteStore.bindSchema(
     schema: StoredSchema,
     discoverWriteClasses: Boolean,
+    publicationMode: SchemaPublicationMode,
     configure: ClassRegistryBuilder.() -> Unit,
 ): ObjectStore {
-    val builder = ClassRegistryBuilder(schema).defaultConfig {}
-    val model = builder.registerModel(configure)
+    val builder = ClassRegistryBuilder(schema)
+    // Publish public bootstrap types alongside the application model. Metadata codecs bootstrap separately.
+    val defaults = builder.recordRegistrations { registerDefaultValueTypes() }
+    builder.metaConfig()
+    val model = defaults + builder.registerModel(configure)
     val registry = builder.build(discoverWriteClasses)
-    return ObjectStore(this, registry, registry.createCodecs(), registry.classes.filter { it.kClass in model })
+    return ObjectStore(this, registry, registry.createCodecs(), registry.classes.filter { it.kClass in model }, publicationMode)
 }

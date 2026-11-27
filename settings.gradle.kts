@@ -29,3 +29,5 @@ include(":objectio")
 include(":hardgraph-jta")
 
 rootProject.name = "hardgraph"
+
+include(":timebill-fixture")

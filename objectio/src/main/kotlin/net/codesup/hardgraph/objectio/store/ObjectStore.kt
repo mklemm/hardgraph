@@ -11,6 +11,7 @@ import net.codesup.hardgraph.objectio.codecs.CodecRegistry
 import net.codesup.hardgraph.objectio.meta.ProviderId
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.ClassRegistry
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Opens typed sessions over a byte store and can explicitly publish the registered model before
@@ -21,7 +22,36 @@ class ObjectStore internal constructor(
     val classRegistry: ClassRegistry,
     val codecRegistry: CodecRegistry,
     private val modelLayouts: List<ClassLayout<*>> = classRegistry.classes,
+    publicationMode: SchemaPublicationMode = SchemaPublicationMode.Automatic,
 ) {
+    private val publishedSchema = if (publicationMode == SchemaPublicationMode.Explicit) PublishedSchema(classRegistry, byteStore) else null
+
+    // An exact revision is immutable once this store has committed it. A history head can still advance.
+    private val committedLayouts = ConcurrentHashMap.newKeySet<VersionId>()
+
+    internal fun publishPendingLayouts(context: CodecContext, session: ByteStoreSession): List<VersionId> = buildList {
+        expectHeads(session, context.schemaChanges.requiredHeads)
+        for (version in context.schemaChanges.revisions) {
+            if (version.id in committedLayouts) {
+                session.expectSchemaHead(version.id, version.layout.className)
+            } else {
+                context.writeLayout(version)
+                add(version.id)
+            }
+        }
+    }
+
+    private fun expectHeads(session: ByteStoreSession, ids: Collection<VersionId>) {
+        for (id in ids) {
+            val layout = checkNotNull(classRegistry.layoutById(id))
+            session.expectSchemaHead(id, layout.kClass.java.name)
+        }
+    }
+
+    internal fun rememberCommittedLayouts(revisions: List<VersionId>) {
+        committedLayouts.addAll(revisions)
+    }
+
     /** Backfills a new named index. Call outside open sessions, as for garbage collection. */
     fun createIndex(name: String, provider: ProviderId) = buildIndex(name, provider, false)
 
@@ -31,6 +61,7 @@ class ObjectStore internal constructor(
     fun dropIndex(name: String) = byteStore.dropIndex(name)
 
     private fun buildIndex(name: String, requested: ProviderId?, replace: Boolean) {
+        var published = emptyList<VersionId>()
         val build = IndexBuild(name, definition = { current ->
             val id = requested ?: requireNotNull(current) { "Unknown index $name" }.extractor
             val provider = requireNotNull(classRegistry.indexProvider(id)) { "Missing index provider $id" }
@@ -41,9 +72,9 @@ class ObjectStore internal constructor(
             definition
         }, publishSchema = { definition, session ->
             val provider = checkNotNull(classRegistry.indexProvider(definition.extractor))
-            val reader = CodecContext(classRegistry, codecRegistry, session)
+            val reader = CodecContext(classRegistry, codecRegistry, session, publishedSchema = publishedSchema)
             reader.storeClassLayout(classRegistry.layoutFor(provider.target))
-            reader.schemaChanges.revisions.forEach(reader::writeLayout)
+            published = publishPendingLayouts(reader, session)
         }, extractor = { definition, session ->
             val provider = checkNotNull(classRegistry.indexProvider(definition.extractor))
             val reader = CodecContext(classRegistry, codecRegistry, session)
@@ -53,6 +84,7 @@ class ObjectStore internal constructor(
             keys
         })
         byteStore.buildIndex(build, replace)
+        rememberCommittedLayouts(published)
     }
 
     /** Collects revisions unreachable through hard references from pinned objects. Call outside any open session. */
@@ -60,9 +92,14 @@ class ObjectStore internal constructor(
 
     /** Commits the explicitly registered write layouts and their dependencies in one transaction. */
     fun publishSchema() {
-        session().use { session ->
-            modelLayouts.forEach(session.codecContext::storeClassLayout)
-            session.commit()
+        byteStore.session().use { tx ->
+            val context = CodecContext(classRegistry, codecRegistry, tx)
+            modelLayouts.forEach(context::storeClassLayout)
+            val written = publishPendingLayouts(context, tx)
+            if (publishedSchema != null) expectHeads(tx, context.schemaChanges.layoutIds)
+            tx.commit()
+            rememberCommittedLayouts(written)
+            publishedSchema?.remember(context.schemaChanges.layoutIds)
         }
     }
 
@@ -75,6 +112,7 @@ class ObjectStore internal constructor(
             storeSession,
             partition,
             cacheSessionReads = true,
+            publishedSchema = publishedSchema,
         )
         return ServerSession(this, codecContext, storeSession)
     }

@@ -23,6 +23,7 @@
             <option value="$PROJECT_DIR$/hardgraph-jta" />
             <option value="$PROJECT_DIR$/objectio" />
             <option value="$PROJECT_DIR$/store" />
+            <option value="$PROJECT_DIR$/timebill-fixture" />
           </set>
         </option>
         <option name="myGradleHome" value="" />

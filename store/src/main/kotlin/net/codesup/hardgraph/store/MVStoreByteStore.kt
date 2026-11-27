@@ -21,13 +21,28 @@ import org.h2.mvstore.type.ByteArrayDataType
 import java.nio.file.Path
 import java.util.*
 
-/** Owns the MVStore file at [path]. Closing the store rolls back all open sessions. */
-class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
+/**
+ * Owns the MVStore file at [path]. [pageSplitSizeBytes] is the target for splitting pages
+ * written by this instance. Existing files can reopen with a different target.
+ * [forceOnCommit] forces the file before acknowledging each commit by default. Disabling it
+ * leaves committed writes in the operating system cache, where power loss can discard them.
+ * Closing the store rolls back all open sessions.
+ */
+class MVStoreByteStore @JvmOverloads constructor(
+    path: Path, pageSplitSizeBytes: Int = DEFAULT_PAGE_SPLIT_SIZE, private val forceOnCommit: Boolean,
+) : ByteStore, AutoCloseable {
+    /** Opens a store with a synchronous file force on every commit. */
+    @JvmOverloads constructor(path: Path, pageSplitSizeBytes: Int = DEFAULT_PAGE_SPLIT_SIZE) :
+        this(path, pageSplitSizeBytes, forceOnCommit = true)
+
+    init {
+        require(pageSplitSizeBytes > 0) { "Page-split target must be positive" }
+    }
+
     private val database = MVStore.Builder()
-        .fileName(path.toString())
         .autoCommitDisabled()
         .autoCommitBufferSize(0)
-        .open()
+        .openWithChunkBufferReuse(path, pageSplitSizeBytes)
 
     private val transactions = try {
         TransactionStore(database).also {
@@ -183,7 +198,7 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
     private fun newSession(transaction: Transaction, onEnd: (MVSession) -> Unit): MVSession {
         return try {
             MVSession(database, transaction, transaction.openObjectMap(), transaction.openTypeMap(),
-                MVSchemaHeads(transaction), onEnd)
+                MVSchemaHeads(transaction), forceOnCommit, onEnd)
         } catch (failure: Throwable) {
             try {
                 transaction.rollback()
@@ -224,6 +239,7 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
         openMap(TRANSACTIONAL_TYPE_MAP_NAME, VersionKeyType(), ByteArrayDataType.INSTANCE) as TransactionMap<ByteArray, ByteArray>
 
     private companion object {
+        const val DEFAULT_PAGE_SPLIT_SIZE = 16 * 1024
         const val BATCH_SIZE = 256
         const val TRANSACTIONAL_MAP_NAME = "hardgraph.objects.v14.tx"
         const val TRANSACTIONAL_TYPE_MAP_NAME = "hardgraph.types.v14.tx"

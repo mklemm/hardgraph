@@ -90,6 +90,10 @@ internal class ObjectRecordWriter(
         classRegistry.requireWritableLayout(layout.id)
         val type = binding.storedType()
         return storeSession.rollbackOnly.graphWrite {
+            if (partition == StorePartition.Objects) {
+                schemaChanges.collect(layout)
+                binding.type.arguments.forEach(schemaChanges::collectType)
+            }
             activeReference(value, type)?.let { existing ->
                 require(id == null || existing == id) { "Conflicting revision for in-progress object $existing" }
                 return@graphWrite existing
@@ -119,10 +123,6 @@ internal class ObjectRecordWriter(
                 }
                 if (id != null) layout.identityManager.assignId(value, objectId)
                 writtenObjectIds[value] = objectId
-                if (partition == StorePartition.Objects) {
-                    schemaChanges.collect(layout)
-                    binding.type.arguments.forEach(schemaChanges::collectType)
-                }
                 objectId
             } finally {
                 encoding.remove(value)
@@ -161,12 +161,13 @@ internal class ObjectRecordWriter(
         } else {
             writtenObjectIds[value] ?: binding.classLayout().identityManager.obtainId(binding.codec.valueClass.cast(value))
         }
-        val type = try {
-            cyclicRecords?.get(id)?.type ?: storeSession.load(id, partition).type
-        } catch (_: NoSuchElementException) {
-            return storeChecked(context, value, binding)
-        }
+        val type = cyclicRecords?.get(id)?.type ?: storeSession.probeType(id, partition)
+            ?: return storeChecked(context, value, binding)
         require(type.matchesReference(resolver.forRuntimeId(binding, type.typeId).storedType())) { "Object $id is already stored with incompatible type metadata" }
+        if (schemaChanges.explicit) {
+            schemaChanges.collect(binding.classLayout())
+            binding.type.arguments.forEach(schemaChanges::collectType)
+        }
         return id
     }
 }

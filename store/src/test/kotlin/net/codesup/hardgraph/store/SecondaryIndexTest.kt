@@ -41,6 +41,47 @@ class SecondaryIndexTest {
     }
 
     @Test
+    fun indexPublicationSharesCommittedRevisionsOnlyAfterSuccessfulBackfill() {
+        MVStoreByteStore(directory.resolve("index-publication.mv")).use { bytes ->
+            val indexedLayouts = mutableSetOf<VersionId>()
+            val observed = object : ByteStore by bytes {
+                override fun session(): ByteStoreSession {
+                    val tx = bytes.session()
+                    return object : ByteStoreSession by tx {
+                        override fun advanceSchemaHead(className: String, expected: VersionId?, revision: VersionId) {
+                            check(revision !in indexedLayouts) { "Index creation already published $className" }
+                            tx.advanceSchemaHead(className, expected, revision)
+                        }
+                    }
+                }
+            }
+            var fail = true
+            val store = observed.objectStore {
+                referenceClass<Contact>()
+                binaryIndexProvider(binary, Contact::class, format) {
+                    check(!fail) { "Injected backfill failure" }
+                    listOf(IndexKey.text("contact"))
+                }
+            }
+            val layout = store.classRegistry.layoutFor(Contact::class).id
+            bytes.session().use { tx ->
+                // The binary provider uses only the header and accepts an empty payload.
+                tx.store(VersionId(UUID.randomUUID()), StoredType(layout), byteArrayOf())
+                tx.commit()
+            }
+            val failure = assertFailsWith<IllegalStateException> { store.createIndex("contacts", binary) }
+            assertContains(failure.message.orEmpty(), "Injected backfill failure")
+            assertTrue(bytes.readSchema().classLayouts.isEmpty())
+            fail = false
+            store.createIndex("contacts", binary)
+            indexedLayouts.addAll(bytes.readSchema().classLayouts.map { it.id })
+            assertContains(indexedLayouts, layout)
+            store.publishSchema()
+            assertEquals(layout, bytes.readSchema().latest(Contact::class.java.name)?.id)
+        }
+    }
+
+    @Test
     fun backfillAndLiveWritesMatchScansAcrossHistoriesRollbackAndReopen() {
         val path = directory.resolve("words.mv")
         val first = VersionId(UUID.randomUUID())

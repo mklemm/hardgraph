@@ -39,6 +39,7 @@ class MVSession internal constructor(
     private val objects: TransactionMap<ByteArray, ByteArray>,
     private val types: TransactionMap<ByteArray, ByteArray>,
     private val schema: MVSchemaHeads,
+    private val forceOnCommit: Boolean,
     private val onEnd: (MVSession) -> Unit,
 ) : ByteStoreSession, AutoCloseable {
 
@@ -83,6 +84,13 @@ class MVSession internal constructor(
     override fun schemaHead(history: UUID): VersionId? {
         checkOpen()
         return schema.head(history)
+    }
+
+    private val expectedHeads = mutableMapOf<VersionId, String>()
+
+    override fun expectSchemaHead(revision: VersionId, className: String) {
+        checkOpen()
+        expectedHeads[revision] = className
     }
 
     override fun advanceSchemaHead(className: String, expected: VersionId?, revision: VersionId) =
@@ -183,12 +191,27 @@ class MVSession internal constructor(
         return bytes.toByteArray()
     }
 
-    override fun load(id: VersionId, partition: StorePartition): StoredObject {
+    private fun visibleBytes(id: VersionId, partition: StorePartition): ByteArray? {
         checkOpen()
         val map = partition(partition)
         val key = VersionKeyType.encode(id)
-        val bytes = if (transaction.isolationLevel == IsolationLevel.SNAPSHOT) map.getFromSnapshot(key) else map[key]
-        return decodeRecord(id, bytes ?: throw NoSuchElementException("No stored object for ID $id"))
+        return if (transaction.isolationLevel == IsolationLevel.SNAPSHOT) map.getFromSnapshot(key) else map[key]
+    }
+
+    override fun load(id: VersionId, partition: StorePartition): StoredObject {
+        val bytes = visibleBytes(id, partition) ?: throw NoSuchElementException("No stored object for ID $id")
+        return decodeRecord(id, bytes)
+    }
+
+    override fun probeType(id: VersionId, partition: StorePartition): StoredType? {
+        val bytes = visibleBytes(id, partition) ?: return null
+        return rollbackOnly.readRecord {
+            val source = ByteBufferDataSource(bytes)
+            readVersionAndPin(source, id)
+            source.getLong() // Incoming reference count.
+            repeat(readEdgeCount(source, id)) { source.getVersionId() }
+            readType(source)
+        }
     }
 
     override fun queryBytes(
@@ -205,21 +228,30 @@ class MVSession internal constructor(
 
     private fun decodeRecord(id: VersionId, bytes: ByteArray): StoredObject = rollbackOnly.readRecord {
         val source = ByteBufferDataSource(bytes)
-        val version = source.getByte()
-        check(version == RECORD_VERSION) { "Unsupported record version $version for object $id" }
-        val pinned = source.getBoolean()
+        val pinned = readVersionAndPin(source, id)
         val count = source.getLong()
         val outgoing = readEdges(source, id)
-        val type = StoredType(source.getVersionId(), source.getStoredTypeRefs())
+        val type = readType(source)
         val payload = ByteArray(source.remaining).also { source.getBytes(it) }
         StoredObject(type, payload, pinned, count, outgoing)
     }
 
-    private fun readEdges(source: ByteBufferDataSource, id: VersionId): List<VersionId> {
+    private fun readVersionAndPin(source: ByteBufferDataSource, id: VersionId): Boolean {
+        val version = source.getByte()
+        check(version == RECORD_VERSION) { "Unsupported record version $version for object $id" }
+        return source.getBoolean()
+    }
+
+    private fun readType(source: ByteBufferDataSource) = StoredType(source.getVersionId(), source.getStoredTypeRefs())
+
+    private fun readEdges(source: ByteBufferDataSource, id: VersionId): List<VersionId> =
+        List(readEdgeCount(source, id)) { source.getVersionId() }
+
+    private fun readEdgeCount(source: ByteBufferDataSource, id: VersionId): Int {
         val edgeCount = source.getInt()
         if (edgeCount < 0 || edgeCount > source.remaining / VersionKeyType.KEY_SIZE)
             throw InvalidRecordLengthException("Invalid hard-reference count $edgeCount for object $id")
-        return List(edgeCount) { source.getVersionId() }
+        return edgeCount
     }
 
     @JvmSynthetic
@@ -241,9 +273,16 @@ class MVSession internal constructor(
     override fun commit() {
         rollbackOnly.checkCommit(::rollback)
         finish {
+            // Schema publishers commit under this same database monitor.
+            for ((expected, name) in expectedHeads) {
+                if (schema.head(expected.objectId) != expected) {
+                    transaction.rollback()
+                    error("Layout ID for $name changed since the registry was opened")
+                }
+            }
             transaction.commit()
             database.commit()
-            database.sync()
+            if (forceOnCommit) database.sync()
         }
     }
 

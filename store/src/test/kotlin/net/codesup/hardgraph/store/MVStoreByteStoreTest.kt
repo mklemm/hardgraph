@@ -6,6 +6,7 @@
 package net.codesup.hardgraph.store
 
 import net.codesup.hardgraph.objectio.meta.persistent.Content
+import net.codesup.hardgraph.objectio.store.SchemaPublicationMode.Explicit
 import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.codecs.testClasses
 import net.codesup.hardgraph.objectio.codecs.ObjectBuilderFactory
@@ -39,6 +40,9 @@ import org.h2.mvstore.MVStore
 import org.h2.mvstore.tx.TransactionStore
 import org.h2.mvstore.type.ByteArrayDataType
 import org.junit.jupiter.api.io.TempDir
+import jdk.jfr.Recording
+import jdk.jfr.consumer.RecordingFile
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -64,6 +68,74 @@ import kotlin.test.assertTrue
 class MVStoreByteStoreTest {
     @TempDir
     lateinit var directory: Path
+
+    @Test
+    fun forceOnCommitDefaultsToEnabledAndCanChangeOnReopen() {
+        val file = directory.resolve("commit-policy.mv")
+        val type = StoredType(VersionId(UUID.randomUUID()))
+        val committed = mutableListOf<VersionId>()
+        val discarded = VersionId(UUID.randomUUID())
+        for (force in listOf(true, false)) {
+            val store = if (force) MVStoreByteStore(file) else MVStoreByteStore(file, forceOnCommit = false)
+            store.use { bytes ->
+                val events = directory.resolve("force-$force.jfr")
+                Recording().use { recording ->
+                    recording.enable("jdk.FileForce").withoutThreshold().withoutStackTrace()
+                    recording.start()
+                    val id = VersionId(UUID.randomUUID())
+                    bytes.session().use { writer ->
+                        writer.store(id, type, byteArrayOf(7))
+                        writer.commit()
+                    }
+                    bytes.session().use { writer ->
+                        writer.store(discarded, type, byteArrayOf(8))
+                        writer.rollback()
+                    }
+                    recording.stop()
+                    recording.dump(events)
+                    committed.add(id)
+                }
+                val forces = RecordingFile.readAllEvents(events).count {
+                    it.eventType.name == "jdk.FileForce" && Files.isSameFile(file, Path.of(it.getString("path")))
+                }
+                assertEquals(if (force) 1 else 0, forces)
+            }
+        }
+        MVStoreByteStore(file).use { bytes ->
+            bytes.session().use { reader ->
+                committed.forEach { assertContentEquals(byteArrayOf(7), reader.load(it).bytes) }
+                assertEquals(null, reader.probeType(discarded))
+            }
+        }
+    }
+
+    @Test
+    fun reopensAndWritesWithDifferentPageSplitTargets() {
+        val file = directory.resolve("page-target.mv")
+        assertFailsWith<IllegalArgumentException> { MVStoreByteStore(file, pageSplitSizeBytes = 0) }
+        assertFalse(java.nio.file.Files.exists(file))
+
+        val type = StoredType(VersionId(UUID.randomUUID()))
+        val ids = List(128) { VersionId(UUID.randomUUID()) }
+        fun payload(index: Int) = ByteArray(1024) { (it + index).toByte() }
+        MVStoreByteStore(file, pageSplitSizeBytes = 4096).use { bytes ->
+            bytes.session().use { session ->
+                ids.forEachIndexed { index, id -> session.store(id, type, payload(index)) }
+                session.commit()
+            }
+        }
+        val additional = VersionId(UUID.randomUUID())
+        MVStoreByteStore(file).use { bytes ->
+            bytes.session().use { session ->
+                ids.forEachIndexed { index, id -> assertContentEquals(payload(index), session.load(id).bytes) }
+                session.store(additional, type, payload(ids.size))
+                session.commit()
+            }
+        }
+        MVStoreByteStore(file, pageSplitSizeBytes = 4096).use { bytes ->
+            bytes.session().use { assertContentEquals(payload(ids.size), it.load(additional).bytes) }
+        }
+    }
 
     private fun storedLayoutIds(store: ByteStore): Set<VersionId> =
         store.session().use { session ->
@@ -98,6 +170,177 @@ class MVStoreByteStoreTest {
             assertTrue(bytes.session().use { it.queryBytes(StorePartition.Objects) { _, _, _ -> true } }.isEmpty())
         }
     }
+
+    @Test
+    fun explicitWritesRequireCommittedLayoutsAndReuseThemAfterReopen() {
+        val path = directory.resolve("explicit-publication.mv")
+        val first = MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore(Explicit) { referenceClass<Receipt>() }
+            store.session().use { session ->
+                val failure = assertFailsWith<IllegalStateException> { session.put(Receipt(0)) }
+                assertContains(failure.message.orEmpty(), "publishSchema()")
+                assertFailsWith<IllegalStateException> { session.commit() }
+            }
+            assertTrue(bytes.readSchema().classLayouts.isEmpty())
+            store.publishSchema()
+            store.session().use { session -> session.put(Receipt(1)).also { session.commit() } }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore(bytes.readSchema(), Explicit) {
+                referenceClass<Receipt>()
+                referenceClass<Message>()
+            }
+            store.session().use { session ->
+                assertEquals(Receipt(1), session.get(first, Receipt::class))
+                val discarded = session.put(Receipt(2))
+                assertFailsWith<IllegalStateException> { session.put(Message("unpublished")) }
+                assertFailsWith<IllegalStateException> { session.commit() }
+                assertEquals(null, bytes.session().use { it.probeType(discarded) })
+            }
+            store.publishSchema()
+            store.session().use { session ->
+                session.put(Message("published"))
+                session.commit()
+            }
+        }
+    }
+
+    data class ReceiptList(val receipts: List<Receipt>)
+
+    @Test
+    fun bootstrapPublishesRuntimeArrayListForADeclaredListWithoutApplicationRegistration() {
+        val path = directory.resolve("explicit-inline.mv")
+        val graph = ReceiptList(arrayListOf(Receipt(3)))
+        val id = MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore(Explicit) { referenceClass<ReceiptList>() }
+            store.publishSchema()
+            assertEquals(store.classRegistry.layoutFor(ArrayList::class).id,
+                bytes.readSchema().latest(ArrayList::class.java.name)?.id)
+            store.session().use { session -> session.put(graph).also { session.commit() } }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val reopened = bytes.objectStore(Explicit) { referenceClass<ReceiptList>() }
+            reopened.session().use { session ->
+                assertEquals(graph, session.get(id, ReceiptList::class))
+                session.put(ReceiptList(arrayListOf(Receipt(4))))
+                session.commit()
+            }
+        }
+    }
+
+    interface Detail
+    data class TextDetail(val text: String) : Detail
+    data class DetailedReceipt(val detail: Detail)
+
+    @Test
+    fun putRejectsAnUnpublishedApplicationSubtypeInAPublishedGraph() {
+        MVStoreByteStore(directory.resolve("explicit-polymorphic.mv")).use { bytes ->
+            bytes.objectStore(Explicit) { referenceClass<DetailedReceipt>() }.publishSchema()
+            val store = bytes.objectStore(Explicit) {
+                referenceClass<DetailedReceipt>()
+                referenceClass<TextDetail>()
+            }
+            val graph = DetailedReceipt(TextDetail("nested"))
+            store.session().use { session ->
+                val failure = assertFailsWith<IllegalStateException> { session.put(graph) }
+                assertContains(failure.message.orEmpty(), "TextDetail")
+                assertFailsWith<IllegalStateException> { session.commit() }
+            }
+            assertEquals(null, bytes.readSchema().latest(TextDetail::class.java.name))
+            store.publishSchema()
+            val id = store.session().use { session -> session.put(graph).also { session.commit() } }
+            store.session().use { assertEquals(graph, it.get(id, DetailedReceipt::class)) }
+        }
+    }
+
+    @Test
+    fun failedExplicitPublicationCannotAuthorizeWrites() {
+        MVStoreByteStore(directory.resolve("explicit-failed-publication.mv")).use { bytes ->
+            var failCommit = true
+            val observed = object : ByteStore by bytes {
+                override fun session(): ByteStoreSession {
+                    val tx = bytes.session()
+                    return object : ByteStoreSession by tx {
+                        override fun commit() {
+                            check(!failCommit) { "Injected publication failure" }
+                            tx.commit()
+                        }
+                    }
+                }
+            }
+            val store = observed.objectStore(Explicit) { referenceClass<Receipt>() }
+            assertFailsWith<IllegalStateException> { store.publishSchema() }
+            assertTrue(bytes.readSchema().classLayouts.isEmpty())
+            failCommit = false
+            store.session().use { session ->
+                assertFailsWith<IllegalStateException> { session.put(Receipt(1)) }
+                assertFailsWith<IllegalStateException> { session.commit() }
+            }
+            store.publishSchema()
+            store.session().use { session ->
+                session.put(Receipt(2))
+                session.commit()
+            }
+        }
+    }
+
+    @Test
+    fun explicitCommitChecksTransitiveHeadsEvenWhenTheDependencyIsAbsentFromThePayload() {
+        MVStoreByteStore(directory.resolve("explicit-stale.mv")).use { bytes ->
+            // Interleave the publisher after typed-session preparation, just before the physical commit.
+            var beforeCommit: () -> Unit = {}
+            val observed = object : ByteStore by bytes {
+                override fun session(): ByteStoreSession {
+                    val tx = bytes.session()
+                    return object : ByteStoreSession by tx {
+                        override fun commit() {
+                            beforeCommit()
+                            tx.commit()
+                        }
+                    }
+                }
+            }
+            val old = observed.objectStore(Explicit) {
+                registerOriginalReceiptLayout()
+                referenceClass<OptionalReceipt>()
+            }
+            old.publishSchema()
+            old.session().use { stale ->
+                val id = stale.put(OptionalReceipt(null))
+                val newer = bytes.objectStore { referenceClass<VersionedReceipt>() }
+                beforeCommit = newer::publishSchema
+                val failure = assertFailsWith<IllegalStateException> { stale.commit() }
+                assertContains(failure.message.orEmpty(), VersionedReceipt::class.java.name)
+                assertEquals(null, bytes.session().use { it.probeType(id) })
+            }
+        }
+    }
+
+    @Test
+    fun emptyTypedRootStillRequiresItsTypeArgumentToBePublished() {
+        MVStoreByteStore(directory.resolve("explicit-argument.mv")).use { bytes ->
+            bytes.objectStore(Explicit).publishSchema()
+            val store = bytes.objectStore(Explicit) {
+                referenceClass<Receipt>()
+            }
+            val list = store.classRegistry.layoutFor(ArrayList::class)
+            val receipt = store.classRegistry.layoutFor(Receipt::class)
+            val type = TypeRef<ArrayList<Receipt>>(list.id, false, list.kind,
+                listOf(TypeRef<Receipt>(receipt.id, false, receipt.kind)))
+            store.session().use { session ->
+                val failure = assertFailsWith<IllegalStateException> { session.put(arrayListOf(), type) }
+                assertContains(failure.message.orEmpty(), "Receipt")
+                assertFailsWith<IllegalStateException> { session.commit() }
+            }
+            store.publishSchema()
+            store.session().use { session ->
+                session.put(arrayListOf(), type)
+                session.commit()
+            }
+        }
+    }
+
+    data class OptionalReceipt(val receipt: VersionedReceipt?)
 
     @Test
     fun publicationAdvancesChangedLayoutsAndRollsBackAConflictingModel() {
@@ -191,6 +434,81 @@ class MVStoreByteStoreTest {
             assertEquals(1, opened)
             store.publishSchema()
             assertEquals(2, opened)
+        }
+    }
+
+    @Test
+    fun remembersLayoutPublicationOnlyAfterCommitAndSharesItWithOverlappingSessions() {
+        MVStoreByteStore(directory.resolve("publication-cache.mv")).use { bytes ->
+            val claims = mutableListOf<VersionId>()
+            var failCommit = false
+            val observed = object : ByteStore by bytes {
+                override fun session(): ByteStoreSession {
+                    val tx = bytes.session()
+                    return object : ByteStoreSession by tx {
+                        override fun advanceSchemaHead(className: String, expected: VersionId?, revision: VersionId) {
+                            claims.add(revision)
+                            tx.advanceSchemaHead(className, expected, revision)
+                        }
+
+                        override fun commit() {
+                            if (failCommit) {
+                                tx.rollback()
+                                error("Injected commit failure")
+                            }
+                            tx.commit()
+                        }
+                    }
+                }
+            }
+            val store = observed.objectStore { referenceClass<Receipt>() }
+            val layout = store.classRegistry.layoutFor(Receipt::class).id
+            store.session().use { session ->
+                session.put(Receipt(0))
+                session.rollback()
+            }
+            failCommit = true
+            assertFailsWith<IllegalStateException> { store.publishSchema() }
+            assertContains(claims, layout)
+            assertTrue(bytes.readSchema().classLayouts.isEmpty())
+
+            failCommit = false
+            claims.clear()
+            store.session().use { earlier ->
+                val id = earlier.put(Receipt(1))
+                store.publishSchema()
+                assertContains(claims, layout)
+                claims.clear()
+                earlier.commit()
+                store.publishSchema()
+                store.session().use { session ->
+                    assertEquals(Receipt(1), session.get(id, Receipt::class))
+                    session.put(Receipt(2))
+                    session.commit()
+                }
+                assertTrue(claims.isEmpty(), "Already committed revisions were published again")
+            }
+        }
+    }
+
+    @Test
+    fun rememberedRevisionCannotRepublishOverANewerHead() {
+        MVStoreByteStore(directory.resolve("publication-cache-head.mv")).use { bytes ->
+            val old = bytes.objectStore { registerOriginalReceiptLayout() }
+            old.publishSchema()
+            val newer = bytes.objectStore { referenceClass<VersionedReceipt>() }
+            newer.publishSchema()
+            val rejected = old.session().use { session ->
+                val id = session.put(VersionedReceipt(5, "stale"))
+                val conflict = assertFailsWith<IllegalStateException> { session.commit() }
+                assertContains(conflict.message.orEmpty(), VersionedReceipt::class.java.name)
+                id
+            }
+            bytes.session().use { session ->
+                assertEquals(newer.classRegistry.layoutFor(VersionedReceipt::class).id,
+                    session.schemaHead(VersionedReceipt::class.java.name))
+                assertEquals(null, session.probeType(rejected))
+            }
         }
     }
 

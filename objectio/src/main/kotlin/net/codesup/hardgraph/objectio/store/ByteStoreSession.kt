@@ -26,6 +26,9 @@ interface ByteStoreSession: AutoCloseable {
     fun schemaHead(className: String): VersionId?
     fun schemaHead(history: UUID): VersionId?
 
+    /** Requires this exact history head at commit, atomically with the transaction's writes. */
+    fun expectSchemaHead(revision: VersionId, className: String)
+
     /** Claims the class name and advances its history from [expected] in this transaction.
      * Repeating the current revision is idempotent. A competing head fails the publication.
      */
@@ -71,6 +74,12 @@ interface ByteStoreSession: AutoCloseable {
 
     /** Finds the highest visible revision in the specified history. */
     fun latestId(objectId: UUID, partition: StorePartition = StorePartition.Objects): VersionId?
+
+    /** Probes an exact revision in this transaction, returning its stored layout and complete argument tree,
+     * or null if the revision is absent in [partition]. Backends can read just the header.
+     */
+    fun probeType(id: VersionId, partition: StorePartition = StorePartition.Objects): StoredType? =
+        try { load(id, partition).type } catch (_: NoSuchElementException) { null }
 
     /** Returns the exact record, or throws [NoSuchElementException] if the ID is absent. */
     fun load(id: VersionId, partition: StorePartition = StorePartition.Objects): StoredObject

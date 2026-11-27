@@ -55,6 +55,11 @@ internal class MemoryStore(
         private fun committed(partition: StorePartition) =
             if (partition == StorePartition.Meta) metadata else objects
 
+        private val expectedHeads = mutableMapOf<VersionId, String>()
+        override fun expectSchemaHead(revision: VersionId, className: String) {
+            expectedHeads[revision] = className
+        }
+
         private val originalHeads = mutableMapOf<String, VersionId?>()
         private val pendingHeads = mutableMapOf<String, VersionId?>()
 
@@ -131,6 +136,8 @@ internal class MemoryStore(
             queryBytes(partition) { _, id, _ -> id.objectId == objectId }
                 .maxByOrNull { it.first }?.first
 
+        override fun probeType(id: VersionId, partition: StorePartition): StoredType? = current(id, partition)?.type
+
         override fun load(id: VersionId, partition: StorePartition): StoredObject {
             val record = current(id, partition) ?: throw NoSuchElementException("No stored object for ID $id")
             return record.copy(bytes = record.bytes.copyOf())
@@ -171,6 +178,9 @@ internal class MemoryStore(
                         // Keep the committed row, including pins and edges retained since the other insert.
                         identicalRetries.add(key)
                     }
+                }
+                for ((expected, name) in expectedHeads) {
+                    check(schemaHead(expected.objectId) == expected) { "Layout ID for $name changed since the registry was opened" }
                 }
                 for ((name, expected) in originalHeads) {
                     check(heads[name] == expected) { "Layout ID for $name changed since the registry was opened" }

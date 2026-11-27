@@ -32,6 +32,10 @@ MVStoreByteStore(Path.of("notes.mv")).use { bytes ->
 }
 ```
 
+The MVStore page-split target defaults to 16 KiB. To use 4 KiB, open the store with `MVStoreByteStore(path, pageSplitSizeBytes = 4 * 1024)`. The setting applies to page splits during writes. You can reopen the same file with either target. Each open file can retain one additional chunk write buffer with a capacity above 4 MiB and up to 16 MiB for reuse across commits. The adapter uses stock H2 and writes the standard MVStore file format.
+
+By default, each MVStore commit waits for the database file to be forced to storage. Open with `MVStoreByteStore(path, forceOnCommit = false)` to skip that force. A successful commit still writes the transaction and makes it visible to other sessions, but recent acknowledged writes can be lost after an OS crash or power failure. This setting applies to data, schema, and maintenance transactions for that store instance and can be changed on reopen.
+
 Commit and rollback end the session. If graph encoding fails, the transaction becomes rollback-only. Attempting to commit then discards all pending writes, including earlier successful puts, and throws. Closing an open MVStore session rolls back pending writes. The local session API also exposes `find`, `findAll`, `query`, and `delete`.
 
 ### Named equality indexes
@@ -129,7 +133,22 @@ objects.publishSchema()
 val schema = bytes.readSchema()
 ```
 
-Publication runs in its own transaction. A transactional index compares each class history’s head with the expected predecessor. A competing successor rolls back the publication and its pending writes. Repeating it with the same layouts preserves their version IDs. Historical replacement classes serve as read bindings, and built-in layouts are included when explicitly registered or required by the model. By default, opening the store only configures the registry, and writing objects persists the layouts they use.
+Publication runs in its own transaction. A transactional index compares each class history’s head with the expected predecessor. A competing successor rolls back the publication and its pending writes. An `ObjectStore` remembers exact layout revisions after their publishing transaction commits. In automatic mode, later sessions still traverse layout dependencies and check the indexed head before reusing a remembered revision. A rolled-back publication can be retried. Historical replacement classes serve as read bindings, and the standard value-type bootstrap supplies its collection, array and scalar layouts. By default, opening the store only configures the registry, and writing objects persists the layouts they use.
+
+To require separate schema publication, pass `SchemaPublicationMode.Explicit` to `objectStore`. Register application-defined concrete runtime types that can occur in the graph. The standard bootstrap already supplies collection implementations such as `ArrayList`.
+
+```kotlin
+val objects = bytes.objectStore(SchemaPublicationMode.Explicit) {
+    referenceClass<ReceiptBatch>()
+}
+objects.publishSchema()
+objects.session().use { session ->
+    session.put(batch)
+    session.commit()
+}
+```
+
+In this mode, `put()` rejects an unpublished layout anywhere in the graph and marks the transaction rollback-only. Creating an index also requires its target schema to be published. On reopen, matching published layouts are available immediately. Each writer checks the current heads of the layouts it used and their dependencies before commit, including dependencies of nullable fields whose values were absent. An unrelated schema change can proceed independently.
 
 ### Inspecting and binding a stored schema
 

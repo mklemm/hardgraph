@@ -1,0 +1,141 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
+package net.codesup.hardgraph.timebill
+
+import com.kscs.timebill.persistence.entities.*
+import jakarta.persistence.Persistence
+import java.math.BigDecimal
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.UUID
+import kotlin.test.*
+import net.codesup.hardgraph.objectio.store.StorePartition
+import net.codesup.hardgraph.store.MVStoreByteStore
+import net.codesup.hardgraph.timebill.model.Workspace
+import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.io.TempDir
+
+/** Exercises the standalone JPA unit, conversion and reopened Hardgraph model on public synthetic data. */
+class TimebillMigrationTest {
+    @TempDir lateinit var directory: Path
+
+    private fun seedWorkspace(shared: UUID) {
+        val db = directory.resolve("tables")
+        val properties = mapOf(
+            "jakarta.persistence.jdbc.url" to "jdbc:h2:file:$db",
+            "jakarta.persistence.jdbc.user" to "sa",
+            "jakarta.persistence.jdbc.password" to "",
+            "eclipselink.ddl-generation" to "create-tables",
+        )
+        Persistence.createEntityManagerFactory("timebill-fixture", properties).use { emf ->
+            emf.runInTransaction { em ->
+                val workspace = WorkspaceEntity().apply { id = shared }
+                workspace.invoiceSeller.id = shared
+                em.persist(workspace.invoiceSeller)
+                em.persist(workspace)
+                val task = TaskEntity().apply {
+                    id = shared
+                    this.workspace = workspace
+                    key = "BUILD"
+                    description = "Development"
+                    unit = "hour"
+                    rate = BigDecimal("99.50")
+                }
+                em.persist(task)
+                val customer = CustomerEntity().apply {
+                    id = UUID.randomUUID()
+                    this.workspace = workspace
+                    name = "Client"
+                    address = AddressEmbeddable().apply {
+                        company = "Client"
+                        streetAddress = "One Street"
+                        postalCode = "10100"
+                        city = "Town"
+                    }
+                }
+                em.persist(customer)
+                val project = ProjectEntity().apply {
+                    id = UUID.randomUUID()
+                    this.customer = customer
+                    defaultTask = task
+                    name = "Project"
+                    rate = task.rate
+                    taxRate = BigDecimal.ZERO
+                    timesheetEmail = ""
+                    timesheetMailText = ""
+                    timesheetMailCc = ""
+                    timesheetMailBcc = ""
+                    timesheetMailSubject = ""
+                }
+                em.persist(project)
+                em.persist(TimesheetEntity().apply {
+                    id = UUID.randomUUID()
+                    this.project = project
+                    year = 2026
+                    monthInYear = 11
+                    days.add(DayEmbeddable().apply {
+                        dayInMonth = 1
+                        totalMinutes = 75
+                        this.task = task
+                    })
+                })
+            }
+        }
+    }
+
+    @Test
+    fun comparesAllMappedPropertiesOfReopenedWorkspace() {
+        val shared = UUID.randomUUID()
+        seedWorkspace(shared)
+        val source = directory.resolve("tables.mv.db")
+        val destination = directory.resolve("graph.mv")
+        migrateTimebill(source, destination)
+        compareWorkspaceGraphs(source, destination)
+    }
+
+    @Test
+    fun comparesWorkspacesInDevelopmentSnapshot() {
+        val source = Path.of("local/tables.mv.db")
+        val destination = Path.of("local/timebill.mv")
+        assumeTrue(
+            Files.isRegularFile(source) && Files.isRegularFile(destination),
+            "Requires the local Timebill snapshot and migrated store",
+        )
+        compareWorkspaceGraphs(source, Files.copy(destination, directory.resolve("development.mv")))
+    }
+
+    @Test
+    fun migratesSharedKeysAssociationsAndInlineDays() {
+        val shared = UUID.randomUUID()
+        seedWorkspace(shared)
+        val source = directory.resolve("tables.mv.db")
+        val destination = directory.resolve("graph.mv")
+        assertEquals(6, migrateTimebill(source, destination))
+        assertFailsWith<IllegalArgumentException> { migrateTimebill(source, destination) }
+        MVStoreByteStore(destination).use { bytes ->
+            val store = bytes.timebillStore()
+            val layoutId = store.classRegistry.layoutFor(Workspace::class).id
+            store.session().use { session ->
+                val workspace = session.findAllByLayout<Workspace>(layoutId).single().second
+                val task = workspace.tasks.single()
+                assertEquals(shared, workspace.sourceId)
+                assertEquals(workspace.sourceId, workspace.invoiceSeller.sourceId)
+                assertNotEquals(workspace.id.objectId, workspace.invoiceSeller.id.objectId)
+                assertEquals(shared, task.sourceId)
+                assertNotEquals(workspace.id.objectId, task.id.objectId)
+                assertEquals(workspace.id, task.workspaceId)
+                val project = workspace.customers.single().projects.single()
+                val day = project.timesheets.single().days.single()
+                assertSame(task, project.defaultTask)
+                assertSame(task, day.task)
+                assertEquals(75, day.totalMinutes)
+            }
+            bytes.session().use { session ->
+                assertEquals(6, session.queryBytes(StorePartition.Objects) { _, _, _ -> true }.size)
+            }
+        }
+    }
+}

@@ -1,0 +1,682 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<entity-mappings xmlns="https://jakarta.ee/xml/ns/persistence/orm"
+				 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+				 xsi:schemaLocation="https://jakarta.ee/xml/ns/persistence/orm https://jakarta.ee/xml/ns/persistence/orm/orm_3_2.xsd"
+				 version="3.2">
+	<persistence-unit-metadata>
+		<xml-mapping-metadata-complete/>
+		<persistence-unit-defaults>
+			<delimited-identifiers/>
+		</persistence-unit-defaults>
+	</persistence-unit-metadata>
+	<package>com.kscs.timebill.persistence.entities</package>
+	<access>FIELD</access>
+	<entity class="InvoiceMailJobEntity" name="InvoiceMailJobEntity">
+		<table name="InvoiceMailJob"/>
+		<named-query name="InvoiceMailJobEntity.queue">
+			<query>select j.id from InvoiceMailJobEntity j where j.state = :state order by j.createdAt, j.id</query>
+		</named-query>
+		<named-query name="InvoiceMailJobEntity.activity">
+			<query>select j from InvoiceMailJobEntity j where j.workspaceId = :workspace and j.requestedBy = :user and j.state in :states order by j.createdAt desc, j.id desc</query>
+		</named-query>
+		<named-query name="InvoiceMailJobEntity.transition">
+			<query>update InvoiceMailJobEntity j set j.state = :next where j.id = :id and j.state = :previous</query>
+		</named-query>
+		<named-query name="InvoiceMailJobEntity.complete">
+			<query>update InvoiceMailJobEntity j set j.state = :next, j.payload = null, j.reviewedPdf = null where j.id = :id and j.state = :previous</query>
+		</named-query>
+		<named-query name="InvoiceMailJobEntity.requeueInterrupted">
+			<query>update InvoiceMailJobEntity j set j.state = :next where j.state = :previous</query>
+		</named-query>
+		<named-query name="InvoiceMailJobEntity.completeInterrupted">
+			<query>update InvoiceMailJobEntity j set j.state = :next, j.payload = null, j.reviewedPdf = null where j.state = :previous</query>
+		</named-query>
+		<attributes>
+			<id name="id"><column name="id" column-definition="UUID"/></id>
+			<basic name="workspaceId"><column name="workspace" nullable="false" column-definition="UUID"/></basic>
+			<basic name="requestedBy"><column name="requestedBy" nullable="false" column-definition="UUID"/></basic>
+			<basic name="invoiceNumber"><column name="invoiceNumber" nullable="false" length="80"/></basic>
+			<basic name="requestDigest"><column name="requestDigest" nullable="false" length="64"/></basic>
+			<basic name="createdAt"><column name="createdAt" nullable="false"/></basic>
+			<basic name="state"><column name="state" nullable="false" length="20"/><enumerated>STRING</enumerated></basic>
+			<basic name="payload" fetch="LAZY"><column name="payload"/><lob/></basic>
+			<basic name="reviewedPdf" fetch="LAZY"><column name="reviewedPdf"/><lob/></basic>
+		</attributes>
+	</entity>
+	<entity class="WorkspaceEntity" name="WorkspaceEntity">
+		<table name="Workspace"><unique-constraint name="Workspace_slug_key"><column-name>slug</column-name></unique-constraint></table>
+		<named-query name="WorkspaceEntity.findBySlug">
+			<query>select d from WorkspaceEntity d where d.slug = :slug</query>
+		</named-query>
+		<named-query name="WorkspaceEntity.findAll">
+			<query>select d from WorkspaceEntity d</query>
+		</named-query>
+		<named-query name="WorkspaceEntity.countBySlugExcludingId">
+			<query>select count(d) from WorkspaceEntity d where d.slug = :slug and d.id &lt;&gt; :id</query>
+		</named-query>
+		<attributes>
+			<id name="id">
+				<column name="id" column-definition="UUID"/>
+			</id>
+			<basic name="name">
+				<column name="name" nullable="false" length="120"/>
+			</basic>
+			<basic name="slug"><column name="slug" nullable="false" length="40"/></basic>
+            <basic name="mailSigningIdentity"><column name="mailSigningIdentity" nullable="false" length="80"/></basic>
+            <basic name="pdfSigningIdentity"><column name="pdfSigningIdentity" nullable="false" length="80"/></basic>
+			<one-to-many name="customers" target-entity="CustomerEntity" mapped-by="workspace">
+				<order-by>name ASC</order-by>
+				<cascade><cascade-persist/><cascade-remove/></cascade>
+			</one-to-many>
+			<one-to-many name="tasks" target-entity="TaskEntity" mapped-by="workspace">
+				<order-by>key ASC</order-by>
+				<cascade>
+					<cascade-persist/>
+					<cascade-remove/>
+				</cascade>
+			</one-to-many>
+			<one-to-many name="users" target-entity="UserEntity" mapped-by="workspace">
+				<order-by>email ASC</order-by>
+				<cascade>
+					<cascade-persist/>
+					<cascade-remove/>
+				</cascade>
+			</one-to-many>
+			<one-to-one name="invoiceSeller" target-entity="InvoiceSellerEntity" optional="false" orphan-removal="true">
+				<join-column name="invoiceSellerId" referenced-column-name="id" column-definition="UUID" unique="true" nullable="false"/>
+				<cascade>
+					<cascade-persist/>
+					<cascade-remove/>
+				</cascade>
+			</one-to-one>
+		</attributes>
+	</entity>
+    <entity class="MailCertificateEntity" name="MailCertificateEntity">
+        <table name="MailCertificate">
+            <unique-constraint name="MailCertificate_workspace_fingerprint_key"><column-name>workspace</column-name><column-name>fingerprint</column-name></unique-constraint>
+        </table>
+        <named-query name="MailCertificateEntity.findByWorkspace"><query>select c from MailCertificateEntity c where c.workspace.id = :workspace order by c.importedAt desc</query></named-query>
+        <named-query name="MailCertificateEntity.findEnabled"><query>select c from MailCertificateEntity c where c.workspace.id = :workspace and c.enabled = true</query></named-query>
+        <attributes>
+            <id name="id"><column name="id" column-definition="UUID"/></id>
+            <basic name="der"><column name="der" nullable="false"/><lob/></basic>
+            <basic name="fingerprint"><column name="fingerprint" nullable="false" length="64"/></basic>
+            <basic name="subject"><column name="subject" nullable="false" length="4096"/></basic>
+            <basic name="issuer"><column name="issuer" nullable="false" length="4096"/></basic>
+            <basic name="validFrom"><column name="validFrom" nullable="false"/></basic>
+            <basic name="validUntil"><column name="validUntil" nullable="false"/></basic>
+            <basic name="importedAt"><column name="importedAt" nullable="false"/></basic>
+            <basic name="importedBy"><column name="importedBy" nullable="false" length="500"/></basic>
+            <basic name="sourceName"><column name="sourceName" nullable="false" length="255"/></basic>
+            <basic name="enabled"><column name="enabled" nullable="false"/></basic>
+            <basic name="trustedAtImport"><column name="trustedAtImport" nullable="false"/></basic>
+            <version name="version"><column name="version" nullable="false"/></version>
+            <many-to-one name="workspace" target-entity="WorkspaceEntity" optional="false"><join-column name="workspace" nullable="false"/></many-to-one>
+            <element-collection name="emails" target-class="java.lang.String">
+                <column name="email" nullable="false" length="254"/>
+                <collection-table name="MailCertificateEmail"><join-column name="certificateId" nullable="false"/></collection-table>
+            </element-collection>
+        </attributes>
+    </entity>
+
+	<entity class="RoleEntity" name="RoleEntity">
+        <table name="Role"/>
+        <named-query name="RoleEntity.list"><query>select r from RoleEntity r order by r.name</query></named-query>
+        <attributes><id name="name"><column name="name" length="20"/></id></attributes>
+    </entity>
+	<entity class="UserEntity" name="UserEntity">
+		<table name="User">
+			<unique-constraint name="User_workspace_email_key">
+				<column-name>workspace</column-name>
+				<column-name>email</column-name>
+			</unique-constraint>
+		</table>
+		<named-query name="UserEntity.findByWorkspace">
+			<query>select u from UserEntity u where u.workspace.id = :workspace order by u.email</query>
+		</named-query>
+		<named-query name="UserEntity.countByWorkspaceAndEmailExcludingId">
+			<query>select count(u) from UserEntity u where u.workspace.id = :workspace and u.email = :email and u.id &lt;&gt; :id</query>
+		</named-query>
+		<named-query name="UserEntity.findByWorkspaceAndEmail">
+			<query>select u from UserEntity u where u.workspace.id = :workspace and u.email = :email</query>
+		</named-query>
+		<named-query name="UserEntity.findWorkspacesByEmail">
+			<query>select u.workspace from UserEntity u where u.email = :email order by u.workspace.name</query>
+		</named-query>
+		<attributes>
+			<id name="id">
+				<column name="id" column-definition="UUID"/>
+			</id>
+			<basic name="name">
+				<column name="name" nullable="false" column-definition="VARCHAR(120)"/>
+			</basic>
+			<basic name="email">
+				<column name="email" nullable="false" column-definition="VARCHAR(254)"/>
+			</basic>
+			<basic name="password">
+				<column name="password" nullable="false" column-definition="BINARY(32)"/>
+			</basic>
+			<basic name="passwordSalt">
+				<column name="passwordSalt" nullable="false" column-definition="BINARY(16)"/>
+			</basic>
+			<version name="version">
+				<column name="version" nullable="false"/>
+			</version>
+			<many-to-one name="workspace" target-entity="WorkspaceEntity" optional="false">
+				<join-column name="workspace" referenced-column-name="id" column-definition="UUID" nullable="false"/>
+			</many-to-one>
+            <many-to-many name="roles" target-entity="RoleEntity">
+                <join-table name="UserRole">
+                    <join-column name="userId" referenced-column-name="id" nullable="false"/>
+                    <inverse-join-column name="roleName" referenced-column-name="name" nullable="false"/>
+                </join-table>
+            </many-to-many>
+		</attributes>
+	</entity>
+	<entity class="TaskEntity" name="TaskEntity">
+		<table name="Task">
+			<unique-constraint name="Task_workspace_key_key">
+				<column-name>workspace</column-name>
+				<column-name>key</column-name>
+			</unique-constraint>
+		</table>
+		<named-query name="TaskEntity.findByWorkspace">
+			<query>select t from TaskEntity t where t.workspace.id = :workspace order by t.key</query>
+		</named-query>
+		<named-query name="TaskEntity.findByWorkspaceAndKey">
+			<query>select t from TaskEntity t where t.workspace.id = :workspace and t.key = :key</query>
+		</named-query>
+		<named-query name="TaskEntity.countByWorkspaceAndKeyExcludingId">
+			<query>select count(t) from TaskEntity t where t.workspace.id = :workspace and t.key = :key and t.id &lt;&gt; :id</query>
+		</named-query>
+		<attributes>
+			<id name="id">
+				<column name="id" column-definition="UUID"/>
+			</id>
+			<basic name="key">
+				<column name="key" nullable="false" length="120"/>
+			</basic>
+			<basic name="description">
+				<column name="description" nullable="false" length="4000"/>
+			</basic>
+			<basic name="unit">
+				<column name="unit" nullable="false" length="40"/>
+			</basic>
+			<basic name="rate">
+				<column name="rate" nullable="false" precision="6" scale="2"/>
+			</basic>
+			<many-to-one name="workspace" target-entity="WorkspaceEntity" optional="false">
+				<join-column name="workspace" referenced-column-name="id" column-definition="UUID" nullable="false"/>
+			</many-to-one>
+		</attributes>
+	</entity>
+	<entity class="CustomerEntity" name="CustomerEntity">
+		<table name="Customer">
+			<unique-constraint name="Customer_workspace_name_key">
+				<column-name>workspace</column-name>
+				<column-name>name</column-name>
+			</unique-constraint>
+		</table>
+		<named-query name="customerByNumberQuery">
+			<query>select c from CustomerEntity c where c.workspace.id = :workspace and c.number = :number</query>
+		</named-query>
+		<named-query name="CustomerEntity.findAll">
+			<query>select c from CustomerEntity c where c.workspace.id = :workspace order by c.name</query>
+		</named-query>
+		<named-query name="CustomerEntity.findByWorkspaceAndId">
+			<query>select c from CustomerEntity c where c.id = :id and c.workspace.id = :workspace</query>
+		</named-query>
+		<named-query name="CustomerEntity.countByNameExcludingId">
+			<query>select count(c) from CustomerEntity c where c.workspace.id = :workspace and c.name = :name and c.id &lt;&gt; :id</query>
+		</named-query>
+		<named-query name="CustomerEntity.countByName">
+			<query>select count(c) from CustomerEntity c where c.workspace.id = :workspace and c.name = :name</query>
+		</named-query>
+		<attributes>
+			<id name="id">
+				<column name="id" column-definition="UUID"/>
+			</id>
+			<many-to-one name="workspace" target-entity="WorkspaceEntity" optional="false">
+				<join-column name="workspace" referenced-column-name="id" column-definition="UUID" nullable="false"/>
+			</many-to-one>
+			<basic name="invoiceEmail">
+				<column name="invoiceEmail" nullable="false" length="4000"/>
+			</basic>
+			<basic name="invoiceMailCc"><column name="invoiceMailCc" nullable="false" length="4000"/></basic>
+<basic name="invoiceMailBcc"><column name="invoiceMailBcc" nullable="false" length="4000"/></basic>
+<basic name="invoiceMailSubject"><column name="invoiceMailSubject" nullable="false" length="998"/></basic>
+			<basic name="invoiceMailText">
+				<column name="invoiceMailText" nullable="false" length="20000"/>
+			</basic>
+			<basic name="number">
+				<column name="number" nullable="false"/>
+			</basic>
+			<basic name="name">
+				<column name="name" nullable="false" length="120"/>
+			</basic>
+			<one-to-many name="projects" target-entity="ProjectEntity" mapped-by="customer">
+				<order-by>name ASC</order-by>
+				<cascade>
+					<cascade-persist/>
+					<cascade-remove/>
+				</cascade>
+			</one-to-many>
+			<one-to-one name="invoiceBuyer" target-entity="InvoiceBuyerEntity" orphan-removal="true">
+				<join-column name="invoiceBuyerId" referenced-column-name="id" column-definition="UUID" unique="true"/>
+				<cascade>
+					<cascade-persist/>
+					<cascade-remove/>
+				</cascade>
+			</one-to-one>
+			<embedded name="address"/>
+		</attributes>
+	</entity>
+	<entity class="ProjectEntity" name="ProjectEntity">
+		<table name="Project">
+			<unique-constraint name="Project_customer_name_key">
+				<column-name>customer</column-name>
+				<column-name>name</column-name>
+			</unique-constraint>
+		</table>
+		<named-query name="ProjectEntity.countByCustomerAndNameExcludingId">
+			<query>select count(p) from ProjectEntity p where p.customer = :customer and p.name = :name and p.id &lt;&gt; :id</query>
+		</named-query>
+		<named-query name="ProjectEntity.findByDefaultTask">
+			<query>select p from ProjectEntity p where p.customer.workspace.id = :workspace and p.defaultTask = :task</query>
+		</named-query>
+		<named-query name="ProjectEntity.countByCustomerAndName">
+			<query>select count(p) from ProjectEntity p where p.customer = :customer and p.name = :name</query>
+		</named-query>
+		<attributes>
+			<id name="id">
+				<column name="id" column-definition="UUID"/>
+			</id>
+			<basic name="timesheetEmail">
+				<column name="timesheetEmail" nullable="false" length="4000"/>
+			</basic>
+			<basic name="timesheetMailCc"><column name="timesheetMailCc" nullable="false" length="4000"/></basic>
+<basic name="timesheetMailBcc"><column name="timesheetMailBcc" nullable="false" length="4000"/></basic>
+<basic name="timesheetMailSubject"><column name="timesheetMailSubject" nullable="false" length="998"/></basic>
+			<basic name="timesheetMailText">
+				<column name="timesheetMailText" nullable="false" length="20000"/>
+			</basic>
+			<basic name="number">
+				<column name="number" nullable="false"/>
+			</basic>
+			<basic name="lastTimesheetNumber">
+				<column name="lastTimesheetNumber" nullable="false"/>
+			</basic>
+			<basic name="name">
+				<column name="name" nullable="false" length="120"/>
+			</basic>
+			<basic name="rate">
+				<column name="rate" nullable="false" precision="6" scale="2"/>
+			</basic>
+			<basic name="taxRate">
+				<column name="taxRate" nullable="false" precision="6" scale="2"/>
+			</basic>
+			<many-to-one name="customer" target-entity="CustomerEntity" optional="false">
+				<join-column name="customer" referenced-column-name="id" column-definition="UUID" nullable="false"/>
+			</many-to-one>
+			<!-- Shared catalog reference: never cascade removal from a project to its task. -->
+			<many-to-one name="defaultTask" target-entity="TaskEntity">
+				<join-column name="defaultTask" referenced-column-name="id" column-definition="UUID"/>
+			</many-to-one>
+			<one-to-many name="timesheets" target-entity="TimesheetEntity" mapped-by="project">
+				<order-by>year DESC, monthInYear DESC</order-by>
+				<cascade>
+					<cascade-persist/>
+					<cascade-remove/>
+				</cascade>
+			</one-to-many>
+		</attributes>
+	</entity>
+	<entity class="TimesheetEntity" name="TimesheetEntity">
+		<table name="Timesheet">
+			<unique-constraint name="Timesheet_project_calendar_key">
+				<column-name>project</column-name>
+				<column-name>year</column-name>
+				<column-name>monthInYear</column-name>
+			</unique-constraint>
+			<unique-constraint name="Timesheet_project_number_key">
+				<column-name>project</column-name>
+				<column-name>number</column-name>
+			</unique-constraint>
+		</table>
+		<named-query name="TimesheetEntity.findByTask">
+			<query>select distinct t from TimesheetEntity t join t.days d where t.project.customer.workspace.id = :workspace and d.task = :task</query>
+		</named-query>
+		<named-query name="timesheetCustomerProjectQuery">
+			<query>
+				select t from TimesheetEntity t
+				join t.project p join p.customer c
+				where
+				c.workspace.id = :workspace and c.number = :customerNumber
+				and p.number = :projectNumber
+				and t.year = :year
+				and t.monthInYear = :month
+			</query>
+		</named-query>
+		<named-query name="TimesheetEntity.countByProjectAndMonth">
+			<query>select count(m) from TimesheetEntity m where m.project = :project and m.year = :year and m.monthInYear = :month</query>
+		</named-query>
+		<attributes>
+			<id name="id">
+				<column name="id" column-definition="UUID"/>
+			</id>
+			<basic name="number">
+				<column name="number" nullable="false"/>
+			</basic>
+			<basic name="year">
+				<column name="year" nullable="false"/>
+			</basic>
+			<basic name="monthInYear">
+				<column name="monthInYear" nullable="false"/>
+			</basic>
+			<basic name="updateSequence">
+				<column name="updateSequence" nullable="false"/>
+			</basic>
+			<version name="version">
+				<column name="version" nullable="false"/>
+			</version>
+			<many-to-one name="project" target-entity="ProjectEntity" optional="false">
+				<join-column name="project" referenced-column-name="id" column-definition="UUID" nullable="false"/>
+			</many-to-one>
+			<one-to-many name="baselines" target-entity="TimesheetBaselineEntity" mapped-by="timesheet">
+				<order-by>timestamp ASC</order-by>
+				<cascade>
+					<cascade-persist/>
+					<cascade-remove/>
+				</cascade>
+			</one-to-many>
+			<element-collection name="days" target-class="DayEmbeddable">
+				<order-by>dayInMonth ASC</order-by>
+				<collection-table name="Day">
+					<join-column name="timesheet" referenced-column-name="id" nullable="false"/>
+					<unique-constraint name="Day_owner_day_key">
+						<column-name>timesheet</column-name>
+						<column-name>dayInMonth</column-name>
+					</unique-constraint>
+				</collection-table>
+			</element-collection>
+		</attributes>
+	</entity>
+	<entity class="TimesheetBaselineEntity" name="TimesheetBaselineEntity">
+		<table name="TimesheetBaseline"/>
+        <named-query name="TimesheetBaseline.orphans"><query>select b from TimesheetBaselineEntity b where b.project.customer.workspace.id = :workspace and not exists (select a from TimesheetApprovalEntity a where a.timesheetBaseline = b) order by b.timestamp desc, b.id</query></named-query>
+		<named-query name="TimesheetBaseline.findHistory">
+			<query>
+				select t from TimesheetBaselineEntity t
+					join t.project p join p.customer c
+				where
+					c.workspace.id = :workspace and c.number = :customerNumber
+				and p.number = :projectNumber
+				and t.year = :year
+				and t.monthInYear = :month
+				order by t.timestamp desc
+			</query>
+		</named-query>
+		<attributes>
+			<id name="id">
+				<column name="id" column-definition="UUID"/>
+			</id>
+			<basic name="timestamp">
+				<column name="timestamp" nullable="false" column-definition="TIMESTAMP(9) WITH TIME ZONE"/>
+			</basic>
+			<basic name="number">
+				<column name="number" nullable="false" column-definition="INTEGER"/>
+			</basic>
+			<basic name="year">
+				<column name="year" nullable="false" column-definition="INTEGER"/>
+			</basic>
+			<basic name="monthInYear">
+				<column name="monthInYear" nullable="false" column-definition="INTEGER"/>
+			</basic>
+			<basic name="version">
+				<column name="version" nullable="false" column-definition="INTEGER"/>
+			</basic>
+			<basic name="digest">
+				<column name="digest" nullable="false" length="32" column-definition="BINARY(32)"/>
+			</basic>
+			<many-to-one name="timesheet" target-entity="TimesheetEntity" optional="false">
+				<join-column name="timesheet" referenced-column-name="id" column-definition="UUID" nullable="false"/>
+			</many-to-one>
+			<many-to-one name="project" target-entity="ProjectEntity" optional="false">
+				<join-column name="project" referenced-column-name="id" column-definition="UUID" nullable="false"/>
+			</many-to-one>
+			<one-to-many name="approvals" target-entity="TimesheetApprovalEntity" mapped-by="timesheetBaseline">
+				<cascade>
+					<cascade-persist/>
+					<cascade-remove/>
+				</cascade>
+			</one-to-many>
+			<element-collection name="days" target-class="DayBaseline">
+				<order-by>dayInMonth ASC</order-by>
+				<collection-table name="DayBaseline">
+					<join-column name="timesheet" referenced-column-name="id" nullable="false"/>
+					<unique-constraint name="DayBaseline_owner_day_key">
+						<column-name>timesheet</column-name>
+						<column-name>dayInMonth</column-name>
+					</unique-constraint>
+				</collection-table>
+			</element-collection>
+		</attributes>
+	</entity>
+	<entity class="TimesheetApprovalEntity" name="TimesheetApprovalEntity">
+		<table name="TimesheetApproval"/>
+        <named-query name="TimesheetApprovalEntity.list"><query>select a from TimesheetApprovalEntity a where a.timesheetBaseline.project.customer.workspace.id = :workspace order by a.timestamp desc, a.id</query></named-query>
+		<named-query name="TimesheetApprovalEntity.countByUser">
+			<query>select count(a) from TimesheetApprovalEntity a where a.user = :user</query>
+		</named-query>
+		<attributes>
+			<id name="id">
+				<column name="id" column-definition="UUID"/>
+			</id>
+			<basic name="isApproved">
+				<column name="isApproved" nullable="false" column-definition="BOOLEAN"/>
+			</basic>
+			<basic name="rejectionReason">
+				<column name="rejectionReason" nullable="true" column-definition="VARCHAR(4000)"/>
+			</basic>
+			<basic name="timestamp">
+				<column name="timestamp" nullable="false" column-definition="TIMESTAMP(9) WITH TIME ZONE"/>
+			</basic>
+			<basic name="digest">
+				<column name="digest" nullable="false" column-definition="BINARY(32)"/>
+			</basic>
+            <basic name="signedPdf" fetch="LAZY" optional="false">
+                <column name="signedPdf" nullable="false"/>
+                <lob/>
+            </basic>
+			<basic name="userName">
+				<column name="userName" nullable="false" column-definition="VARCHAR(120)"/>
+			</basic>
+			<basic name="userEmail">
+				<column name="userEmail" nullable="false" column-definition="VARCHAR(254)"/>
+			</basic>
+			<basic name="role">
+				<column name="role" nullable="false" length="20" column-definition="VARCHAR(20)"/>
+			</basic>
+			<many-to-one name="user" target-entity="UserEntity" optional="false">
+				<join-column name="user" referenced-column-name="id" column-definition="UUID" nullable="false"/>
+			</many-to-one>
+			<many-to-one name="timesheetBaseline" target-entity="TimesheetBaselineEntity" optional="false">
+				<join-column name="timesheetBaseline" referenced-column-name="id" column-definition="UUID" nullable="false"/>
+			</many-to-one>
+		</attributes>
+	</entity>
+
+	<entity class="InvoiceSellerEntity" name="InvoiceSeller">
+		<table name="InvoiceSeller"/>
+		<attributes>
+			<id name="id">
+				<column name="id" column-definition="UUID"/>
+			</id>
+			<basic name="name">
+				<column name="name" nullable="false" length="500"/>
+			</basic>
+			<basic name="longName">
+				<column name="longName" nullable="false" length="500"/>
+			</basic>
+			<basic name="logoUri">
+				<column name="logoUri" nullable="false" length="2048"/>
+				<convert converter="com.kscs.timebill.persistence.UriAttributeConverter"/>
+			</basic>
+			<basic name="webAddress">
+				<column name="webAddress" nullable="false" length="2048"/>
+				<convert converter="com.kscs.timebill.persistence.UriAttributeConverter"/>
+			</basic>
+			<basic name="mailFooterHtml">
+				<column name="mailFooterHtml" nullable="false" length="2048"/>
+			</basic>
+			<basic name="mailFooterText">
+				<column name="mailFooterText" nullable="false" length="2048"/>
+			</basic>
+			<basic name="signatureUri">
+				<column name="signatureUri" nullable="false" length="2048"/>
+				<convert converter="com.kscs.timebill.persistence.UriAttributeConverter"/>
+			</basic>
+			<basic name="street">
+				<column name="street" nullable="false" length="500"/>
+			</basic>
+			<basic name="postalCode">
+				<column name="postalCode" nullable="false" length="500"/>
+			</basic>
+			<basic name="city">
+				<column name="city" nullable="false" length="500"/>
+			</basic>
+			<basic name="countryCode">
+				<column name="countryCode" nullable="false" length="500"/>
+			</basic>
+			<basic name="vatId">
+				<column name="vatId" nullable="false" length="500"/>
+			</basic>
+			<basic name="contactTitle">
+				<column name="contactTitle" nullable="false" length="500"/>
+			</basic>
+			<basic name="contactName">
+				<column name="contactName" nullable="false" length="500"/>
+			</basic>
+			<basic name="phone">
+				<column name="phone" nullable="false" length="500"/>
+			</basic>
+			<basic name="email">
+				<column name="email" nullable="false" length="500"/>
+			</basic>
+			<basic name="electronicAddress">
+				<column name="electronicAddress" nullable="false" length="500"/>
+			</basic>
+			<basic name="electronicAddressScheme">
+				<column name="electronicAddressScheme" nullable="false" length="500"/>
+			</basic>
+			<basic name="iban">
+				<column name="iban" nullable="false" length="500"/>
+			</basic>
+			<basic name="bankName">
+				<column name="bankName" nullable="false" length="500"/>
+			</basic>
+			<basic name="bic">
+				<column name="bic" nullable="false" length="500"/>
+			</basic>
+			<basic name="paymentTerms">
+				<column name="paymentTerms" nullable="false" length="500"/>
+			</basic>
+			<basic name="paymentDays">
+				<column name="paymentDays" nullable="false"/>
+			</basic>
+			<version name="version">
+				<column name="version" nullable="false"/>
+			</version>
+		</attributes>
+	</entity>
+	<entity class="InvoiceBuyerEntity" name="InvoiceBuyer">
+		<table name="InvoiceBuyer"/>
+		<attributes>
+			<id name="id">
+				<column name="id" column-definition="UUID"/>
+			</id>
+			<basic name="countryCode">
+				<column name="countryCode" nullable="false" length="500"/>
+			</basic>
+			<basic name="electronicAddress">
+				<column name="electronicAddress" nullable="false" length="500"/>
+			</basic>
+			<basic name="electronicAddressScheme">
+				<column name="electronicAddressScheme" nullable="false" length="500"/>
+			</basic>
+			<basic name="reference">
+				<column name="reference" nullable="false" length="500"/>
+			</basic>
+			<version name="version">
+				<column name="version" nullable="false"/>
+			</version>
+		</attributes>
+	</entity>
+	<embeddable class="DayEmbeddable">
+		<attributes>
+			<basic name="dayInMonth">
+				<column name="dayInMonth" nullable="false"/>
+			</basic>
+			<basic name="totalMinutes">
+				<column name="totalMinutes" nullable="false"/>
+			</basic>
+			<basic name="remark">
+				<column name="remark" nullable="false" length="4000"/>
+			</basic>
+			<many-to-one name="task" target-entity="TaskEntity" optional="false">
+				<join-column name="task" referenced-column-name="id" column-definition="UUID" nullable="false"/>
+			</many-to-one>
+		</attributes>
+	</embeddable>
+	<embeddable class="DayBaseline">
+		<attributes>
+			<basic name="dayInMonth">
+				<column name="dayInMonth" nullable="false" column-definition="INTEGER"/>
+			</basic>
+			<basic name="totalMinutes">
+				<column name="totalMinutes" nullable="false" column-definition="INTEGER"/>
+			</basic>
+			<basic name="remark">
+				<column name="remark" nullable="false" column-definition="VARCHAR(4000)"/>
+			</basic>
+			<basic name="taskId">
+				<column name="taskId" nullable="false" column-definition="UUID"/>
+			</basic>
+			<basic name="taskKey">
+				<column name="taskKey" nullable="false" column-definition="VARCHAR(120)"/>
+			</basic>
+			<basic name="taskDescription">
+				<column name="taskDescription" nullable="false" column-definition="VARCHAR(4000)"/>
+			</basic>
+			<basic name="taskUnit">
+				<column name="taskUnit" nullable="false" column-definition="VARCHAR(40)"/>
+			</basic>
+			<basic name="taskRate">
+				<column name="taskRate" nullable="false" column-definition="DECIMAL(6,2)"/>
+			</basic>
+		</attributes>
+	</embeddable>
+	<embeddable class="AddressEmbeddable">
+		<attributes>
+			<basic name="company">
+				<column name="company" nullable="false" length="255"/>
+			</basic>
+			<basic name="department">
+				<column name="department" nullable="true" length="255"/>
+			</basic>
+			<basic name="person">
+				<column name="person" nullable="true" length="255"/>
+			</basic>
+			<basic name="streetAddress">
+				<column name="streetAddress" nullable="false" length="255"/>
+			</basic>
+			<basic name="postalCode">
+				<column name="postalCode" nullable="false" length="255"/>
+			</basic>
+			<basic name="city">
+				<column name="city" nullable="false" length="255"/>
+			</basic>
+		</attributes>
+	</embeddable>
+	<converter class="com.kscs.timebill.persistence.UriAttributeConverter"/>
+</entity-mappings>

@@ -26,13 +26,14 @@ class ServerSession internal constructor(
     Session {
     override fun commit() {
         storeSession.rollbackOnly.checkCommit(::rollback)
-        try {
-            for (version in codecContext.schemaChanges.revisions) codecContext.writeLayout(version)
+        val published = try {
+            service.publishPendingLayouts(codecContext, storeSession)
         } catch (failure: Throwable) {
             runCatching { rollback() }.exceptionOrNull()?.let(failure::addSuppressed)
             throw failure
         }
         storeSession.commit()
+        service.rememberCommittedLayouts(published)
         codecContext.schemaChanges.clear()
         codecContext.readCache.clear()
     }

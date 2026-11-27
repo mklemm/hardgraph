@@ -21,14 +21,24 @@ import net.codesup.hardgraph.objectio.meta.persistent.toTypeRef
 internal class PendingSchemaChanges(
     private val classRegistry: ClassRegistry,
     private val partition: StorePartition,
+    private val published: PublishedSchema? = null,
 ) {
     private val visited = mutableSetOf<VersionId>()
+    val layoutIds: Set<VersionId> get() = visited
+    val requiredHeads = mutableSetOf<VersionId>()
+    val explicit get() = published != null
     private val pending = mutableMapOf<VersionId, StoredClassLayout>()
     val revisions: Collection<StoredClassLayout> get() = pending.values
 
     fun collect(layout: ClassLayout<*>) {
         classRegistry.requireWritableLayout(layout.id)
         if (partition != StorePartition.Objects) return
+        if (published != null) {
+            if (layout.id in visited) return
+            requiredHeads.addAll(published.requiredHeads(layout))
+            visited.add(layout.id)
+            return
+        }
         if (!visited.add(layout.id)) return
         layout.updatedVersion?.let { pending[it.id] = it }
         val content = layout.payloadEncoding as? PayloadEncoding.Content
@@ -63,5 +73,6 @@ internal class PendingSchemaChanges(
     fun clear() {
         visited.clear()
         pending.clear()
+        requiredHeads.clear()
     }
 }

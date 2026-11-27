@@ -25,11 +25,12 @@ class CodecContext internal constructor(
     private val storeSession: ByteStoreSession,
     val partition: StorePartition = StorePartition.Objects,
     cacheSessionReads: Boolean = false,
+    publishedSchema: PublishedSchema? = null,
 ) {
 
     internal fun <T> withInlineValue(value: Any, encode: () -> T): T = writer.withInlineValue(value, encode)
 
-    internal val schemaChanges = PendingSchemaChanges(classRegistry, partition)
+    internal val schemaChanges = PendingSchemaChanges(classRegistry, partition, publishedSchema)
 
     internal val readCache = SessionReadCache(cacheSessionReads)
     private val resolver = CodecArgumentResolver(classRegistry, codecRegistry) { readCache.hasScope }
