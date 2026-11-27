@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.store
 
+import net.codesup.hardgraph.objectio.store.IndexBuild
 import net.codesup.hardgraph.objectio.store.StoreMaintenance
 import net.codesup.hardgraph.objectio.store.ByteStore
 import net.codesup.hardgraph.objectio.store.StoredObject
@@ -60,10 +61,16 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
         }
     }
 
-    override fun collectGarbage(): Long = maintenance.exclusive {
+    override fun buildIndex(build: IndexBuild, replace: Boolean) = maintain { it.buildIndex(build, replace) }
+
+    override fun dropIndex(name: String) = maintain { it.dropIndex(name) }
+
+    override fun collectGarbage(): Long = maintain { it.collectUnreachable() }
+
+    private fun <T> maintain(action: (MVSession) -> T): T = maintenance.exclusive {
         synchronized(lifecycleLock) {
             openSession(::removeSession).use { session ->
-                session.collectUnreachable().also { session.commit() }
+                action(session).also { session.commit() }
             }
         }
     }

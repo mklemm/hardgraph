@@ -29,6 +29,9 @@ import net.codesup.hardgraph.objectio.codecs.impl.ReferenceTableIdentityManagerF
 import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderStrategy
 import java.util.*
 import kotlin.reflect.KClass
+import net.codesup.hardgraph.objectio.store.BinaryIndexInput
+import net.codesup.hardgraph.objectio.store.IndexKey
+import net.codesup.hardgraph.objectio.store.IndexProvider
 
 /**
  * Collects class registrations and provider bindings, then builds the runtime registry against
@@ -65,6 +68,19 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         }
         explicitModel = registered
         return registered
+    }
+
+    internal val indexProviders = mutableMapOf<ProviderId, IndexProvider>()
+
+    /** Registers executable index logic without publishing an index. Extract only reproducible revision-local state. */
+    fun <T : Any> indexProvider(id: ProviderId, type: KClass<T>, keyFormat: ProviderId, keys: (T) -> Iterable<IndexKey>) {
+        require(indexProviders.putIfAbsent(id, IndexProvider.typed(type, keyFormat, keys)) == null) { "Duplicate index provider $id" }
+    }
+
+    /** Binary extractors receive the revision ID, exact stored type and a bounded payload source. */
+    fun binaryIndexProvider(id: ProviderId, type: KClass<*>, keyFormat: ProviderId,
+                            keys: (BinaryIndexInput) -> Iterable<IndexKey>) {
+        require(indexProviders.putIfAbsent(id, IndexProvider.binary(type, keyFormat, keys)) == null) { "Duplicate index provider $id" }
     }
 
     internal val codecProviders = ProviderTable<CodecFactory<*>>("codec")
@@ -287,7 +303,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
                     if (revision == null || wireId == null || wireId == revision.id) layout
                     else layout.copyWith(revision = revision.copy(wireLayoutId = wireId))
                 }
-                return ClassRegistry(resolved, history, bindings, bindingClasses, ::bindStoredLayout)
+                return ClassRegistry(resolved, history, bindings, bindingClasses, indexProviders.toMap(), ::bindStoredLayout)
             }
         }
     }

@@ -15,6 +15,10 @@ import java.util.UUID
  *
  */
 interface ByteStoreSession: AutoCloseable {
+    /** Active definitions remain stable for this transaction. */
+    fun indexes(): List<IndexDefinition> = emptyList()
+    fun lookupIndex(name: String, key: IndexKey): List<VersionId> = throw NoSuchElementException("Unknown index $name")
+
     /** Shared by all codec contexts and partitions participating in this transaction. */
     val rollbackOnly: RollbackOnly
 
@@ -38,12 +42,26 @@ interface ByteStoreSession: AutoCloseable {
     fun insert(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition = StorePartition.Objects,
                hardReferences: List<VersionId> = emptyList()): Boolean
 
+    /** Supplies the complete sets of emitted keys for this revision, including sets with no matches. */
+    fun insert(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition = StorePartition.Objects,
+               hardReferences: List<VersionId> = emptyList(), indexKeys: Map<IndexDefinition, Set<IndexKey>>): Boolean {
+        require(indexKeys.isEmpty()) { "This backend does not support indexed writes" }
+        return insert(id, type, value, partition, hardReferences)
+    }
+
     /**
      * Atomically inserts mutually referencing revisions, then retains the edges of newly inserted
      * rows. Existing revisions must match the supplied type, payload and outgoing edges.
      * Pin status and incoming counts are managed by the store.
      */
     fun insertGraph(records: Map<VersionId, StoredObject>, partition: StorePartition = StorePartition.Objects)
+
+    /** Inserts records, counted edges and their secondary index memberships as a single operation. */
+    fun insertGraph(records: Map<VersionId, StoredObject>, partition: StorePartition = StorePartition.Objects,
+                    indexKeys: Map<VersionId, Map<IndexDefinition, Set<IndexKey>>>) {
+        require(indexKeys.isEmpty()) { "This backend does not support indexed writes" }
+        insertGraph(records, partition)
+    }
 
     /** Sets root status on an existing revision and returns whether it changed. */
     fun setPinned(id: VersionId, pinned: Boolean, partition: StorePartition = StorePartition.Objects): Boolean

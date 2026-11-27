@@ -14,6 +14,7 @@ import net.codesup.hardgraph.objectio.store.ByteStore
 import net.codesup.hardgraph.objectio.store.ObjectStore
 import net.codesup.hardgraph.objectio.store.ServerSession
 import java.util.UUID
+import net.codesup.hardgraph.objectio.store.IndexKey
 import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.store.VersionId
 import kotlin.reflect.KClass
@@ -39,6 +40,7 @@ class JtaObjectStore(
 
     /** A reusable facade suitable for a CDI producer. Each operation uses the caller's transaction. */
     fun sessionResource(): JtaSession = object : JtaSession {
+        override fun lookupIndex(name: String, key: IndexKey) = currentSession().lookupIndex(name, key)
         override fun <T : Any> put(value: T, topLevel: Boolean): VersionId = currentSession().put(value, topLevel)
         override fun <T : Any> put(value: T, type: TypeRef<T>, topLevel: Boolean): VersionId = currentSession().put(value, type, topLevel)
         override fun <T : Any> get(id: VersionId, type: KClass<T>): T = currentSession().get(id, type)
@@ -71,6 +73,7 @@ class JtaObjectStore(
 
         val resource = OnePhaseResource(service.byteStore, service.session())
         val managed = object : JtaSession {
+            override fun lookupIndex(name: String, key: IndexKey) = access { it.lookupIndex(name, key) }
             override fun <T : Any> put(value: T, topLevel: Boolean): VersionId = access { it.put(value, topLevel) }
             override fun <T : Any> put(value: T, type: TypeRef<T>, topLevel: Boolean): VersionId = access { it.put(value, type, topLevel) }
             override fun <T : Any> get(id: VersionId, type: KClass<T>): T = access { it.get(id, type) }

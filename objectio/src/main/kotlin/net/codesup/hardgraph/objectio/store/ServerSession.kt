@@ -37,6 +37,11 @@ class ServerSession internal constructor(
         codecContext.readCache.clear()
     }
 
+    override fun lookupIndex(name: String, key: IndexKey): List<VersionId> {
+        check(codecContext.partition == StorePartition.Objects) { "Secondary indexes cover the objects partition" }
+        return storeSession.lookupIndex(name, key)
+    }
+
     override fun latestId(objectId: UUID): VersionId? = storeSession.latestId(objectId, codecContext.partition)
 
     override fun <T : Any> put(id: VersionId, value: T, topLevel: Boolean): VersionId =

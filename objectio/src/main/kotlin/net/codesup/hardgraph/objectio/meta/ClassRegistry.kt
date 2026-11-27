@@ -6,6 +6,7 @@
 package net.codesup.hardgraph.objectio.meta
 
 import java.util.UUID
+import net.codesup.hardgraph.objectio.store.IndexProvider
 import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayout
 import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayoutStructure
@@ -31,6 +32,7 @@ class ClassRegistry internal constructor(
     history: StoredClassRegistry?,
     bindings: Map<VersionId, Lazy<ClassLayout<*>>>,
     bindingClasses: Map<VersionId, KClass<*>>,
+    providers: Map<ProviderId, IndexProvider>,
     bindStored: (StoredClassLayout, Map<UUID, String>) -> ClassLayout<*>,
 ) {
     companion object {
@@ -41,6 +43,9 @@ class ClassRegistry internal constructor(
             return ClassRegistryBuilder(stored).apply(block).build()
         }
     }
+    private val indexProviders = providers
+    internal fun indexProvider(id: ProviderId) = indexProviders[id]
+
     private val historicalClasses = bindingClasses
     private val storedHistory = history
     private val byId = classes.associateBy { it.id }

@@ -8,6 +8,8 @@ package net.codesup.hardgraph.jta
 import com.arjuna.ats.internal.jta.transaction.arjunacore.TransactionSynchronizationRegistryImple
 import jakarta.transaction.Status
 import jakarta.transaction.RollbackException
+import net.codesup.hardgraph.objectio.meta.ProviderId
+import net.codesup.hardgraph.objectio.store.IndexKey
 import net.codesup.hardgraph.objectio.store.ByteStore
 import net.codesup.hardgraph.objectio.store.objectStore
 import net.codesup.hardgraph.store.MVStoreByteStore
@@ -34,6 +36,31 @@ class JtaByteStoreTest {
     @AfterTest
     fun endUnfinishedTransaction() {
         if (manager.status != Status.STATUS_NO_TRANSACTION) manager.rollback()
+    }
+
+    @Test
+    fun equalityLookupParticipatesInTheAmbientTransaction() {
+        MVStoreByteStore(directory.resolve("index.mv")).use { bytes ->
+            val provider = ProviderId("receipt.number")
+            val store = bytes.objectStore {
+                referenceClass<Receipt>()
+                indexProvider(provider, Receipt::class, ProviderId("decimal")) {
+                    listOf(IndexKey.text(it.number.toString()))
+                }
+            }
+            store.createIndex("numbers", provider)
+            val session = JtaObjectStore(store, manager, registry).sessionResource()
+            val key = IndexKey.text("42")
+            manager.begin()
+            val pending = session.put(Receipt(42))
+            assertEquals(listOf(pending), session.lookupIndex("numbers", key))
+            manager.rollback()
+            manager.begin()
+            assertEquals(emptyList(), session.lookupIndex("numbers", key))
+            val saved = session.put(Receipt(42))
+            manager.commit()
+            bytes.session().use { assertEquals(listOf(saved), it.lookupIndex("numbers", key)) }
+        }
     }
 
     @Test

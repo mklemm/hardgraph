@@ -24,6 +24,9 @@ import net.codesup.hardgraph.objectio.store.requireSameRevision
 import net.codesup.hardgraph.objectio.store.ReferenceGraph
 import net.codesup.hardgraph.objectio.InvalidRecordLengthException
 import java.io.ByteArrayOutputStream
+import net.codesup.hardgraph.objectio.store.IndexBuild
+import net.codesup.hardgraph.objectio.store.IndexDefinition
+import net.codesup.hardgraph.objectio.store.IndexKey
 import java.util.UUID
 
 /** One transaction. Commit and rollback end the session, and closing an open session rolls it back. */
@@ -35,6 +38,31 @@ class MVSession internal constructor(
     private val schema: MVSchemaHeads,
     private val onEnd: (MVSession) -> Unit,
 ) : ByteStoreSession, AutoCloseable {
+
+    private val indexes by lazy { MVSecondaryIndexes(transaction) }
+
+    override fun indexes(): List<IndexDefinition> {
+        checkOpen()
+        return indexes.all()
+    }
+
+    override fun lookupIndex(name: String, key: IndexKey): List<VersionId> {
+        checkOpen()
+        return indexes.lookup(name, key)
+    }
+
+    internal fun buildIndex(build: IndexBuild, replace: Boolean) {
+        val definition = build.definition(indexes.definition(build.name))
+        indexes.prepare(definition, replace)
+        val keys = build.extractor(definition, this)
+        for ((key, bytes) in objects.entries) {
+            val id = VersionKeyType.decode(key)
+            val record = decodeRecord(id, bytes)
+            if (record.type.typeId.objectId == definition.targetHistory) indexes.add(definition.name, id, keys(id, record))
+        }
+    }
+
+    internal fun dropIndex(name: String) = indexes.drop(name)
 
     private fun partition(partition: StorePartition) = when (partition) {
         StorePartition.Objects -> objects
@@ -55,22 +83,35 @@ class MVSession internal constructor(
         atomic { schema.advance(className, expected, revision) }
 
     override fun insert(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition,
-                        hardReferences: List<VersionId>): Boolean = atomic {
+                        hardReferences: List<VersionId>): Boolean =
+        insert(id, type, value, partition, hardReferences, emptyMap())
+
+    override fun insertGraph(records: Map<VersionId, StoredObject>, partition: StorePartition) =
+        insertGraph(records, partition, emptyMap())
+
+    override fun insert(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition,
+                        hardReferences: List<VersionId>, indexKeys: Map<IndexDefinition, Set<IndexKey>>): Boolean = atomic {
         val records = partition(partition)
         val record = StoredObject(type, value, hardReferences = hardReferences)
         val inserted = records.putIfAbsent(VersionKeyType.encode(id), encodeRecord(record)) == null
-        if (inserted) graph(records).retain(hardReferences)
+        if (inserted) {
+            if (partition == StorePartition.Objects) indexes.insert(id, type, indexKeys)
+            graph(records).retain(hardReferences)
+        }
         inserted
     }
 
-    override fun insertGraph(records: Map<VersionId, StoredObject>, partition: StorePartition) = atomic {
+    override fun insertGraph(records: Map<VersionId, StoredObject>, partition: StorePartition,
+                             indexKeys: Map<VersionId, Map<IndexDefinition, Set<IndexKey>>>) = atomic {
         val rows = partition(partition)
         val retain = mutableListOf<VersionId>()
         for ((id, record) in records) {
             require(!record.pinned && record.incomingReferences == 0L)
             val previous = rows.putIfAbsent(VersionKeyType.encode(id), encodeRecord(record))
-            if (previous == null) retain.addAll(record.hardReferences)
-            else decodeRecord(id, previous).requireSameRevision(id, record)
+            if (previous == null) {
+                if (partition == StorePartition.Objects) indexes.insert(id, record.type, indexKeys[id].orEmpty())
+                retain.addAll(record.hardReferences)
+            } else decodeRecord(id, previous).requireSameRevision(id, record)
         }
         graph(rows).retain(retain)
     }
@@ -78,7 +119,10 @@ class MVSession internal constructor(
     private fun graph(records: TransactionMap<ByteArray, ByteArray>) = ReferenceGraph(
         lock = { id -> records.lock(VersionKeyType.encode(id))?.let { decodeRecord(id, it) } },
         update = { id, record -> records[VersionKeyType.encode(id)] = encodeRecord(record) },
-        remove = { id -> records.remove(VersionKeyType.encode(id)) },
+        remove = { id ->
+            if (records === objects) indexes.remove(id)
+            records.remove(VersionKeyType.encode(id))
+        },
     )
 
     private inline fun <T> atomic(action: () -> T): T {

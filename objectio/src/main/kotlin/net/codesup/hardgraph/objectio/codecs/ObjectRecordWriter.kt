@@ -47,6 +47,22 @@ internal class ObjectRecordWriter(
         return active.id
     }
 
+    private val definitions by lazy { storeSession.indexes().groupBy { it.targetHistory } }
+    private val cyclicKeys = mutableMapOf<VersionId, Map<IndexDefinition, Set<IndexKey>>>()
+
+    private fun indexKeys(id: VersionId, row: StoredObject, value: Any): Map<IndexDefinition, Set<IndexKey>> {
+        if (partition != StorePartition.Objects) return emptyMap()
+        return definitions[row.type.typeId.objectId].orEmpty().associate { definition ->
+            val provider = requireNotNull(classRegistry.indexProvider(definition.extractor)) {
+                "Missing index provider ${definition.extractor} for ${definition.name}"
+            }
+            require(provider.keyFormat == definition.keyFormat && classRegistry.layoutFor(provider.target).id.objectId == definition.targetHistory) {
+                "Incompatible provider for index ${definition.name}"
+            }
+            definition to provider.extract(classRegistry, id, row) { value }
+        }
+    }
+
     private var outgoing: MutableList<VersionId>? = null
 
     fun recordHardReference(id: VersionId) {
@@ -92,11 +108,13 @@ internal class ObjectRecordWriter(
                 // An explicit metadata import may include previously unstored ancestors; encode them first.
                 if (schema != null && !publishing)
                     storeSession.advanceSchemaHead(schema.layout.className, schema.previousVersion?.id, schema.id)
+                val keys = indexKeys(objectId, record, value)
                 val batch = cyclicRecords
                 if (batch != null) {
                     batch.putIfAbsent(objectId, record)?.requireSameRevision(objectId, record)
-                    if (root) storeSession.insertGraph(batch, partition)
-                } else if (!storeSession.insert(objectId, type, record.bytes, partition, record.hardReferences)) {
+                    if (keys.isNotEmpty()) cyclicKeys[objectId] = keys
+                    if (root) storeSession.insertGraph(batch, partition, cyclicKeys)
+                } else if (!storeSession.insert(objectId, type, record.bytes, partition, record.hardReferences, keys)) {
                     storeSession.load(objectId, partition).requireSameRevision(objectId, record)
                 }
                 if (id != null) layout.identityManager.assignId(value, objectId)
@@ -109,7 +127,10 @@ internal class ObjectRecordWriter(
             } finally {
                 encoding.remove(value)
                 reservedIds.remove(objectId)
-                if (root) cyclicRecords = null
+                if (root) {
+                    cyclicRecords = null
+                    cyclicKeys.clear()
+                }
             }
         }
     }

@@ -8,6 +8,7 @@ package net.codesup.hardgraph.objectio
 import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.store.VersionId
 import java.util.UUID
+import net.codesup.hardgraph.objectio.store.IndexKey
 import net.codesup.hardgraph.objectio.store.StorePartition
 import net.codesup.hardgraph.objectio.store.StoredType
 import kotlin.reflect.KClass
@@ -20,6 +21,8 @@ import kotlin.reflect.KClass
  *
  */
 interface Session: AutoCloseable {
+    /** Finds exact revisions matching a canonical key in a named secondary index. */
+    fun lookupIndex(name: String, key: IndexKey): List<VersionId>
     fun latestId(objectId: UUID): VersionId?
     fun <T : Any> getLatest(objectId: UUID, kClass: KClass<T>): T =
         get(latestId(objectId) ?: throw NoSuchElementException("No stored versions for object $objectId"), kClass)

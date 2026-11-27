@@ -34,6 +34,37 @@ MVStoreByteStore(Path.of("notes.mv")).use { bytes ->
 
 Commit and rollback end the session. If graph encoding fails, the transaction becomes rollback-only. Attempting to commit then discards all pending writes, including earlier successful puts, and throws. Closing an open MVStore session rolls back pending writes. The local session API also exposes `find`, `findAll`, `query`, and `delete`.
 
+### Named equality indexes
+
+Register an extractor in the model DSL. Give both its behavior and its key encoding stable provider IDs. Create the index explicitly once, before or after writing objects.
+
+```kotlin
+import net.codesup.hardgraph.objectio.meta.ProviderId
+import net.codesup.hardgraph.objectio.store.IndexKey
+
+val byWord = ProviderId("note.words", 1u)
+val utf8 = ProviderId("utf8", 1u)
+val store = bytes.objectStore {
+    referenceClass<Note>()
+    indexProvider(byWord, Note::class, utf8) { note ->
+        note.text.lowercase().split(" ").filter(String::isNotBlank).map(IndexKey::text)
+    }
+}
+store.createIndex("words", byWord)
+store.session().use { session ->
+    val matches = session.lookupIndex("words", IndexKey.text("hello"))
+    val notes = matches.map { session.get(it, Note::class) }
+}
+```
+
+An index covers every stored object revision in one class layout history, including unpinned revisions and generic instantiations. A provider emits zero or more distinct keys. Equality lookup returns matching exact `VersionId`s in primary-key order, once per revision. Use `IndexKey.text` for UTF-8 or `IndexKey.bytes` for a canonical binary encoding, including a framed composite key. Register the same provider when reopening for writes. Lookups, deletion, and garbage collection use persisted entries and work without the extractor.
+
+For binary extraction, use `binaryIndexProvider(id, type, keyFormat) { input -> ... }`. The input contains the revision ID, exact stored type and layout descriptor, outgoing hard-reference IDs, and a bounded payload reader. Both provider forms must reproduce the same keys on live writes and rebuilds. Use revision-local persisted fields, inline values, or reference IDs. Following soft references, reading transient JVM properties, or depending on mutable external state breaks that contract. Bump the extractor version when key selection changes.
+
+Index entries commit and roll back with object writes, cascaded deletions and collection. A low-level insert of a new indexed revision must supply a key set for each applicable `IndexDefinition` from `ByteStoreSession.indexes()`, including an empty set when appropriate. Missing or outdated definitions reject the insert. Ordinary predicate queries continue to scan.
+
+Call `store.rebuildIndex("words")` to recompute the persisted definition, pass a replacement provider ID to change versions, or call `store.dropIndex("words")` to remove it. These operations and creation wait for exclusive maintenance access, so call them outside an open session or ambient JTA transaction. A failed build rolls back all its changes.
+
 ### Revisions and references
 
 Each revision has a UUIDv7. To append to an existing history, use `val updatedId = session.put(id.next(), updatedValue)`. Keep the returned ID for subsequent exact reads. Each call to `next()` allocates a fresh revision. Read a particular revision with `get` or the highest visible revision with `getLatest(id.objectId, Note::class)`.
@@ -178,7 +209,7 @@ Use `session.get(oldId, OldReceipt::class)` to read the old revision, then `sess
 | UUID identity and graph updates (§§4–6) | Default identity managers keep per-layout instance-to-version maps using reference equality and generate random history UUIDs. Hard references encode the exact version, and soft references encode the history UUID and resolve the latest visible revision. Reads of the same version within a session reuse its decoded instance. Builders with early instances support cycles through references. | Automatic identity transfer to immutable copies, matching original and replacement graph nodes, a graph-update API, and compact internal reference IDs. |
 | Binary format (§7) | Layout-ordered payloads omit property names. The codecs support signed and unsigned fixed-width integers, floating point, length-prefixed UTF-8 strings, nullable markers, arrays, collections, maps, and custom types. Final inline types omit runtime tags, polymorphic inline values carry a layout version ID, and stored references resolve their type from the target record. Each MVStore record has a header containing a format marker, layout version ID, and any generic type metadata. | Schema-selected UTF-16 or UTF-32, the illustrated null bitmap and variable-width integer encoding, and canonical encoding rules for unordered collections, Unicode normalization, and floating-point edge cases. |
 | Schema registry and evolution (§8) | Class layout metadata persists separately from object payloads. Stored layouts describe payload encoding, inline tagging, enum symbols, and ordered fields with nullability, storage kind, and generic arguments. Versions increment under the same layout history UUID and link to predecessors. Tests read records written with different compatible layout versions after reopening the store. Custom runtime provider contracts can be restored by role and exact version. | Stable property IDs, and general schema migrations. Historical decoding still resolves stored property names against the registered JVM class and uses the current construction machinery. |
-| Functional secondary indexes (§9) | `query` applies a predicate to decoded records, and `findAll(StoredType)` matches the layout revision and complete type arguments. Use `findAllByLayout(layoutId)` for all instantiations of one layout revision. These operations use scans. | Persisted computed keys and versioned index definitions, atomic index maintenance, index-backed queries, and rebuilding. |
+| Functional secondary indexes (§9) | Named non-unique equality indexes, typed and binary provider bindings, exact revision lookup, transactional maintenance, exclusive rebuild and drop. | Online builds, range queries, and automatic query planning. |
 | Structural optimistic concurrency (§§10, 16) | MVStore provides storage transactions. `ServerSession` checks for conflicting class layout versions at commit. | Entity base revisions, structural stale-write detection, atomic validation of entity revisions, ABA detection, and three-way property merges. The layout check applies to schema metadata. |
 | ChangeSets, revisions, and content hashing (§§5, 11, 15) | Multiple revisions can coexist under one history UUID. Applications write a chosen revision with `put(versionId, value)`. | Automatic revision assignment for updates, unchanged-state detection, content hashes, property ChangeSets, commit IDs, and a transactional change log. |
 | Enhancement and lazy loading (§§12–13) | Registry configuration and reflection handle the default object construction and identity binding. References resolve during decoding. | A bytecode enhancer or compiler plugin, instrumented identity or base-revision fields, transparent lazy references, prefetch, and batch resolution. |
@@ -189,6 +220,6 @@ Use `session.get(oldId, OldReceipt::class)` to read the old revision, then `sess
 
 - **Phase 1 is substantially implemented.** The local core has UUIDs, persisted layouts, binary codecs, reference and value types, an identity map, and explicit MVStore transactions. The phase still calls for automatic identity-preserving graph updates.
 - **Phase 2 has some building blocks.** Collection codecs and shared-reference decoding work. Immutable graph reconciliation, structural comparison, ChangeSets, and object-level optimistic concurrency remain open.
-- **Phases 3–6 are unimplemented.** These cover functional indexes, enhancement, replication and caching, and advanced distribution.
+- **Phase 3 supports named equality indexes.** Phases 4–6 cover enhancement, replication and caching, and advanced distribution.
 
 This assessment is based on the production code and existing tests. `./gradlew --offline check` passed across all three modules. The test suite validates current behavior, including reopening stores with historical layouts and committing or rolling back through JTA. No performance measurements were run.
