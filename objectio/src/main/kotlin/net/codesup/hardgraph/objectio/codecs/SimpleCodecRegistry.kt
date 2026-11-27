@@ -5,6 +5,9 @@
 
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
+import net.codesup.hardgraph.objectio.meta.persistent.Content
+import net.codesup.hardgraph.objectio.meta.persistent.scalarFormat
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
@@ -21,7 +24,7 @@ class SimpleCodecRegistry() {
 
     @PublishedApi
     internal fun <T : Any> register(codec: SimpleCodec<T>): SimpleCodec<T> {
-        val key = codec.encoding as PayloadEncoding.Codec
+        val key = requireNotNull(codec.encoding.scalarFormat)
         require(formats.putIfAbsent(key, codec) == null) { "Duplicate codec provider $key" }
         codecs[codec.type] = codec
         return codec
@@ -57,7 +60,8 @@ class SimpleCodecRegistry() {
     inner class SimpleCodecBuilder<T : Any>(val type: KClass<T>, val format: PayloadEncoding.Codec) {
         private lateinit var putFunc: SimpleEncoder<T>
         private lateinit var getFunc: SimpleDecoder<T>
-        private var allowSubclasses: Boolean = false
+        /** Optional wire description for inspection. Typed reads and writes use the registered functions. */
+        var content: Content<StoredTypeRef>? = null
 
         fun encoder(encoder: SimpleEncoder<T>) {
             putFunc = encoder
@@ -80,11 +84,14 @@ class SimpleCodecRegistry() {
             }
 
 
-        fun build(): SimpleCodec<T> = SimpleCodec(type, format, putFunc, getFunc)
+        fun build(): SimpleCodec<T> = SimpleCodec(type, content?.let { PayloadEncoding.DescribedCodec(format, it) } ?: format, putFunc, getFunc)
     }
 
-    inline fun <reified T : Any> codec(noinline writer: SimpleEncoder<T>, noinline reader: SimpleDecoder<T>, formatId: String = T::class.java.name, formatVersion: UInt = 1u) =
-        register(SimpleCodec(T::class, PayloadEncoding.Codec(formatId, formatVersion), writer, reader))
+    inline fun <reified T : Any> codec(noinline writer: SimpleEncoder<T>, noinline reader: SimpleDecoder<T>, formatId: String = T::class.java.name, formatVersion: UInt = 1u,
+        content: Content<StoredTypeRef>? = null): SimpleCodec<T> {
+        val format = PayloadEncoding.Codec(formatId, formatVersion)
+        return register(SimpleCodec(T::class, content?.let { PayloadEncoding.DescribedCodec(format, it) } ?: format, writer, reader))
+    }
 
     inline fun <reified T : Any> codec(formatId: String = T::class.java.name, formatVersion: UInt = 1u, noinline block: SimpleCodecBuilder<T>.() -> Unit) =
         register(SimpleCodecBuilder(T::class, PayloadEncoding.Codec(formatId, formatVersion)).apply(block).build())

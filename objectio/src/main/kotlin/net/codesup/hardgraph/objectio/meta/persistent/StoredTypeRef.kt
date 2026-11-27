@@ -43,10 +43,12 @@ data class StoredTypeRef(
         get() = requireNotNull((target as? TypeRefTarget.Layout)?.id) { "Unbound stored type reference $target" }
 }
 
-internal fun TypeRef<*>.toStoredTypeRef(): StoredTypeRef =
+/** Copies a bound or declared reference into its persistent metadata representation. */
+fun TypeRef<*>.toStoredTypeRef(): StoredTypeRef =
     StoredTypeRef(target, isNullable, typeKind, arguments.map { it.toStoredTypeRef() })
 
-internal fun <T : Any> StoredTypeRef.toTypeRef(): TypeRef<T> =
+/** Converts the persisted slot to its runtime type reference without resolving the target. */
+fun <T : Any> StoredTypeRef.toTypeRef(): TypeRef<T> =
     TypeRef(target, isNullable, kind, arguments.map { it.toTypeRef<Any>() })
 
 fun DataSink.putStoredTypeRefs(refs: List<StoredTypeRef>) {

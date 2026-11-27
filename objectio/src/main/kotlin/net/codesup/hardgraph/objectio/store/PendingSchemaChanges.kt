@@ -13,7 +13,7 @@ import net.codesup.hardgraph.objectio.meta.TypeBound
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.meta.TypeRef
 import net.codesup.hardgraph.objectio.meta.TypeRefTarget
-import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
+import net.codesup.hardgraph.objectio.meta.persistent.contentRoot
 import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayout
 import net.codesup.hardgraph.objectio.meta.persistent.toTypeRef
 
@@ -41,8 +41,7 @@ internal class PendingSchemaChanges(
         }
         if (!visited.add(layout.id)) return
         layout.updatedVersion?.let { pending[it.id] = it }
-        val content = layout.payloadEncoding as? PayloadEncoding.Content
-        content?.root?.slots()?.forEach { collectType(it.toTypeRef<Any>()) }
+        layout.payloadEncoding.contentRoot?.slots()?.forEach { collectType(it.toTypeRef<Any>()) }
         layout.supertypes.forEach(::collectBound)
         layout.typeParameters.forEach { it.upperBounds.forEach(::collectBound) }
         for (property in layout.propertyLayouts) {

@@ -32,6 +32,7 @@ internal fun StoredClassLayoutStructure.wireLayout(
         ))
         is PayloadEncoding.Content -> WireBody.Content(encoding.root.mapSlots(::slot))
         is PayloadEncoding.EnumByName -> WireBody.EnumByName(encoding.symbols)
+        is PayloadEncoding.DescribedCodec -> WireBody.Codec(encoding.format)
         is PayloadEncoding.Codec -> WireBody.Codec(encoding)
     }
     return StoredWireLayout(inlineTypeTag, body)

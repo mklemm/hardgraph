@@ -79,6 +79,7 @@ private fun StoredTypeRef.snapshot(): StoredTypeRef =
     copy(arguments = java.util.List.copyOf(arguments.map { it.snapshot() }))
 
 private fun PayloadEncoding.snapshot(): PayloadEncoding = when (this) {
+    is PayloadEncoding.DescribedCodec -> copy(root = root.mapSlots { it.snapshot() })
     is PayloadEncoding.Content -> copy(root = root.mapSlots { it.snapshot() })
     is PayloadEncoding.EnumByName -> copy(symbols = java.util.List.copyOf(symbols))
     is PayloadEncoding.Codec, PayloadEncoding.OrderedProperties -> this

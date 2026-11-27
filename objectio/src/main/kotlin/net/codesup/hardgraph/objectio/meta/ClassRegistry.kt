@@ -5,12 +5,15 @@
 
 package net.codesup.hardgraph.objectio.meta
 
+import net.codesup.hardgraph.objectio.meta.persistent.scalarFormat
 import java.util.UUID
 import net.codesup.hardgraph.objectio.store.IndexProvider
 import net.codesup.hardgraph.objectio.meta.persistent.PayloadEncoding
 import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayout
 import net.codesup.hardgraph.objectio.meta.persistent.StoredClassLayoutStructure
 import net.codesup.hardgraph.objectio.meta.persistent.StoredClassRegistry
+import net.codesup.hardgraph.objectio.meta.persistent.StoredPropertyLayout
+import net.codesup.hardgraph.objectio.meta.persistent.orderedFields
 import net.codesup.hardgraph.objectio.meta.persistent.requiresProvider
 import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.codecs.CodecRegistry
@@ -156,6 +159,10 @@ class ClassRegistry internal constructor(
         }
     }
 
+    /** Stored fields in payload order, with inherited generic declarations bound to this revision. */
+    fun fieldsInWireOrder(layout: ClassLayout<*>): List<StoredPropertyLayout> =
+        descriptor(layout.id).orderedFields(layout.id, ::descriptor).map { it.field }
+
     internal fun descriptor(id: VersionId): StoredClassLayoutStructure =
         byId[id]?.updatedVersion?.layout ?: requireNotNull(storedHistory?.layout(id)) { "Missing layout $id" }.layout
 
@@ -192,7 +199,7 @@ class ClassRegistry internal constructor(
     internal fun isDeferredLayout(layout: ClassLayout<*>): Boolean = (deferredReads[layout.id] ?: historicalById[layout.id])?.value === layout
 
     internal fun layoutsForCodecs(): List<ClassLayout<*>> = classes + historicalById.filterKeys { it !in providerLayouts }.values.map { it.value }.filter {
-        it.payloadEncoding !is PayloadEncoding.Codec && byClass[it.kClass]?.payloadEncoding !is PayloadEncoding.Codec
+        it.payloadEncoding.scalarFormat == null && byClass[it.kClass]?.payloadEncoding?.scalarFormat == null
     }
 
     private val codecs by lazy { CodecRegistryBuilder(this).build() }

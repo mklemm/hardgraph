@@ -39,7 +39,7 @@ class ClassLayout<T : Any>(
     val objectBuilderFactory: ObjectBuilderFactory<T>,
     val identityManager: IdentityManager<T>,
     val updatedVersion: StoredClassLayout?,
-    internal val fixedCollectionArguments: List<TypeRef<*>> = emptyList(),
+    val fixedCollectionArguments: List<TypeRef<*>> = emptyList(),
     val typeParameters: List<TypeParameter> = emptyList(),
     val supertypes: List<TypeBound> = emptyList(),
     val classKind: ClassKind = kClass.declarationKind(),

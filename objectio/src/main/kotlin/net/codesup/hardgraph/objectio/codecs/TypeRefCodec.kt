@@ -7,6 +7,7 @@ package net.codesup.hardgraph.objectio.codecs
 
 import net.codesup.hardgraph.objectio.DataSink
 import net.codesup.hardgraph.objectio.DataSource
+import net.codesup.hardgraph.objectio.meta.ClassModality
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.meta.persistent.getStoredTypeRefs
 import net.codesup.hardgraph.objectio.meta.persistent.putStoredTypeRefs
@@ -86,7 +87,13 @@ private object SoftReferenceTypeRefCodec : TypeRefCodec() {
 
 private object FinalValueTypeRefCodec : TypeRefCodec() {
     override fun <T : Any> encodeValue(context: CodecContext, value: CodecArgument<T>, input: T, sink: DataSink) {
-        context.storeClassLayout(value.classLayout())
+        val layout = value.classLayout()
+        if (layout.modality == ClassModality.Open && !layout.kClass.java.isEnum) {
+            require(input.javaClass == layout.kClass.java) {
+                "Final inline ${layout.kClass.java.name} cannot encode subtype ${input.javaClass.name}"
+            }
+        }
+        context.storeClassLayout(layout)
         context.withInlineValue(input) { value.codec.encode(context, input, sink, value.arguments) }
     }
 

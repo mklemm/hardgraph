@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.meta.persistent.scalarFormat
 import net.codesup.hardgraph.objectio.meta.ProviderId
 import kotlin.reflect.KClass
 import net.codesup.hardgraph.objectio.meta.ClassLayout
@@ -18,7 +19,8 @@ class SimpleCodecAdapterFactory<T : Any>(val simpleCodec: SimpleCodecRegistry.Si
 
     override fun createCodec(codecRegistryBuilder: CodecRegistryBuilder, classLayout: ClassLayout<T>): ClassValueCodec<T> {
         val encoding = classLayout.payloadEncoding
-        require(simpleCodec.encoding == encoding) { "Layout ${classLayout.id} requires $encoding, configured ${simpleCodec.encoding}" }
+        val compatible = encoding.scalarFormat?.let { it == simpleCodec.encoding.scalarFormat } ?: (encoding == simpleCodec.encoding)
+        require(compatible) { "Layout ${classLayout.id} requires $encoding, configured ${simpleCodec.encoding}" }
         return SimpleCodecAdapter(simpleCodec, classLayout)
     }
 }

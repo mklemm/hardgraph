@@ -40,6 +40,18 @@ class TimebillBenchmark {
     private val querySize = 10_000
     private val probe = (0 until querySize).shuffled(Random(12345)).take(512)
 
+    private enum class JpaSettings(val pageSizeBytes: Int?, val checkpointAfterBatch: Boolean, val expectedForcesPerBatch: Int?) {
+        Original(pageSizeBytes = null, checkpointAfterBatch = false, expectedForcesPerBatch = null),
+        Forced(pageSizeBytes = 16 * 1024, checkpointAfterBatch = true, expectedForcesPerBatch = 1),
+        Unforced(pageSizeBytes = 16 * 1024, checkpointAfterBatch = false, expectedForcesPerBatch = 0),
+    }
+
+    private enum class HardgraphSettings(val forceOnCommit: Boolean, val expectedForcesPerBatch: Int?) {
+        Original(forceOnCommit = true, expectedForcesPerBatch = null),
+        Forced(forceOnCommit = true, expectedForcesPerBatch = 1),
+        Unforced(forceOnCommit = false, expectedForcesPerBatch = 0),
+    }
+
     @TestFactory
     fun workloads() = listOf(1_000, querySize, 100_000).flatMap { count ->
         listOf(dynamicTest("JPA $count graphs") { jpa(count) }, dynamicTest("Hardgraph $count graphs") { hardgraph(count) })
@@ -49,7 +61,7 @@ class TimebillBenchmark {
     fun workloadsWithoutCommitForce() = listOf(1_000, querySize, 100_000).flatMap { count ->
         listOf(
             dynamicTest("JPA $count graphs") { jpa(count) },
-            dynamicTest("Hardgraph $count graphs") { hardgraph(count, force = false) },
+            dynamicTest("Hardgraph $count graphs") { hardgraph(count, HardgraphSettings.Unforced) },
         )
     }
 
@@ -62,7 +74,7 @@ class TimebillBenchmark {
                 },
                 dynamicTest("Hardgraph $count graphs $threads workers") {
                     BenchmarkWorkers(threads).use {
-                        hardgraph(count, force = false, file = directory.resolve("hg-$count-$threads.mv"), workers = it)
+                        hardgraph(count, HardgraphSettings.Unforced, file = directory.resolve("hg-$count-$threads.mv"), workers = it)
                     }
                 },
             )
@@ -166,8 +178,8 @@ class TimebillBenchmark {
         println("TIMEBILL backend=$backend graphs=$count operation=$operation operations=$operations elapsedMs=${nanos / 1e6} usPerOp=${nanos / 1e3 / operations}")
     }
 
-    private fun jpa(count: Int, force: Boolean? = null, file: Path = directory.resolve("jpa-$count"), workers: BenchmarkWorkers? = null) {
-        val options = if (force == null) "" else ";PAGE_SIZE=16384"
+    private fun jpa(count: Int, settings: JpaSettings = JpaSettings.Original, file: Path = directory.resolve("jpa-$count"), workers: BenchmarkWorkers? = null) {
+        val options = settings.pageSizeBytes?.let { ";PAGE_SIZE=$it" }.orEmpty()
         val properties = mapOf(
             "jakarta.persistence.jdbc.url" to "jdbc:h2:file:$file;WRITE_DELAY=0$options",
             "jakarta.persistence.jdbc.user" to "sa",
@@ -179,10 +191,10 @@ class TimebillBenchmark {
                 em.createNativeQuery("""CREATE INDEX month_idx ON "Timesheet" ("year", "monthInYear")""").executeUpdate()
             }
             val dbFile = file.resolveSibling("${file.fileName}.mv.db")
-            verifyForces(dbFile, force, count) {
+            verifyForces(dbFile, settings.expectedForcesPerBatch, count) {
                 insertWorkload("JPA", count, workers, ::graph) { batch ->
                     factory.runInTransaction { em -> batch.forEach(em::persist) }
-                    if (force == true) factory.runInTransaction { em ->
+                    if (settings.checkpointAfterBatch) factory.runInTransaction { em ->
                         em.createNativeQuery("CHECKPOINT SYNC").executeUpdate()
                     }
                 }
@@ -211,11 +223,11 @@ class TimebillBenchmark {
         }
     }
 
-    private fun hardgraph(count: Int, force: Boolean? = null, file: Path = directory.resolve("hardgraph-$count.mv"), workers: BenchmarkWorkers? = null) {
+    private fun hardgraph(count: Int, settings: HardgraphSettings = HardgraphSettings.Original, file: Path = directory.resolve("hardgraph-$count.mv"), workers: BenchmarkWorkers? = null) {
         val sheetIds = if (count == querySize) arrayOfNulls<VersionId>(count) else null
-        MVStoreByteStore(file, pageSplitSizeBytes = 16 * 1024, forceOnCommit = force ?: true).use { bytes ->
+        MVStoreByteStore(file, pageSplitSizeBytes = 16 * 1024, forceOnCommit = settings.forceOnCommit).use { bytes ->
             val store = indexedTimebill(bytes)
-            verifyForces(file, force, count) {
+            verifyForces(file, settings.expectedForcesPerBatch, count) {
                 insertWorkload("Hardgraph", count, workers, { i ->
                     graph(i).toTimebillWorkspace().also { root ->
                         if (sheetIds != null) sheetIds[i] = root.customers.single().projects.single().timesheets.single().id
@@ -242,8 +254,8 @@ class TimebillBenchmark {
     }
 
     /** Counts forces on the database file during insertion, excluding schema setup and close. */
-    private fun verifyForces(file: Path, force: Boolean?, count: Int, insert: () -> Unit) {
-        if (force == null) return insert()
+    private fun verifyForces(file: Path, expectedForcesPerBatch: Int?, count: Int, insert: () -> Unit) {
+        if (expectedForcesPerBatch == null) return insert()
         val recordingFile = directory.resolve("forces.jfr")
         Recording().use { recording ->
             recording.enable("jdk.FileForce").withoutThreshold().withoutStackTrace()
@@ -256,26 +268,30 @@ class TimebillBenchmark {
             it.eventType.name == "jdk.FileForce" && Files.isSameFile(file, Path.of(it.getString("path")))
         }
         println("FORCES file=${file.fileName} count=$forces")
-        assertEquals(if (force) count / 100 else 0, forces)
+        assertEquals(expectedForcesPerBatch * (count / 100), forces)
         Files.delete(recordingFile)
     }
 
     @Test
     fun matchedCommitForcePolicies() {
-        fun compare(count: Int, force: Boolean, jpaFirst: Boolean) {
-            println("COMPARISON graphs=$count forceOnCommit=$force jpaFirst=$jpaFirst")
+        fun compare(count: Int, settings: Pair<JpaSettings, HardgraphSettings>, jpaFirst: Boolean) {
+            val (jpaSettings, hardgraphSettings) = settings
+            println("COMPARISON graphs=$count forceOnCommit=${hardgraphSettings.forceOnCommit} jpaFirst=$jpaFirst")
             val sql = directory.resolve("matched-h2")
             val graph = directory.resolve("matched-hardgraph.mv")
-            if (jpaFirst) jpa(count, force, sql)
-            hardgraph(count, force, graph)
-            if (!jpaFirst) jpa(count, force, sql)
+            if (jpaFirst) jpa(count, jpaSettings, sql)
+            hardgraph(count, hardgraphSettings, graph)
+            if (!jpaFirst) jpa(count, jpaSettings, sql)
             Files.delete(graph)
             Files.delete(sql.resolveSibling("matched-h2.mv.db"))
         }
-        for (force in listOf(false, true)) compare(5_000, force, jpaFirst = true)
-        for (reverse in listOf(false, true)) {
-            for (force in listOf(reverse, !reverse)) compare(100_000, force, jpaFirst = reverse)
-        }
+        val policies = listOf(
+            JpaSettings.Unforced to HardgraphSettings.Unforced,
+            JpaSettings.Forced to HardgraphSettings.Forced,
+        )
+        for (policy in policies) compare(5_000, policy, jpaFirst = true)
+        for (policy in policies) compare(100_000, policy, jpaFirst = false)
+        for (policy in policies.asReversed()) compare(100_000, policy, jpaFirst = true)
     }
 
     private fun indexedTimebill(bytes: MVStoreByteStore, publishSchema: Boolean = true, mode: SchemaPublicationMode? = null): ObjectStore {

@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="864" viewBox="0 0 240 288" font-family="SansSerif, sans-serif"><title>Timesheet.days · Day — dayInMonth header tooltip and repeated UTF-8 byte</title><rect width="240" height="288" fill="white" /><g aria-label="Day" transform="translate(4,38)">
+                            <title>Day</title>
+                            <rect fill="#eef4f7" height="246" width="720" />
+                            <text fill="#376281" x="2" font-size="11" y="14" font-weight="bold">Day</text>
+                            <g aria-label="dayInMonth · Primitive" transform="translate(0,20)">
+                                <title>dayInMonth · Primitive</title>
+                                <rect fill="#fff6e9" height="226" width="64" />
+                                <g class="header-info" cursor="help">
+                                    <title>dayInMonth · Primitive</title>
+                                    <rect fill="transparent" height="20" width="64" />
+                                    <circle fill="#ac551d" r="6" cx="32" cy="10" />
+                                    <text fill="#ffffff" x="32" font-size="11" y="14" font-weight="bold" text-anchor="middle">i</text>
+                                </g>
+                                <g transform="translate(0,60)">
+                                    <rect fill="#c5ddfa" width="64" height="166" data-bytes="4" stroke="#ffffff" />
+                                    <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">Value</text>
+                                    <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">Int</text>
+                                    <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">4 bytes</text>
+                                </g>
+                                <rect fill="none" width="64" height="226" stroke="#ac551d" />
+                            </g>
+                            <g aria-label="remark · Primitive" transform="translate(64,20)">
+                                <title>remark · Primitive</title>
+                                <rect fill="#fff6e9" height="226" width="80" />
+                                <text fill="#ac551d" x="2" font-size="11" y="14" font-weight="bold">remark</text>
+                                <g aria-label="String · 4 + n bytes" transform="translate(0,20)">
+                                    <title>String · 4 + n bytes</title>
+                                    <rect fill="#eef4f7" height="206" width="80" />
+                                    <text fill="#376281" x="2" font-size="11" y="14" font-weight="bold">String</text>
+                                    <g transform="translate(0,40)">
+                                        <rect fill="#c5ddfa" width="64" height="166" data-bytes="4" stroke="#ffffff" />
+                                        <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">Length n</text>
+                                        <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">Int</text>
+                                        <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">4 bytes</text>
+                                    </g>
+                                    <g aria-label="Repeated one-byte item" transform="translate(64,20)">
+                                        <title>Repeated one-byte item</title>
+                                        <rect fill="#eef4f7" height="186" width="16" />
+                                        <g class="header-info" cursor="help">
+                                            <title>Repeated one-byte item</title>
+                                            <rect fill="transparent" height="20" width="16" />
+                                            <circle fill="#376281" r="6" cx="8" cy="10" />
+                                            <text fill="#ffffff" x="8" font-size="11" y="14" font-weight="bold" text-anchor="middle">i</text>
+                                        </g>
+                                        <g transform="translate(0,20)">
+                                            <rect fill="#efe1cd" width="16" height="166" data-bytes="1" stroke="#ffffff" />
+                                            <text fill="#142f40" x="0" font-size="12" y="0" font-weight="normal" transform="translate(4,8) rotate(90)">UTF-8 byte · Byte · 1 byte</text>
+                                        </g>
+                                        <rect fill="none" width="16" height="186" stroke="#376281" />
+                                    </g>
+                                    <rect fill="none" width="80" height="206" stroke="#376281" />
+                                </g>
+                                <rect fill="none" width="80" height="226" stroke="#ac551d" />
+                            </g>
+                            <g aria-label="task · Hard reference · Task" transform="translate(144,20)">
+                                <title>task · Hard reference · Task</title>
+                                <rect fill="#fff6e9" height="226" width="512" />
+                                <text fill="#ac551d" x="2" font-size="11" y="14" font-weight="bold">task · Hard reference · Task</text>
+                                <g transform="translate(0,60)">
+                                    <rect fill="#bfe5da" width="256" height="166" data-bytes="16" stroke="#ffffff" />
+                                    <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">objectId</text>
+                                    <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">UUID</text>
+                                    <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">16 bytes</text>
+                                </g>
+                                <g transform="translate(256,60)">
+                                    <rect fill="#bfe5da" width="256" height="166" data-bytes="16" stroke="#ffffff" />
+                                    <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">revisionId</text>
+                                    <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">UUID</text>
+                                    <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">16 bytes</text>
+                                </g>
+                                <rect fill="none" width="512" height="226" stroke="#ac551d" />
+                            </g>
+                            <g aria-label="totalMinutes · Primitive" transform="translate(656,20)">
+                                <title>totalMinutes · Primitive</title>
+                                <rect fill="#fff6e9" height="226" width="64" />
+                                <g class="header-info" cursor="help">
+                                    <title>totalMinutes · Primitive</title>
+                                    <rect fill="transparent" height="20" width="64" />
+                                    <circle fill="#ac551d" r="6" cx="32" cy="10" />
+                                    <text fill="#ffffff" x="32" font-size="11" y="14" font-weight="bold" text-anchor="middle">i</text>
+                                </g>
+                                <g transform="translate(0,60)">
+                                    <rect fill="#c5ddfa" width="64" height="166" data-bytes="4" stroke="#ffffff" />
+                                    <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">Value</text>
+                                    <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">Int</text>
+                                    <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">4 bytes</text>
+                                </g>
+                                <rect fill="none" width="64" height="226" stroke="#ac551d" />
+                            </g>
+                            <rect fill="none" width="720" height="246" stroke="#376281" />
+                        </g>
+                        <g><path d="M36 36 V60" stroke="#485361" stroke-width="0.8" /><rect x="4" y="6" width="139" height="30" rx="4" fill="#30343a" /><text x="12" y="25" fill="white" font-family="sans-serif" font-size="12">dayInMonth · Primitive</text></g></svg>

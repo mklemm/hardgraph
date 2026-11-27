@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.objectio.meta
 
+import net.codesup.hardgraph.objectio.meta.persistent.scalarFormat
 import net.codesup.hardgraph.objectio.meta.persistent.orderProperties
 import net.codesup.hardgraph.objectio.meta.persistent.mapSlots
 import net.codesup.hardgraph.objectio.meta.persistent.providerKey
@@ -106,6 +107,21 @@ class ClassLayoutBuilder<T : Any> internal constructor(
             (kClass.java.isArray && !kClass.java.componentType.isPrimitive)
     internal var typeKind: TypeKind =
         storedVersion?.layout?.kind ?: if (kClass.isValue || kClass.java.isEnum || builtInSequence) TypeKind.ValueType else TypeKind.ReferenceType
+    // An open declaration with an untagged inline encoding records the opt-in in the stored schema.
+    private var forceFinalInline = storedVersion?.layout?.let {
+        !kClass.java.isEnum && it.modality == ClassModality.Open && it.inlineTypeTag == InlineTypeTag.None
+    } == true
+
+    /** Writes inline values with the declared codec and requires an exact runtime class.
+     * Pass false to resume the tag policy inferred from the JVM declaration.
+     */
+    fun finalInline(enabled: Boolean = true) {
+        require(!enabled || kClass.isFinal || kClass.java.isEnum || kClass.declarationModality() == ClassModality.Open) {
+            "Final inline values require a concrete class: ${kClass.java.name}"
+        }
+        forceFinalInline = enabled
+    }
+
     private var customEncoder: Encoder<T>? = null
     private var customDecoder: Decoder<T>? = null
     private var fixedId: UUID? = null
@@ -147,6 +163,17 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     fun contentSlot(index: Int, configure: TypeRefLayoutBuilder.() -> Unit) {
         require(index >= 0) { "Negative content slot $index" }
         slotBuilders.getOrPut(index, ::TypeRefLayoutBuilder).configure()
+    }
+
+    private fun writeEncoding(factory: PayloadEncoding, stored: PayloadEncoding?): PayloadEncoding {
+        if (factory is PayloadEncoding.DescribedCodec)
+            return configureContent(factory.copy(root = factory.root.mapSlots(registryBuilder::refreshWireType)))
+        if (useStoredContent && stored is PayloadEncoding.DescribedCodec && stored.format == factory)
+            return configureContent(stored.copy(root = stored.root.mapSlots(registryBuilder::refreshWireType)))
+        val base = if (useStoredContent && factory is PayloadEncoding.Content && stored is PayloadEncoding.Content)
+            stored.copy(root = stored.root.mapSlots(registryBuilder::refreshWireType))
+        else factory
+        return configureContent(base)
     }
 
     private fun configureContent(encoding: PayloadEncoding): PayloadEncoding {
@@ -253,7 +280,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
 
     private fun storedCodec(stored: StoredClassLayoutStructure, layout: VersionId): CodecFactory<T> {
         val selected = stored.codecProvider?.let { codec(it, layout) }
-        val wire = stored.payloadEncoding as? PayloadEncoding.Codec
+        val wire = stored.payloadEncoding.scalarFormat
             ?: return selected ?: codecFactory ?: registryBuilder.codecStrategy.factory(kClass)
         if (selected != null && !stored.rawCodecOverride) return selected
         val wireFactory = codec(wire.providerKey, layout)
@@ -269,7 +296,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     internal fun restoreProviderSelections() {
         val stored = storedVersion?.layout ?: return
         useStoredContent = true
-        if (stored.codecProvider != null || stored.rawCodecOverride || stored.payloadEncoding is PayloadEncoding.Codec) {
+        if (stored.codecProvider != null || stored.rawCodecOverride || stored.payloadEncoding.scalarFormat != null) {
             codecFactory = null
         }
         if (stored.builderProvider != null) objectBuilderFactory = null
@@ -299,6 +326,29 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         }
     }
 
+    private fun constructionEncoding(encoding: PayloadEncoding, codec: CodecFactory<T>): PayloadEncoding =
+        if (customEncoder != null || customDecoder != null) codec.payloadEncoding(kClass) else encoding
+
+    private fun selectedProperties(
+        constructionEncoding: PayloadEncoding,
+        codec: CodecFactory<T>,
+        builder: ObjectBuilderFactory<T>,
+    ): Set<KProperty1<T, *>> =
+        if (constructionEncoding !is PayloadEncoding.Content && codec.includesBuilderProperties)
+            builder.resolveProperties()
+        else emptySet()
+
+    private fun declaredPropertiesInWireOrder(
+        selected: Set<KProperty1<T, *>>,
+        stored: StoredClassLayoutStructure?,
+    ): List<PropertyLayout<T, *>> {
+        if (selected.isEmpty()) return emptyList()
+        val selectedNames = selected.mapTo(mutableSetOf()) { it.name }
+        val oldPositions = stored?.propertyLayouts.orEmpty().mapIndexed { index, field -> field.localId to index }.toMap()
+        return properties.filterKeys { it.name in selectedNames }.values.map { it.build() }
+            .sortedWith(compareBy({ oldPositions[it.localId] ?: Int.MAX_VALUE }, { it.prop.name }))
+    }
+
     internal fun buildWriteLayout(descriptor: (VersionId) -> StoredClassLayoutStructure): ClassLayout<T> {
         val stored = storedVersion?.layout
         val selectedCodecId = codecId ?: stored?.codecProvider?.takeIf { codecFactory == null && customFormat == null }
@@ -307,31 +357,17 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         val selectedCodecFactory = writeCodecFactory()
         val configuredCodec = OverrideCodecFactory(selectedCodecFactory, customEncoder, customDecoder, customFormat)
         val factoryEncoding = configuredCodec.payloadEncoding(kClass)
-        val inheritedContent = stored?.payloadEncoding as? PayloadEncoding.Content
-        val baseEncoding = if (useStoredContent && inheritedContent != null && factoryEncoding is PayloadEncoding.Content)
-            PayloadEncoding.Content(inheritedContent.root.mapSlots(registryBuilder::refreshWireType))
-        else factoryEncoding
-        val encoding = configureContent(baseEncoding)
-        val constructionEncoding = if (customEncoder != null || customDecoder != null) selectedCodecFactory.payloadEncoding(kClass) else encoding
+        val encoding = writeEncoding(factoryEncoding, stored?.payloadEncoding)
+        val constructionEncoding = constructionEncoding(encoding, selectedCodecFactory)
         val builderFactory = selectedBuilderId?.let { builder(it, id) } ?: builderFactory(constructionEncoding)
         val manager = selectedIdentityId?.let { identity(it, id) } ?: identityManager ?: registryBuilder.identityManagerFactory.identityManager()
         val classKind = kClass.declarationKind()
         val modality = kClass.declarationModality()
-        val tag = if (kClass.isFinal || kClass.java.isEnum) InlineTypeTag.None else InlineTypeTag.RuntimeLayoutVersionId
-        val reflectMembers = constructionEncoding !is PayloadEncoding.Content && selectedCodecFactory.includesBuilderProperties
-        val selected = if (reflectMembers) {
-            builderFactory.resolveProperties()
-        } else {
-            emptySet()
-        }
-
-        val selectedNames = selected.mapTo(mutableSetOf()) { it.name }
+        val tag = if (forceFinalInline || kClass.isFinal || kClass.java.isEnum) InlineTypeTag.None else InlineTypeTag.RuntimeLayoutVersionId
+        val selected = selectedProperties(constructionEncoding, selectedCodecFactory, builderFactory)
         val supertypes = kClass.supertypes.map { registryBuilder.declarationType(kClass, it) }
         val parameters = registryBuilder.declaredParameters(kClass)
-        val oldPositions = stored?.propertyLayouts.orEmpty().mapIndexed { index, field -> field.localId to index }.toMap()
-        val propertyLayouts = if (selectedNames.isEmpty()) emptyList() else properties
-            .filterKeys { it.name in selectedNames }.values.map { it.build() }
-            .sortedWith(compareBy({ oldPositions[it.localId] ?: Int.MAX_VALUE }, { it.prop.name }))
+        val propertyLayouts = declaredPropertiesInWireOrder(selected, stored)
 
         val structure = StoredClassLayoutStructure(
             kClass.java.name,

@@ -44,4 +44,4 @@ data class StoredClassLayoutStructure(
 }
 
 internal val StoredClassLayoutStructure.requiresProvider: Boolean get() =
-    codecProvider != null || builderProvider != null || identityProvider != null || payloadEncoding is PayloadEncoding.Codec
+    codecProvider != null || builderProvider != null || identityProvider != null || payloadEncoding.scalarFormat != null

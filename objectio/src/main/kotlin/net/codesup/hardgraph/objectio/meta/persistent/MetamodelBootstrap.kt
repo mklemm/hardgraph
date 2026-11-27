@@ -26,6 +26,7 @@ internal fun ClassRegistryBuilder.metaConfig() = withBootstrapIds {
     valueClass(Content.Group::class, metadataLayoutId("content-group"))
     valueClass(Content.Repeat::class, metadataLayoutId("content-repeat"))
     valueClass<PayloadEncoding.EnumByName>(metadataLayoutId("encoding-enum"))
+    valueClass<PayloadEncoding.DescribedCodec>(metadataLayoutId("encoding-described-codec"))
     valueClass<PayloadEncoding.Codec>(metadataLayoutId("encoding-codec"))
     valueClass<PropertyId>(metadataLayoutId("property-id"))
     valueClass<ProviderId>(metadataLayoutId("provider-id"))

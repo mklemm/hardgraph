@@ -5,6 +5,8 @@
 
 package net.codesup.hardgraph.objectio.store
 
+import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
+import net.codesup.hardgraph.objectio.meta.persistent.Content
 import net.codesup.hardgraph.objectio.meta.persistent.RegistryMetadata
 import net.codesup.hardgraph.objectio.meta.persistent.StoredSchema
 import net.codesup.hardgraph.objectio.meta.persistent.metaConfig
@@ -14,6 +16,7 @@ import net.codesup.hardgraph.objectio.codecs.impl.InlineSequenceObjectBuilderStr
 import net.codesup.hardgraph.objectio.codecs.impl.standardMapFactories
 import net.codesup.hardgraph.objectio.codecs.impl.standardSequenceFactories
 import net.codesup.hardgraph.objectio.meta.*
+import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.sql.Timestamp
@@ -22,16 +25,20 @@ import java.util.Date
 import java.util.UUID
 import kotlin.reflect.KClass
 
-/**
- * @author Mirko Klemm 2026-11-23
- *
- */
+/** Registers standard value types and the metamodel before applying application overrides. */
 fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Unit): ClassRegistryBuilder {
-
-    registerDefaultValueTypes()
-    metaConfig()
+    registerBootstrap { register -> register() }
     configure()
     return this
+}
+
+// Only standard value types contribute publication roots. Metamodel registrations follow outside that scope.
+private inline fun <T> ClassRegistryBuilder.registerBootstrap(
+    registerValueTypes: (ClassRegistryBuilder.() -> Unit) -> T,
+): T {
+    val defaults = registerValueTypes(ClassRegistryBuilder::registerDefaultValueTypes)
+    metaConfig()
+    return defaults
 }
 
 private fun ClassRegistryBuilder.registerDefaultValueTypes() {
@@ -49,28 +56,38 @@ private fun ClassRegistryBuilder.registerDefaultValueTypes() {
     (arrayClasses + standardSequenceFactories.keys + standardMapFactories.keys).forEach { registerCollection(it) }
 
     simpleValueClasses { registerStandardScalars() }
+    valueClasses(BigDecimal::class, BigInteger::class) {
+        if (storedVersion == null) finalInline()
+    }
 }
 
 internal fun SimpleCodecRegistry.registerStandardScalars() {
+    fun primitive(type: KClass<*>) = Content.Slot(StoredTypeRef(requireNotNull(PrimitiveCodecs.idFor(type)), false, TypeKind.Primitive))
+    fun group(vararg types: KClass<*>) = Content.Group(types.map(::primitive))
+    val secondsAndNanos = group(Long::class, Int::class)
+    val zoneIdText = primitive(String::class)
+    val integerBytes = Content.Repeat(primitive(Byte::class))
     codec<BigDecimal>(
         { value -> putByteArray(value.unscaledValue().toByteArray()).putInt(value.scale()) },
         { BigDecimal(BigInteger(getByteArray()), getInt()) },
+        content = Content.Group(listOf(integerBytes, primitive(Int::class))),
     )
     codec<BigInteger>(
         { value -> putByteArray(value.toByteArray()) },
         { BigInteger(getByteArray()) },
+        content = integerBytes,
     )
     codec<Duration>({ value ->
         putLong(value.seconds)
         putInt(value.nano)
     }, {
         Duration.ofSeconds(getLong(), getInt().toLong())
-    })
+    }, content = secondsAndNanos)
     codec<LocalDate>({ value ->
         putInt(value.year)
         putByte(value.monthValue.toByte())
         putByte(value.dayOfMonth.toByte())
-    }, { LocalDate.of(getInt(), getByte().toInt(), getByte().toInt()) })
+    }, { LocalDate.of(getInt(), getByte().toInt(), getByte().toInt()) }, content = group(Int::class, Byte::class, Byte::class))
     codec<Instant>({ instant ->
         putLong(instant.epochSecond)
         putInt(instant.nano)
@@ -78,7 +95,7 @@ internal fun SimpleCodecRegistry.registerStandardScalars() {
         val seconds = getLong()
         val nanos = getInt()
         Instant.ofEpochSecond(seconds, nanos.toLong())
-    })
+    }, content = secondsAndNanos)
     codec<LocalTime>({ value ->
         when {
             value.nano != 0 -> putByte(value.hour.toByte()).putByte(value.minute.toByte())
@@ -99,7 +116,7 @@ internal fun SimpleCodecRegistry.registerStandardScalars() {
         if (second < 0) return@reader LocalTime.of(hour, minute, second.inv())
         LocalTime.of(hour, minute, second, getInt())
     })
-    codec<ZoneId>({ value -> putString(value.id) }, { ZoneId.of(getString()) })
+    codec<ZoneId>({ value -> putString(value.id) }, { ZoneId.of(getString()) }, content = zoneIdText)
     codec<ZoneOffset>({ value ->
         val seconds = value.totalSeconds
         if (seconds % 900 == 0) {
@@ -135,6 +152,7 @@ internal fun SimpleCodecRegistry.registerStandardScalars() {
         }
     }
     codec<ZonedDateTime> {
+        content = Content.Group(listOf(secondsAndNanos, zoneIdText))
         encoder {
             encode(it.toInstant()).encode(it.zone)
         }
@@ -142,14 +160,15 @@ internal fun SimpleCodecRegistry.registerStandardScalars() {
             ZonedDateTime.ofInstant(decode<Instant>(), decode<ZoneId>())
         }
     }
-    codec<Year>({ putInt(it.value) }, { Year.of(getInt()) })
+    codec<Year>({ putInt(it.value) }, { Year.of(getInt()) }, content = primitive(Int::class))
     codec<YearMonth>(
         { putInt(it.year).putByte(it.monthValue.toByte()) },
-        { YearMonth.of(getInt(), getByte().toInt()) })
+        { YearMonth.of(getInt(), getByte().toInt()) }, content = group(Int::class, Byte::class))
     codec<MonthDay>(
         { putByte(it.monthValue.toByte()).putByte(it.dayOfMonth.toByte()) },
-        { MonthDay.of(getByte().toInt(), getByte().toInt()) })
-    codec<Period>({ putInt(it.years).putInt(it.months).putInt(it.days) }, { Period.of(getInt(), getInt(), getInt()) })
+        { MonthDay.of(getByte().toInt(), getByte().toInt()) }, content = group(Byte::class, Byte::class))
+    codec<Period>({ putInt(it.years).putInt(it.months).putInt(it.days) }, { Period.of(getInt(), getInt(), getInt()) },
+        content = group(Int::class, Int::class, Int::class))
     codec<Date>({ putLong(it.time) }, { Date(getLong()) })
     codec<Timestamp>({ putLong(it.time).putInt(it.nanos) }, { Timestamp(getLong()).apply { nanos = getInt() } })
     codec<java.sql.Date>({ putLong(it.time) }, { java.sql.Date(getLong()) })
@@ -208,9 +227,7 @@ private fun ByteStore.bindSchema(
     configure: ClassRegistryBuilder.() -> Unit,
 ): ObjectStore {
     val builder = ClassRegistryBuilder(schema)
-    // Publish public bootstrap types alongside the application model. Metadata codecs bootstrap separately.
-    val defaults = builder.recordRegistrations { registerDefaultValueTypes() }
-    builder.metaConfig()
+    val defaults = builder.registerBootstrap(builder::recordRegistrations)
     val model = defaults + builder.registerModel(configure)
     val registry = builder.build(discoverWriteClasses)
     return ObjectStore(this, registry, registry.createCodecs(), registry.classes.filter { it.kClass in model }, publicationMode)

@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.objectio.codecs
 
+import net.codesup.hardgraph.objectio.meta.persistent.scalarFormat
 import net.codesup.hardgraph.objectio.meta.ProviderId
 import net.codesup.hardgraph.objectio.meta.ClassLayout
 import net.codesup.hardgraph.objectio.meta.Decoder
@@ -44,9 +45,9 @@ class OverrideCodecFactory<T : Any>(
             return SimpleCodecAdapter(SimpleCodecRegistry.enumCodec(classLayout.kClass, classLayout.payloadEncoding), classLayout)
         }
         if (encoder == null && decoder == null) {
-            if (classLayout.payloadEncoding is PayloadEncoding.Codec) {
+            if (classLayout.payloadEncoding.scalarFormat != null) {
                 val configured = delegateCodecFactory.payloadEncoding(classLayout.kClass)
-                require(configured == classLayout.payloadEncoding) {
+                require(configured.scalarFormat == classLayout.payloadEncoding.scalarFormat) {
                     "Layout ${classLayout.id} requires ${classLayout.payloadEncoding}, configured $configured"
                 }
             }

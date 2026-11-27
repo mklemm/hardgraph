@@ -18,9 +18,19 @@ import net.codesup.hardgraph.objectio.store.*
 fun StoredSchema.readPayload(
     record: StoredObject,
     codecs: Map<PayloadEncoding.Codec, DataSource.(List<StoredTypeRef>) -> Any> = emptyMap(),
+): Any? = inspectPayload(record, codecs, expandScalars = false)
+
+/** Reads described scalars as their nested groups, repetitions and slots instead of invoking their providers. */
+fun StoredSchema.readStructuralPayload(
+    record: StoredObject,
+    codecs: Map<PayloadEncoding.Codec, DataSource.(List<StoredTypeRef>) -> Any> = emptyMap(),
+): Any? = inspectPayload(record, codecs, expandScalars = true)
+
+private fun StoredSchema.inspectPayload(
+    record: StoredObject, codecs: Map<PayloadEncoding.Codec, DataSource.(List<StoredTypeRef>) -> Any>, expandScalars: Boolean,
 ): Any? {
     val source = ByteBufferDataSource(record.bytes)
-    val reader = StoredPayloadReader(this, source, codecs)
+    val reader = StoredPayloadReader(this, source, codecs, expandScalars)
     return reader.body(record.type.typeId, record.type.arguments).also {
         if (source.remaining != 0) throw InvalidRecordLengthException("Trailing bytes in record of layout ${record.type.typeId}")
     }
@@ -31,35 +41,39 @@ private val standardReaders by lazy {
         // A structural read of a class literal yields its stored name.
         val read: DataSource.(List<StoredTypeRef>) -> Any =
             if (codec.type == KClass::class) { _ -> getString() } else { _ -> codec.get(this) }
-        codec.encoding to read
+        requireNotNull(codec.encoding.scalarFormat) to read
     }
 }
+
+/** Consumes one registered scalar payload using the same readers as schema-only inspection. */
+fun PayloadEncoding.Codec.readScalar(
+    source: DataSource, arguments: List<StoredTypeRef>,
+    codecs: Map<PayloadEncoding.Codec, DataSource.(List<StoredTypeRef>) -> Any> = emptyMap(),
+): Any = requireNotNull(codecs[this] ?: standardReaders[this]) { "Missing scalar reader for $this" }(source, arguments)
 
 private class StoredPayloadReader(
     val schema: StoredSchema,
     val source: DataSource,
     val codecs: Map<PayloadEncoding.Codec, DataSource.(List<StoredTypeRef>) -> Any>,
+    val expandScalars: Boolean,
 ) {
     private fun descriptor(id: VersionId) = requireNotNull(schema.layout(id)) { "Missing layout $id" }.layout
 
     fun body(id: VersionId, arguments: List<StoredTypeRef>): Any? {
         val layout = descriptor(id)
-        return when (val body = schema.wireLayout(id).body) {
-            is WireBody.Fields -> {
+        fun content(root: Content<StoredTypeRef>) =
+            root.read<StoredTypeRef, Any?>(source, { value(it, arguments) }, { it }, { it })
+        return when (val body = layout.payloadEncoding) {
+            PayloadEncoding.OrderedProperties -> {
                 val fields = layout.orderedFields(id, ::descriptor).map { it.field }
                 fields.map { field -> field.name to value(field.type, arguments) }.toMap()
             }
-            is WireBody.Content -> {
-                val root = (layout.payloadEncoding as PayloadEncoding.Content).root
-                root.read<StoredTypeRef, Any?>(source, { value(it, arguments) }, { it }, { it })
-            }
-            is WireBody.EnumByName -> source.getString().also {
+            is PayloadEncoding.Content -> content(body.root)
+            is PayloadEncoding.EnumByName -> source.getString().also {
                 require(it in body.symbols) { "Unknown enum symbol '$it' for layout $id" }
             }
-            is WireBody.Codec -> {
-                val read = requireNotNull(codecs[body.format] ?: standardReaders[body.format]) { "Layout $id requires ${body.format}" }
-                source.read(arguments)
-            }
+            is PayloadEncoding.Codec -> body.readScalar(source, arguments, codecs)
+            is PayloadEncoding.DescribedCodec -> if (expandScalars) content(body.root) else body.format.readScalar(source, arguments, codecs)
         }
     }
 

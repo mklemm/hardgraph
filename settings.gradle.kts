@@ -31,3 +31,4 @@ include(":hardgraph-jta")
 rootProject.name = "hardgraph"
 
 include(":timebill-fixture")
+include(":maintenance")

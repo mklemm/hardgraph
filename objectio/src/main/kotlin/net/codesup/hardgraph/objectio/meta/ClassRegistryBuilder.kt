@@ -5,6 +5,8 @@
 
 package net.codesup.hardgraph.objectio.meta
 
+import net.codesup.hardgraph.objectio.meta.persistent.contentRoot
+import net.codesup.hardgraph.objectio.meta.persistent.scalarFormat
 import net.codesup.hardgraph.objectio.meta.persistent.slots
 import net.codesup.hardgraph.objectio.meta.persistent.assignWireLayouts
 import net.codesup.hardgraph.objectio.meta.persistent.providerKey
@@ -222,7 +224,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
     }
 
     private fun <T : Any> registerSimpleProvider(codec: SimpleCodecRegistry.SimpleCodec<T>) =
-        codecProvider((codec.encoding as PayloadEncoding.Codec).providerKey, codec.type) { SimpleCodecAdapterFactory(codec) }
+        codecProvider(requireNotNull(codec.encoding.scalarFormat).providerKey, codec.type) { SimpleCodecAdapterFactory(codec) }
 
     fun simpleReferenceClasses(block: SimpleCodecRegistry.() -> Unit) {
         registerSimpleCodecs(block, TypeKind.ReferenceType)
@@ -339,11 +341,9 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
                 val missing = layout.codecProvider?.let { it !in codecProviders } == true ||
                     layout.builderProvider?.let { it !in builderProviders } == true ||
                     layout.identityProvider?.let { it !in identityProviders } == true
-                val encodingMissing = when (val encoding = layout.payloadEncoding) {
-                    is PayloadEncoding.Codec -> (layout.rawCodecOverride || layout.codecProvider == null) && encoding.providerKey !in codecProviders
-                    is PayloadEncoding.Content -> encoding.root.slots().any(::requiresUnavailableType)
-                    else -> false
-                }
+                val format = layout.payloadEncoding.scalarFormat
+                val encodingMissing = (format != null && (layout.rawCodecOverride || layout.codecProvider == null) &&
+                    format.providerKey !in codecProviders) || layout.payloadEncoding.contentRoot?.slots()?.any(::requiresUnavailableType) == true
                 val missingBound = layout.typeParameters.any { it.upperBounds.any(::requiresUnavailableBound) }
                 if (missing || encodingMissing || missingBound || layout.supertypes.any(::requiresUnavailableBound) || layout.propertyLayouts.any { requiresUnavailableType(it.type) || requiresUnavailableBound(it.declaredType) }) {
                     unavailable.add(name)

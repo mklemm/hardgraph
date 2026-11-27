@@ -10,12 +10,6 @@ import net.codesup.hardgraph.objectio.store.ByteStoreSession
 import net.codesup.hardgraph.objectio.store.StorePartition
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StoredType
-import net.codesup.hardgraph.objectio.store.getVersionId
-import net.codesup.hardgraph.objectio.store.putVersionId
-import net.codesup.hardgraph.objectio.meta.persistent.getStoredTypeRefs
-import net.codesup.hardgraph.objectio.meta.persistent.putStoredTypeRefs
-import net.codesup.hardgraph.objectio.stream.StreamDataSink
-import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
 import org.h2.engine.IsolationLevel
 import org.h2.mvstore.MVMap
 import org.h2.value.VersionedValue
@@ -25,8 +19,6 @@ import org.h2.mvstore.tx.TransactionMap
 import net.codesup.hardgraph.objectio.store.RollbackOnly
 import net.codesup.hardgraph.objectio.store.requireSameRevision
 import net.codesup.hardgraph.objectio.store.ReferenceGraph
-import net.codesup.hardgraph.objectio.InvalidRecordLengthException
-import java.io.ByteArrayOutputStream
 import net.codesup.hardgraph.objectio.store.IndexBuild
 import net.codesup.hardgraph.objectio.store.IndexDefinition
 import net.codesup.hardgraph.objectio.store.IndexKey
@@ -107,7 +99,7 @@ class MVSession internal constructor(
                         hardReferences: List<VersionId>, indexKeys: Map<IndexDefinition, Set<IndexKey>>): Boolean = atomic {
         val records = partition(partition)
         val record = StoredObject(type, value, hardReferences = hardReferences)
-        val inserted = records.putIfAbsent(VersionKeyType.encode(id), encodeRecord(record)) == null
+        val inserted = records.putIfAbsent(VersionKeyType.encode(id), MVRecordFormat.encode(record)) == null
         if (inserted) {
             if (partition == StorePartition.Objects) indexes.insert(id, type, indexKeys)
             graph(records).retain(hardReferences)
@@ -121,7 +113,7 @@ class MVSession internal constructor(
         val retain = mutableListOf<VersionId>()
         for ((id, record) in records) {
             require(!record.pinned && record.incomingReferences == 0L)
-            val previous = rows.putIfAbsent(VersionKeyType.encode(id), encodeRecord(record))
+            val previous = rows.putIfAbsent(VersionKeyType.encode(id), MVRecordFormat.encode(record))
             if (previous == null) {
                 if (partition == StorePartition.Objects) indexes.insert(id, record.type, indexKeys[id].orEmpty())
                 retain.addAll(record.hardReferences)
@@ -132,7 +124,7 @@ class MVSession internal constructor(
 
     private fun graph(records: TransactionMap<ByteArray, ByteArray>) = ReferenceGraph(
         lock = { id -> records.lock(VersionKeyType.encode(id))?.let { decodeRecord(id, it) } },
-        update = { id, record -> records[VersionKeyType.encode(id)] = encodeRecord(record) },
+        update = { id, record -> records[VersionKeyType.encode(id)] = MVRecordFormat.encode(record) },
         remove = { id ->
             if (records === objects) indexes.remove(id)
             records.remove(VersionKeyType.encode(id))
@@ -160,7 +152,7 @@ class MVSession internal constructor(
         checkOpen()
         val record = partition(partition)[VersionKeyType.encode(id)]
             ?: throw NoSuchElementException("No stored object for ID $id")
-        return readPin(record)
+        return MVRecordFormat.readPin(record)
     }
 
     override fun setPinned(id: VersionId, pinned: Boolean, partition: StorePartition): Boolean {
@@ -168,27 +160,9 @@ class MVSession internal constructor(
         val records = partition(partition)
         val key = VersionKeyType.encode(id)
         val record = records.lock(key) ?: throw NoSuchElementException("No stored object for ID $id")
-        if (readPin(record) == pinned) return false
-        records[key] = record.copyOf().also { it[1] = if (pinned) 1 else 0 }
+        if (MVRecordFormat.readPin(record) == pinned) return false
+        records[key] = MVRecordFormat.copyWithPin(record, pinned)
         return true
-    }
-
-    private fun readPin(record: ByteArray): Boolean {
-        check(record[0] == RECORD_VERSION) { "Unsupported record version ${record[0]}" }
-        return record[1] != 0.toByte()
-    }
-
-    private fun encodeRecord(record: StoredObject): ByteArray {
-        val bytes = ByteArrayOutputStream()
-        StreamDataSink(bytes).use { sink ->
-            sink.putByte(RECORD_VERSION).putBoolean(record.pinned)
-            sink.putLong(record.incomingReferences).putInt(record.hardReferences.size)
-            record.hardReferences.forEach { sink.putVersionId(it) }
-            sink.putVersionId(record.type.typeId)
-            sink.putStoredTypeRefs(record.type.arguments)
-            sink.putBytes(record.bytes)
-        }
-        return bytes.toByteArray()
     }
 
     private fun visibleBytes(id: VersionId, partition: StorePartition): ByteArray? {
@@ -205,13 +179,7 @@ class MVSession internal constructor(
 
     override fun probeType(id: VersionId, partition: StorePartition): StoredType? {
         val bytes = visibleBytes(id, partition) ?: return null
-        return rollbackOnly.readRecord {
-            val source = ByteBufferDataSource(bytes)
-            readVersionAndPin(source, id)
-            source.getLong() // Incoming reference count.
-            repeat(readEdgeCount(source, id)) { source.getVersionId() }
-            readType(source)
-        }
+        return rollbackOnly.readRecord { MVRecordFormat.probeType(id, bytes) }
     }
 
     override fun queryBytes(
@@ -226,43 +194,14 @@ class MVSession internal constructor(
         }
     }
 
-    private fun decodeRecord(id: VersionId, bytes: ByteArray): StoredObject = rollbackOnly.readRecord {
-        val source = ByteBufferDataSource(bytes)
-        val pinned = readVersionAndPin(source, id)
-        val count = source.getLong()
-        val outgoing = readEdges(source, id)
-        val type = readType(source)
-        val payload = ByteArray(source.remaining).also { source.getBytes(it) }
-        StoredObject(type, payload, pinned, count, outgoing)
-    }
-
-    private fun readVersionAndPin(source: ByteBufferDataSource, id: VersionId): Boolean {
-        val version = source.getByte()
-        check(version == RECORD_VERSION) { "Unsupported record version $version for object $id" }
-        return source.getBoolean()
-    }
-
-    private fun readType(source: ByteBufferDataSource) = StoredType(source.getVersionId(), source.getStoredTypeRefs())
-
-    private fun readEdges(source: ByteBufferDataSource, id: VersionId): List<VersionId> =
-        List(readEdgeCount(source, id)) { source.getVersionId() }
-
-    private fun readEdgeCount(source: ByteBufferDataSource, id: VersionId): Int {
-        val edgeCount = source.getInt()
-        if (edgeCount < 0 || edgeCount > source.remaining / VersionKeyType.KEY_SIZE)
-            throw InvalidRecordLengthException("Invalid hard-reference count $edgeCount for object $id")
-        return edgeCount
-    }
+    private fun decodeRecord(id: VersionId, bytes: ByteArray): StoredObject =
+        rollbackOnly.readRecord { MVRecordFormat.decode(id, bytes) }
 
     @JvmSynthetic
     internal fun collectUnreachable(): Long = graph(objects).collectGarbage(
-        objects.entries.asSequence().map { (key, record) -> VersionKeyType.decode(key) to readPin(record) },
+        objects.entries.asSequence().map { (key, record) -> VersionKeyType.decode(key) to MVRecordFormat.readPin(record) },
     ) { id ->
-        val source = ByteBufferDataSource(objects.getValue(VersionKeyType.encode(id)))
-        source.getByte() // Version and pin were checked during the initial scan.
-        source.getBoolean()
-        source.getLong()
-        readEdges(source, id)
+        MVRecordFormat.edgesAfterPinScan(id, objects.getValue(VersionKeyType.encode(id)))
     }
 
     override fun delete(id: VersionId, partition: StorePartition): List<VersionId> =
@@ -303,9 +242,5 @@ class MVSession internal constructor(
 
     private fun checkOpen() {
         check(transaction.status == Transaction.STATUS_OPEN && !database.isClosed) { "Session is closed" }
-    }
-
-    private companion object {
-        const val RECORD_VERSION: Byte = 5
     }
 }

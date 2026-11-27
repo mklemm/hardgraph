@@ -5,6 +5,9 @@
 
 package net.codesup.hardgraph.store
 
+import java.nio.ByteBuffer
+import java.math.BigInteger
+import java.math.BigDecimal
 import java.nio.file.Path
 import kotlin.reflect.KClass
 import kotlin.reflect.KMutableProperty1
@@ -13,6 +16,11 @@ import kotlin.test.*
 import net.codesup.hardgraph.objectio.codecs.*
 import net.codesup.hardgraph.objectio.codecs.impl.ValueConstructorObjectBuilderFactory
 import net.codesup.hardgraph.objectio.meta.*
+import net.codesup.hardgraph.objectio.meta.persistent.InlineTypeTag
+import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
+import net.codesup.hardgraph.objectio.meta.persistent.Content
+import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
+import net.codesup.hardgraph.objectio.meta.persistent.readStructuralPayload
 import net.codesup.hardgraph.objectio.meta.persistent.readPayload
 import net.codesup.hardgraph.objectio.store.*
 import org.junit.jupiter.api.io.TempDir
@@ -44,6 +52,148 @@ class WireLayoutTest {
                     objects.filterValues { it.pinned }.keys.forEach { records.setPinned(it, true) }
                     records.commit()
                 }
+            }
+        }
+    }
+
+    data class Price(val amount: BigDecimal)
+    class SpecialAmount : BigDecimal("12.30") {
+        override fun toShort() = toInt().toShort()
+        override fun toByte() = toInt().toByte()
+    }
+
+    @Test
+    fun finalInlineOverrideDropsTagAndKeepsBothRevisionsReadable() {
+        val path = directory.resolve("prices.mv")
+        val price = Price(BigDecimal("12.30"))
+        fun write(store: ObjectStore) = store.session().use { session -> session.put(price).also { session.commit() } }
+        val tagged = MVStoreByteStore(path).use { bytes ->
+            write(bytes.objectStore {
+                valueClass<BigDecimal> { finalInline(false) }
+                referenceClass<Price>()
+            })
+        }
+        val untagged = MVStoreByteStore(path).use { bytes ->
+            write(bytes.objectStore {
+                valueClass<BigDecimal> { finalInline() }
+                referenceClass<Price>()
+            })
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val schema = bytes.readSchema()
+            val store = bytes.objectStore { referenceClass<Price>() }
+            val decimal = store.classRegistry.layoutFor(BigDecimal::class)
+            assertEquals(ClassModality.Open, decimal.modality)
+            assertEquals(InlineTypeTag.None, decimal.inlineTypeTag)
+            bytes.session().use { rows ->
+                val old = rows.load(tagged)
+                val current = rows.load(untagged)
+                assertNotEquals(old.type.typeId, current.type.typeId)
+                assertEquals(32, old.bytes.size - current.bytes.size)
+                assertContentEquals(old.bytes.copyOfRange(32, old.bytes.size), current.bytes)
+                for (row in listOf(old, current)) assertEquals(mapOf("amount" to price.amount), schema.readPayload(row))
+            }
+            store.session().use { session ->
+                for (id in listOf(tagged, untagged)) assertEquals(price, session.get(id, Price::class))
+                assertFailsWith<IllegalArgumentException> { session.put(Price(SpecialAmount())) }
+                assertFailsWith<IllegalStateException> { session.commit() }
+            }
+            val restored = bytes.objectStore {
+                valueClass<BigDecimal> { finalInline(false) }
+                referenceClass<Price>()
+            }
+            assertEquals(InlineTypeTag.RuntimeLayoutVersionId, restored.classRegistry.layoutFor(BigDecimal::class).inlineTypeTag)
+        }
+    }
+
+    data class Numbers(val decimal: BigDecimal, val integer: BigInteger)
+
+    @Test
+    fun standardNumberDefaultsAndPolymorphicOverridesSurviveReopening() {
+        val numbers = Numbers(BigDecimal("12.30"), BigInteger("1234567890"))
+        val compactSize = 12 + numbers.decimal.unscaledValue().toByteArray().size + numbers.integer.toByteArray().size
+        for (polymorphic in listOf(false, true)) {
+            val path = directory.resolve("number-types-$polymorphic.mv")
+            val id = MVStoreByteStore(path).use { bytes ->
+                val store = bytes.objectStore {
+                    if (polymorphic) valueClasses(BigDecimal::class, BigInteger::class) { finalInline(false) }
+                    referenceClass<Numbers>()
+                }
+                store.session().use { session -> session.put(numbers).also { session.commit() } }
+            }
+            MVStoreByteStore(path).use { bytes ->
+                val store = bytes.objectStore { referenceClass<Numbers>() }
+                val expectedTag = if (polymorphic) InlineTypeTag.RuntimeLayoutVersionId else InlineTypeTag.None
+                for (type in listOf(BigDecimal::class, BigInteger::class)) {
+                    assertEquals(expectedTag, store.classRegistry.layoutFor(type).inlineTypeTag)
+                }
+                assertEquals(compactSize + if (polymorphic) 64 else 0, bytes.session().use { it.load(id).bytes.size })
+                store.session().use { assertEquals(numbers, it.get(id, Numbers::class)) }
+            }
+        }
+    }
+
+    @Test
+    fun storedNumericDescriptorsMatchTheSpecializedWritersByteForByte() {
+        val path = directory.resolve("numeric-descriptors.mv")
+        val integers = listOf(BigInteger.ZERO, BigInteger.valueOf(128), BigInteger.valueOf(-129), BigInteger.ONE.shiftLeft(4096))
+        val cases = integers.mapIndexed { index, integer -> Numbers(BigDecimal(integer, index - 2), integer) }
+        val ids = MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore { referenceClass<Numbers>() }.session().use { session ->
+                cases.map { session.put(it) }.also { session.commit() }
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val schema = bytes.readSchema()
+            bytes.session().use { rows ->
+                for ((id, value) in ids.zip(cases)) {
+                    val row = rows.load(id)
+                    val signed = value.integer.toByteArray()
+                    val expected = ByteBuffer.allocate(12 + 2 * signed.size)
+                        .putInt(signed.size).put(signed).putInt(value.decimal.scale())
+                        .putInt(signed.size).put(signed).array()
+                    assertContentEquals(expected, row.bytes)
+                    assertEquals(mapOf("decimal" to listOf(signed.toList(), value.decimal.scale()), "integer" to signed.toList()),
+                        schema.readStructuralPayload(row))
+                    assertEquals(mapOf("decimal" to value.decimal, "integer" to value.integer), schema.readPayload(row))
+                    assertFails { schema.readStructuralPayload(row.copy(bytes = row.bytes + 0)) }
+                    assertFails { schema.readStructuralPayload(row.copy(bytes = row.bytes.copyOf(row.bytes.size - 1))) }
+                }
+            }
+        }
+    }
+
+    data class Word(val value: Int)
+
+    @Test
+    fun addingAScalarDescriptionReusesTheWireRevisionAndHistoricalProvider() {
+        val path = directory.resolve("described-word.mv")
+        fun ByteStore.words(described: Boolean) = objectStore {
+            simpleValueClasses {
+                codec<Word> {
+                    if (described) content = Content.Slot(StoredTypeRef(requireNotNull(PrimitiveCodecs.idFor(Int::class)), false, TypeKind.Primitive))
+                    encoder { putInt(it.value) }
+                    decoder { Word(getInt()) }
+                }
+            }
+        }
+        fun write(described: Boolean) = MVStoreByteStore(path).use { bytes ->
+            bytes.words(described).session().use { session -> session.put(Word(17)).also { session.commit() } }
+        }
+        val old = write(false)
+        val current = write(true)
+        MVStoreByteStore(path).use { bytes ->
+            val schema = bytes.readSchema()
+            bytes.session().use { rows ->
+                val first = rows.load(old)
+                val second = rows.load(current)
+                assertNotEquals(first.type.typeId, second.type.typeId)
+                assertEquals(first.type.typeId, schema.layout(second.type.typeId)?.wireLayoutId)
+                assertContentEquals(first.bytes, second.bytes)
+                assertEquals(17, schema.readStructuralPayload(second))
+            }
+            bytes.words(true).session().use { session ->
+                for (id in listOf(old, current)) assertEquals(Word(17), session.get(id, Word::class))
             }
         }
     }

@@ -101,7 +101,10 @@ class ChunkBufferFileStoreTest {
                 val rows = tx.openMap("hardgraph.objects.v14.tx", VersionKeyType(), ByteArrayDataType.INSTANCE)
                 assertEquals(ids.size, rows.size)
                 ids.forEachIndexed { index, id ->
-                    val source = ByteBufferDataSource(checkNotNull(rows[VersionKeyType.encode(id)]))
+                    val row = checkNotNull(rows[VersionKeyType.encode(id)])
+                    val record = MVRecordFormat.decode(id, row)
+                    assertContentEquals(row.copyOf(row.size - record.bytes.size), record.mvRecordHeader())
+                    val source = ByteBufferDataSource(row)
                     source.getByte() // Record version
                     assertFalse(source.getBoolean())
                     assertEquals(0L, source.getLong())
