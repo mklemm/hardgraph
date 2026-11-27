@@ -16,6 +16,9 @@ import net.codesup.hardgraph.objectio.meta.persistent.getStoredTypeRefs
 import net.codesup.hardgraph.objectio.meta.persistent.putStoredTypeRefs
 import net.codesup.hardgraph.objectio.stream.StreamDataSink
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
+import org.h2.engine.IsolationLevel
+import org.h2.mvstore.MVMap
+import org.h2.value.VersionedValue
 import org.h2.mvstore.MVStore
 import org.h2.mvstore.tx.Transaction
 import org.h2.mvstore.tx.TransactionMap
@@ -39,7 +42,7 @@ class MVSession internal constructor(
     private val onEnd: (MVSession) -> Unit,
 ) : ByteStoreSession, AutoCloseable {
 
-    private val indexes by lazy { MVSecondaryIndexes(transaction) }
+    internal val indexes by lazy { MVSecondaryIndexes(transaction) }
 
     override fun indexes(): List<IndexDefinition> {
         checkOpen()
@@ -51,18 +54,21 @@ class MVSession internal constructor(
         return indexes.lookup(name, key)
     }
 
-    internal fun buildIndex(build: IndexBuild, replace: Boolean) {
-        val definition = build.definition(indexes.definition(build.name))
-        indexes.prepare(definition, replace)
-        val keys = build.extractor(definition, this)
-        for ((key, bytes) in objects.entries) {
-            val id = VersionKeyType.decode(key)
-            val record = decodeRecord(id, bytes)
-            if (record.type.typeId.objectId == definition.targetHistory) indexes.add(definition.name, id, keys(id, record))
-        }
+    /** Pin the record and journal roots together, including all reads made by typed extractors. */
+    @Suppress("UNCHECKED_CAST")
+    internal fun pinIndexSnapshot() {
+        val roots = hashSetOf(objects.map, types.map, indexes.journal.map)
+        transaction.markStatementStart(roots as HashSet<MVMap<Any, VersionedValue<Any>>>)
     }
 
-    internal fun dropIndex(name: String) = indexes.drop(name)
+    internal fun indexRows(definition: IndexDefinition) = objects.entries.asSequence().mapNotNull { (key, bytes) ->
+        val id = VersionKeyType.decode(key)
+        val record = decodeRecord(id, bytes)
+        if (record.type.typeId.objectId == definition.targetHistory) id to record else null
+    }
+
+    internal fun indexRow(id: VersionId): StoredObject? =
+        objects.getFromSnapshot(VersionKeyType.encode(id))?.let { decodeRecord(id, it) }
 
     private fun partition(partition: StorePartition) = when (partition) {
         StorePartition.Objects -> objects
@@ -179,8 +185,10 @@ class MVSession internal constructor(
 
     override fun load(id: VersionId, partition: StorePartition): StoredObject {
         checkOpen()
-        val record = partition(partition)[VersionKeyType.encode(id)] ?: throw NoSuchElementException("No stored object for ID $id")
-        return decodeRecord(id, record)
+        val map = partition(partition)
+        val key = VersionKeyType.encode(id)
+        val bytes = if (transaction.isolationLevel == IsolationLevel.SNAPSHOT) map.getFromSnapshot(key) else map[key]
+        return decodeRecord(id, bytes ?: throw NoSuchElementException("No stored object for ID $id"))
     }
 
     override fun queryBytes(

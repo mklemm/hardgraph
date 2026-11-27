@@ -7,6 +7,7 @@ package net.codesup.hardgraph.store
 
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
+import java.util.UUID
 import java.util.HexFormat
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
 import net.codesup.hardgraph.objectio.meta.ProviderId
@@ -31,9 +32,49 @@ internal class MVSecondaryIndexes(private val transaction: Transaction) {
     }
     private val byHistory by lazy { definitions.values.groupBy { it.targetHistory } }
     private val maps = mutableMapOf<String, TransactionMap<ByteArray, ByteArray>>()
-    private fun postings(name: String) = maps.getOrPut(name) {
-        val mapName = "hardgraph.index.v1." + HexFormat.of().formatHex(name.encodeToByteArray(throwOnInvalidSequence = true))
-        transaction.openMap(mapName, ByteArrayDataType.INSTANCE, ByteArrayDataType.INSTANCE)
+    private val generations: TransactionMap<String, String> =
+        transaction.openMap("hardgraph.index-generations", StringDataType.INSTANCE, StringDataType.INSTANCE)
+    private val pending: TransactionMap<String, String> =
+        transaction.openMap(PENDING, StringDataType.INSTANCE, StringDataType.INSTANCE)
+    private val building by lazy { pending.entries.singleOrNull()?.key?.let { definitions.getValue(it) } }
+
+    private fun active(name: String) = generations[name] ?: ("hardgraph.index.v1." +
+        HexFormat.of().formatHex(name.encodeToByteArray(throwOnInvalidSequence = true)))
+
+    private fun postings(physical: String) = maps.getOrPut(physical) {
+        transaction.openMap(physical, ByteArrayDataType.INSTANCE, ByteArrayDataType.INSTANCE)
+    }
+
+    val journal get() = postings(JOURNAL)
+
+    private fun changed(id: VersionId) {
+        // Separate events let replay acknowledge a snapshot without erasing a concurrent change to the same ID.
+        val event = UUID.randomUUID()
+        val key = ByteBuffer.allocate(16).putLong(event.mostSignificantBits).putLong(event.leastSignificantBits).array()
+        journal[key] = VersionKeyType.encode(id)
+    }
+
+    fun begin(name: String, generation: String) {
+        check(pending.isEmpty() && name in definitions)
+        pending[name] = generation
+    }
+
+    fun activate(definition: IndexDefinition, generation: String) {
+        check(pending.remove(definition.name) == generation)
+        publish(definition)
+        generations[definition.name] = generation
+    }
+
+    fun discardPending() {
+        pending.keys.toList().forEach(pending::remove)
+    }
+
+    fun reclaim(names: Set<String>) {
+        val live = definitions.keys.map(::active).toSet()
+        for (physical in names) {
+            if ((physical.startsWith(GENERATION_PREFIX) || physical.startsWith("hardgraph.index.v1.") ||
+                    physical == JOURNAL) && physical !in live) transaction.removeMap(postings(physical))
+        }
     }
 
     fun all() = definitions.values.toList()
@@ -51,7 +92,7 @@ internal class MVSecondaryIndexes(private val transaction: Transaction) {
     fun lookup(name: String, key: IndexKey): List<VersionId> {
         require(name in definitions) { "Unknown index $name" }
         val prefix = forwardPrefix(key.toByteArray())
-        return matching(postings(name), prefix).map {
+        return matching(postings(active(name)), prefix).map {
             VersionKeyType.decode(it.copyOfRange(prefix.size, it.size))
         }.toList()
     }
@@ -61,11 +102,12 @@ internal class MVSecondaryIndexes(private val transaction: Transaction) {
         require(required.size == keys.size && required.all { it in keys }) {
             "Insert of $id requires keys for indexes ${required.map { it.name }}"
         }
-        for ((definition, values) in keys) add(definition.name, id, values)
+        if (building?.targetHistory == type.typeId.objectId) changed(id)
+        for ((definition, values) in keys) add(active(definition.name), id, values)
     }
 
-    fun add(name: String, id: VersionId, keys: Set<IndexKey>) {
-        val map = postings(name)
+    fun add(physical: String, id: VersionId, keys: Set<IndexKey>) {
+        val map = postings(physical)
         val revision = VersionKeyType.encode(id)
         val reversePrefix = byteArrayOf(1) + revision
         for (key in keys) {
@@ -76,23 +118,27 @@ internal class MVSecondaryIndexes(private val transaction: Transaction) {
     }
 
     fun remove(id: VersionId) {
-        if (definitions.isEmpty()) return
+        if (building != null) changed(id)
+        for (name in definitions.keys) removeFrom(active(name), id)
+    }
+
+    fun removeFrom(physical: String, id: VersionId) {
         val revision = VersionKeyType.encode(id)
         val prefix = byteArrayOf(1) + revision
-        for (name in definitions.keys) {
-            val map = postings(name)
-            for (entry in matching(map, prefix).toList()) {
-                map.remove(forwardPrefix(entry.copyOfRange(prefix.size, entry.size)) + revision)
-                map.remove(entry)
-            }
+        val map = postings(physical)
+        for (entry in matching(map, prefix).toList()) {
+            map.remove(forwardPrefix(entry.copyOfRange(prefix.size, entry.size)) + revision)
+            map.remove(entry)
         }
     }
 
-    fun prepare(definition: IndexDefinition, replace: Boolean) {
-        check((definition.name in definitions) == replace) {
-            if (replace) "Unknown index ${definition.name}" else "Index ${definition.name} already exists"
-        }
-        if (replace) drop(definition.name)
+    fun create(definition: IndexDefinition, generation: String) {
+        check(definition.name !in definitions) { "Index ${definition.name} already exists" }
+        generations[definition.name] = generation
+        publish(definition)
+    }
+
+    private fun publish(definition: IndexDefinition) {
         val bytes = ByteArrayOutputStream()
         StreamDataSink(bytes).use {
             it.putUuid(definition.targetHistory)
@@ -104,13 +150,14 @@ internal class MVSecondaryIndexes(private val transaction: Transaction) {
 
     fun drop(name: String) {
         require(name in definitions) { "Unknown index $name" }
-        val map = postings(name)
-        // TransactionMap.clear bypasses undo logging. Individual removals can be rolled back.
-        map.keyIterator(null).forEachRemaining { map.remove(it) }
+        generations.remove(name)
         catalog.remove(name)
     }
 
-    private companion object {
-        val EMPTY = byteArrayOf()
+    companion object {
+        const val GENERATION_PREFIX = "hardgraph.index-generation."
+        private const val JOURNAL = "hardgraph.index-journal"
+        const val PENDING = "hardgraph.index-pending"
+        private val EMPTY = byteArrayOf()
     }
 }

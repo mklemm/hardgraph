@@ -5,6 +5,11 @@
 
 package net.codesup.hardgraph.store
 
+import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.nio.file.Path
 import java.util.UUID
 import kotlin.test.*
@@ -156,6 +161,142 @@ class SecondaryIndexTest {
                 assertTrue(it.lookupIndex("words", IndexKey.text("one")).isEmpty())
                 assertEquals(listOf(ids[0]), it.lookupIndex("words", IndexKey.text("ONE")))
             }
+        }
+    }
+
+    @Test
+    fun onlineReplacementReconcilesWritesDeletesAndCollectionAcrossBothSnapshots() {
+        val path = directory.resolve("online.mv")
+        val interrupted = directory.resolve("interrupted.mv")
+        val replacement = ProviderId("contact.upper")
+        val backfill = CountDownLatch(1)
+        val resumeBackfill = CountDownLatch(1)
+        val replay = CountDownLatch(1)
+        val resumeReplay = CountDownLatch(1)
+        val extracted = AtomicInteger()
+        val base = IndexKey.text("base")
+
+        MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore {
+                contacts()
+                indexProvider(replacement, Contact::class, ProviderId("uppercase")) {
+                    if (extracted.incrementAndGet() == 257) {
+                        backfill.countDown()
+                        check(resumeBackfill.await(15, TimeUnit.SECONDS))
+                    }
+                    if (it.name == "during scan") {
+                        replay.countDown()
+                        check(resumeReplay.await(15, TimeUnit.SECONDS))
+                    }
+                    listOf(IndexKey.text(it.name.uppercase()))
+                }
+            }
+            store.createIndex("words", words)
+            val original = store.session().use { session ->
+                List(260) { session.put(Contact("base")) }.also { session.commit() }
+            }
+            val executor = Executors.newSingleThreadExecutor()
+            val spanning = store.session()
+            try {
+                val started = CountDownLatch(1)
+                val task = executor.submit {
+                    started.countDown()
+                    store.rebuildIndex("words", replacement)
+                }
+                assertTrue(started.await(10, TimeUnit.SECONDS))
+                spanning.put(Contact("orphan"), topLevel = false)
+                spanning.commit()
+                assertTrue(backfill.await(10, TimeUnit.SECONDS))
+                val added = store.session().use { session ->
+                    assertEquals(original.sorted(), session.lookupIndex("words", base))
+                    session.delete(original.first())
+                    session.put(Contact("during scan")).also { session.commit() }
+                }
+                store.session().use { session ->
+                    session.delete(original.last())
+                    session.put(Contact("rolled back"))
+                    session.rollback()
+                }
+                assertEquals(1L, store.collectGarbage())
+
+                // A synced file image with a committed shadow batch and journal, before cleanup or activation.
+                Files.copy(path, interrupted)
+                resumeBackfill.countDown()
+                assertTrue(replay.await(10, TimeUnit.SECONDS))
+                store.session().use { session ->
+                    assertEquals(listOf(added), session.lookupIndex("words", IndexKey.text("during")))
+                    session.delete(added)
+                    session.put(Contact("during replay"))
+                    session.commit()
+                }
+                resumeReplay.countDown()
+                task.get(15, TimeUnit.SECONDS)
+            } finally {
+                spanning.close()
+                resumeBackfill.countDown()
+                resumeReplay.countDown()
+                executor.shutdownNow()
+            }
+        }
+
+        MVStoreByteStore(interrupted).use { bytes ->
+            val store = bytes.objectStore { contacts() }
+            bytes.session().use { assertEquals(words, it.indexes().single().extractor) }
+            store.session().use { session ->
+                for (word in listOf("base", "orphan", "during", "rolled", "BASE")) {
+                    val key = IndexKey.text(word)
+                    val expected = session.query<Contact> { _, _, value -> key in words(value) }.map { it.first }.sorted()
+                    assertEquals(expected, session.lookupIndex("words", key))
+                }
+                assertEquals(1, session.lookupIndex("words", IndexKey.text("during")).size)
+            }
+            store.rebuildIndex("words")
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore { contacts() }
+            bytes.session().use { assertEquals(replacement, it.indexes().single().extractor) }
+            store.session().use { session ->
+                for (word in listOf("BASE", "base", "ORPHAN", "ROLLED BACK", "DURING SCAN", "DURING REPLAY")) {
+                    val expected = session.query<Contact> { _, _, value -> value.name.uppercase() == word }.map { it.first }.sorted()
+                    assertEquals(expected, session.lookupIndex("words", IndexKey.text(word)))
+                }
+                assertEquals(259, session.lookupIndex("words", IndexKey.text("BASE")).size)
+                assertEquals(1, session.lookupIndex("words", IndexKey.text("DURING REPLAY")).size)
+            }
+        }
+    }
+
+    @Test
+    fun reopenAfterActivationReclaimsRetiredGenerationAndKeepsPublishedDefinition() {
+        val path = directory.resolve("activated.mv")
+        val replacement = ProviderId("contact.upper")
+        val generation = MVSecondaryIndexes.GENERATION_PREFIX + UUID.randomUUID()
+        val id = MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore { contacts() }
+            store.createIndex("words", words)
+            val id = store.session().use { session -> session.put(Contact("one")).also { session.commit() } }
+            // Stop at the durable cutover boundary, before the rebuild worker reclaims retired maps.
+            bytes.session().use { worker ->
+                worker.indexes.begin("words", generation)
+                worker.indexes.add(generation, id, setOf(IndexKey.text("ONE")))
+                worker.commit()
+            }
+            bytes.session().use { worker ->
+                val definition = worker.indexes().single().copy(extractor = replacement)
+                worker.indexes.activate(definition, generation)
+                worker.commit()
+            }
+            id
+        }
+        MVStoreByteStore(path).use { bytes ->
+            bytes.session().use {
+                assertEquals(replacement, it.indexes().single().extractor)
+                assertEquals(listOf(id), it.lookupIndex("words", IndexKey.text("ONE")))
+                assertTrue(it.lookupIndex("words", IndexKey.text("one")).isEmpty())
+            }
+        }
+        org.h2.mvstore.MVStore.Builder().fileName(path.toString()).readOnly().open().use { file ->
+            assertEquals(listOf(generation), file.mapNames.filter { it.startsWith(MVSecondaryIndexes.GENERATION_PREFIX) })
         }
     }
 

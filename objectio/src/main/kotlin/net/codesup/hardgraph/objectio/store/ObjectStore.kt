@@ -39,11 +39,14 @@ class ObjectStore internal constructor(
             require(current == null || current.targetHistory == definition.targetHistory) { "Different target history for index $name" }
             require(current?.extractor != id || current.keyFormat == definition.keyFormat) { "Changed key format for provider $id" }
             definition
-        }, extractor = { definition, session ->
+        }, publishSchema = { definition, session ->
             val provider = checkNotNull(classRegistry.indexProvider(definition.extractor))
             val reader = CodecContext(classRegistry, codecRegistry, session)
             reader.storeClassLayout(classRegistry.layoutFor(provider.target))
             reader.schemaChanges.revisions.forEach(reader::writeLayout)
+        }, extractor = { definition, session ->
+            val provider = checkNotNull(classRegistry.indexProvider(definition.extractor))
+            val reader = CodecContext(classRegistry, codecRegistry, session)
             val keys = { revision: VersionId, row: StoredObject ->
                 provider.extract(classRegistry, revision, row) { reader.load(revision, provider.target) }
             }

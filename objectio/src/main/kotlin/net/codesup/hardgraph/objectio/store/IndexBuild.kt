@@ -5,9 +5,10 @@
 
 package net.codesup.hardgraph.objectio.store
 
-/** Supplies a backend with the definition and a revision reader for one exclusive index build. */
+/** Supplies a backend with the definition and a revision reader for one index build. */
 class IndexBuild internal constructor(
     val name: String,
     val definition: (current: IndexDefinition?) -> IndexDefinition,
+    val publishSchema: (IndexDefinition, ByteStoreSession) -> Unit,
     val extractor: (IndexDefinition, ByteStoreSession) -> (VersionId, StoredObject) -> Set<IndexKey>,
 )
