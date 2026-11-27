@@ -14,5 +14,6 @@ import kotlin.reflect.KClass
  *
  */
 interface CodecStrategy {
+    /** Selects the factory that supplies class codecs for [kClass]. */
     fun <T : Any> factory(kClass: KClass<T>):CodecFactory<T>
 }

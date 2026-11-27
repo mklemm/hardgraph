@@ -34,12 +34,14 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
         previousName = name
     }
 
+    /** Applies [configure] to the property's wire type and its nested type arguments. */
     fun type(configure: TypeRefLayoutBuilder.() -> Unit) = edge.configure()
 
     var typeKind: TypeKind?
         get() = edge.typeKind
         set(value) { edge.typeKind = value }
 
+    /** Stores the target's history ID and resolves it to the latest visible revision when reading. */
     fun softReference() = edge.softReference()
 
     /** Shorthand for configuring a kind at a nested argument path. */
@@ -51,6 +53,10 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
         kind(kind, *path)
     }
 
+    /**
+     * Resolves the property's wire type, declared type and stable identity against the predecessor layout,
+     * if present.
+     */
     fun build(): PropertyLayout<P, T> {
         val fields = predecessor?.layout?.propertyLayouts.orEmpty()
         val current = fields.singleOrNull { it.name == property.name }
@@ -72,6 +78,7 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
     }
 }
 
+/** Creates a primitive or current class layout reference for [kClass] with the requested nullability. */
 fun <T : Any> ClassRegistryBuilder.createTypeRef(kClass: KClass<T>, isNullable: Boolean): TypeRef<T> {
     return idFor(kClass)?.let { TypeRef(it, isNullable, TypeKind.Primitive) } ?: classLayoutBuilder(kClass).let {
         require(it.historicClassName == null) { "Current layout refers to read-only binding ${kClass.java.name}" }

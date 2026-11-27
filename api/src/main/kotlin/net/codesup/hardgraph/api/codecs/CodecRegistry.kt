@@ -16,6 +16,10 @@ class CodecRegistry internal constructor(
     private val entries: Map<VersionId, ClassValueCodec<*>>,
     private val builder: CodecRegistryBuilder,
 ) {
+    /**
+     * Returns the codec for this exact [layout], creating a deferred historical codec on demand, or null if
+     * unavailable.
+     */
     fun <T : Any> find(layout: ClassLayout<T>): ClassValueCodec<T>? = entries.findCodec(layout)
         ?: if (builder.classRegistry.isDeferredLayout(layout)) builder.getOrCreateCodec(layout) else null
 

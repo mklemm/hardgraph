@@ -51,6 +51,8 @@ private fun compareUuid(left: UUID, right: UUID): Int {
     return if (high != 0) high else java.lang.Long.compareUnsigned(left.leastSignificantBits, right.leastSignificantBits)
 }
 
+/** Writes the history UUID followed by the revision UUID and returns this sink. */
 fun DataSink.putVersionId(value: VersionId): DataSink = putUuid(value.objectId).putUuid(value.revisionId)
 
+/** Reads the history and revision UUIDs in the order written by [putVersionId]. */
 fun DataSource.getVersionId(): VersionId = VersionId(getUuid(), getUuid())

@@ -15,6 +15,7 @@ import kotlin.reflect.KClass
  *
  */
 interface ObjectBuilderStrategy {
+    /** Selects the factory that constructs instances of [kClass] during decoding. */
     fun <T: Any> factory(kClass: KClass<T>): ObjectBuilderFactory<T>
 }
 

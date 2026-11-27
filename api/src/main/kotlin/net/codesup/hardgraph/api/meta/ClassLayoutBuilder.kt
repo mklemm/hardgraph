@@ -85,15 +85,18 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     private var builderId: ProviderId? = null
     private var identityId: ProviderId? = null
 
+    /** Selects the codec factory registered under [id] for this layout. */
     fun codecProvider(id: ProviderId) {
         useStoredContent = false
         codecFactory = null
         codecId = id
     }
+    /** Selects the object builder factory registered under [id] for decoding this layout. */
     fun builderProvider(id: ProviderId) {
         objectBuilderFactory = null
         builderId = id
     }
+    /** Selects the identity manager registered under [id] for instances of this layout. */
     fun identityProvider(id: ProviderId) {
         identityManager = null
         identityId = id
@@ -194,6 +197,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         builderProvider(builderId)
     }
 
+    /** Uses [factory] to describe and encode this layout and registers its provider ID when present. */
     fun setCodecFactory(factory: CodecFactory<T>): ClassLayoutBuilder<T> {
         useStoredContent = false
         codecId = factory.providerId
@@ -202,6 +206,10 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         return this
     }
 
+    /**
+     * Uses [factory] to select persistent properties and construct decoded instances. Registers its
+     * provider ID when present.
+     */
     fun setObjectBuilderFactory(factory: ObjectBuilderFactory<T>): ClassLayoutBuilder<T> {
         builderId = factory.providerId
         builderId?.let { registryBuilder.registerBuilderFactory(it, kClass, factory) }
@@ -209,12 +217,17 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         return this
     }
 
+    /** Sets the class's default storage kind. Configure soft references on individual properties or content slots. */
     fun kind(typeKind: TypeKind): ClassLayoutBuilder<T> {
         require(typeKind != TypeKind.SoftReferenceType) { "Configure soft references on a property" }
         this.typeKind = typeKind
         return this
     }
 
+    /**
+     * Configures the declared [property] and returns its builder. Configure inherited properties on their
+     * declaring class.
+     */
     fun <V : Any> property(
         property: KProperty1<T, V?>,
         block: PropertyLayoutBuilder<T, out V>.() -> Unit
@@ -227,6 +240,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
 
     private var customFormat: PayloadEncoding.Codec? = null
 
+    /** Identifies the wire format of the custom encoder or decoder by [id] and [version] for subsequent binding. */
     fun codecFormat(id: String, version: UInt = 1u) {
         customFormat = PayloadEncoding.Codec(id, version)
     }
@@ -241,14 +255,20 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         }
     }
 
+    /**
+     * Overrides the function that writes this class's payload. Pair with [codecFormat] to identify the
+     * custom format.
+     */
     fun encoder(block: Encoder<T>) {
         customEncoder = block
     }
 
+    /** Overrides the function that reads this class's payload. Pair with [codecFormat] to identify the custom format. */
     fun decoder(block: Decoder<T>) {
         customDecoder = block
     }
 
+    /** Uses [identityManager] to obtain and assign revision IDs and registers its provider ID when present. */
     fun identityManager(identityManager: IdentityManager<T>): ClassLayoutBuilder<T> {
         identityId = identityManager.providerId
         identityId?.let { registryBuilder.identityProvider(it, kClass) { identityManager } }

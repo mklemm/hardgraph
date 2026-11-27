@@ -17,6 +17,7 @@ import java.io.OutputStream
  *
  */
 class StreamDataSink(val output: OutputStream): AutoCloseable, DataSink by DataOutputDataSink(DataOutputStream(output)) {
+    /** Closes the underlying output stream. */
     override fun close() {
         output.close()
     }

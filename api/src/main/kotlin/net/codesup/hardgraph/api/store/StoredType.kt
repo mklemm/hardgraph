@@ -16,6 +16,7 @@ data class StoredType(
     val typeId: VersionId,
     val arguments: List<StoredTypeRef> = emptyList(),
 ) {
+    /** Builds sequence or map arguments, placing the map key before its value when [mapKeyType] is supplied. */
     constructor(typeId: VersionId, elementType: StoredTypeRef?, mapKeyType: StoredTypeRef? = null) :
         this(typeId, listOfNotNull(mapKeyType, elementType)) {
         require(mapKeyType == null || elementType != null) { "A stored map requires a value type" }

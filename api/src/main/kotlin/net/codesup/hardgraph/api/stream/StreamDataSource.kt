@@ -17,6 +17,7 @@ import java.io.InputStream
  *
  */
 class StreamDataSource(val input: InputStream) : AutoCloseable, DataSource by DataInputDataSource(DataInputStream(input)) {
+    /** Closes the underlying input stream. */
     override fun close() {
         input.close()
     }

@@ -31,6 +31,7 @@ abstract class ContentClassValueCodec<C : Any>(
 ) : ClassValueCodec<C> {
     private val root = (supportedClassLayout.payloadEncoding as PayloadEncoding.Content).root
 
+    /** Checks the enclosing class's generic [arguments] before binding content slots for either encoding or decoding. */
     protected open fun validateArguments(arguments: List<CodecArgument<*>>) {}
 
     private fun bind(context: CodecContext, arguments: List<CodecArgument<*>>): Content<CodecArgument<*>> {
@@ -41,6 +42,7 @@ abstract class ContentClassValueCodec<C : Any>(
     final override fun encode(context: CodecContext, value: C, sink: DataSink, arguments: List<CodecArgument<*>>) =
         encodeContent(context, value, sink, bind(context, arguments))
 
+    /** Writes [value] using the bound [content] tree. Emit its groups in order and prefix each repeat with its count. */
     protected abstract fun encodeContent(context: CodecContext, value: C, sink: DataSink, content: Content<CodecArgument<*>>)
 
     final override fun decode(context: CodecContext, id: VersionId, source: DataSource, arguments: List<CodecArgument<*>>): C =

@@ -18,6 +18,7 @@ import java.util.UUID
  * @author Mirko Klemm 2026-11-20
  */
 class ByteBufferDataSource(private val buffer: ByteBuffer) : DataSource {
+    /** Reads from the start of [bytes] using a big-endian buffer backed by that array. */
     constructor(bytes: ByteArray) : this(ByteBuffer.wrap(bytes))
 
     val remaining: Int get() = buffer.remaining()

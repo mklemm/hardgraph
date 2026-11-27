@@ -9,11 +9,14 @@ import net.codesup.hardgraph.api.store.VersionId
 import kotlin.reflect.KClass
 
 /**
+ * Looks up [T] by its Kotlin qualified name using [Class.forName]. The name must be a JVM binary name.
+ *
  * @author Mirko Klemm 2026-11-23
  *
  */
 inline fun <reified T : Any> loadClass(): KClass<T> = loadClass(T::class.qualifiedName!!)
 
+/** Loads the JVM class with binary name [qualifiedName] using [Class.forName] and returns its Kotlin class. */
 fun <T : Any> loadClass(qualifiedName: String): KClass<T> = Class.forName(qualifiedName).kotlin as KClass<T>
 
 /**

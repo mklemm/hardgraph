@@ -56,6 +56,7 @@ class ClassLayout<T : Any>(
         else -> 0
     }
 
+    /** Uses this layout's configured factory to build its codec with [codecRegistryBuilder]. */
     fun createCodec(codecRegistryBuilder: CodecRegistryBuilder): ClassValueCodec<T> =
         codecFactory.createCodec(codecRegistryBuilder, this)
 

@@ -14,10 +14,12 @@ interface ByteStore: AutoCloseable {
 
     /** Publishes a complete index atomically. The previous definition survives a failed replacement. */
     fun buildIndex(build: IndexBuild, replace: Boolean): Unit = throw UnsupportedOperationException("Secondary indexes unavailable")
+    /** Removes the named secondary index and its lookup data. Call outside open sessions. */
     fun dropIndex(name: String): Unit = throw UnsupportedOperationException("Secondary indexes unavailable")
 
     /** Reads a committed overview of the object, schema and active index data. */
     fun statistics(): StoreStatistics = throw UnsupportedOperationException("Store statistics unavailable")
 
+    /** Opens a transaction spanning the object and metadata partitions. Close it after use. */
     fun session(): ByteStoreSession
 }

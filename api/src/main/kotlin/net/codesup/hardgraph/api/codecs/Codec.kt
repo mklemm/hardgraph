@@ -20,6 +20,11 @@ val inlineObjectId = VersionId.bootstrap(java.util.UUID(0, 0))
 interface Codec<T : Any> {
     val valueClass: KClass<T>
 
+    /** Writes one [value] to [sink] using the supplied generic [arguments]. Nested graph writes use [context]. */
     fun encode(context: CodecContext, value: T, sink: DataSink, arguments: List<CodecArgument<*>> = emptyList())
+    /**
+     * Reads one value from [source] with the supplied generic [arguments]. For a stored record, [id]
+     * identifies its exact revision.
+     */
     fun decode(context: CodecContext, id: VersionId, source: DataSource, arguments: List<CodecArgument<*>> = emptyList()): T
 }

@@ -61,6 +61,7 @@ class ObjectStore internal constructor(
     /** Atomically rebuilds a named index using its current or an explicitly selected provider. */
     fun rebuildIndex(name: String, provider: ProviderId? = null) = buildIndex(name, provider, true)
 
+    /** Removes the named secondary index. Call outside any open session. */
     fun dropIndex(name: String) = byteStore.dropIndex(name)
 
     private fun buildIndex(name: String, requested: ProviderId?, replace: Boolean) {

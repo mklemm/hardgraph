@@ -37,7 +37,12 @@ interface CodecFactory<T : Any> : LayoutComponent {
      */
     fun useDeclaredType(declared: CodecArgument<T>, runtimeClass: KClass<*>, runtimeRegistered: Boolean): Boolean = false
 
+    /**
+     * Describes the wire payload this factory reads and writes for [type]. The descriptor is persisted with
+     * the layout.
+     */
     fun payloadEncoding(type: KClass<T>): PayloadEncoding
 
+    /** Builds the codec for [classLayout]. Use [codecRegistryBuilder] to resolve codecs for dependent layouts. */
     fun createCodec(codecRegistryBuilder: CodecRegistryBuilder, classLayout: ClassLayout<T>): ClassValueCodec<T>
 }

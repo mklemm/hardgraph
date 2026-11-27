@@ -32,6 +32,7 @@ class PropertyLayout<P : Any, T : Any>(
     val previousName: String? = null,
     val storedName: String = prop.name,
 ) {
+    /** Builds a property layout from its reflected declaration and resolved wire [type]. */
     constructor(prop: KProperty1<P, T?>, type: TypeRef<T>, declaredType: TypeBound = type.toStoredTypeRef().asInvariantDeclaration(),
                 localId: UUID = UUID.randomUUID(), previousName: String? = null) :
         this(prop, TypeRefLayout(type), declaredType, localId = localId, previousName = previousName)
@@ -41,5 +42,9 @@ class PropertyLayout<P : Any, T : Any>(
 
     val type: TypeRef<T> get() = typeLayout.type
 
+    /**
+     * Captures this property's stored name, stable identity, wire type and declaration metadata for schema
+     * publication.
+     */
     fun toStoreVersion() = StoredPropertyLayout(storedName, type.toStoredTypeRef(), declaredType, visibility, isVar, localId, previousName)
 }

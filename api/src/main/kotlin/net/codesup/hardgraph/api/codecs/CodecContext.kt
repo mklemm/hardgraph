@@ -53,6 +53,7 @@ class CodecContext internal constructor(
         builder.instanceUnderConstruction?.let { readCache.publish(id, it) }
     }
 
+    /** Resolves the class codec registered for [kClass] in this context. */
     fun <T : Any> getCodecByClass(kClass: KClass<T>): ClassValueCodec<T> =
         resolver.codecFor(kClass)
 
@@ -77,14 +78,18 @@ class CodecContext internal constructor(
     internal fun <T : Any> forRuntimeId(argument: CodecArgument<T>, typeId: VersionId) =
         resolver.forRuntimeId(argument, typeId)
 
+    /** Stores a nested object using its runtime class and identity manager and returns its revision ID. */
     fun store(value: Any): VersionId =
         writer.store(this, value)
 
+    /** Stores the nested [value] under the explicit revision [id] in this transaction. */
     fun store(id: VersionId, value: Any): VersionId =
         writer.store(this, value, id)
 
+    /** Stores [value] using the declared layout and generic arguments in [type]. */
     fun <T : Any> store(value: T, type: TypeRef<T>): VersionId = writer.storeBound(this, value, resolver.bind(type))
 
+    /** Stores [value] using [codec] and its bound [arguments], returning the nested object's revision ID. */
     fun <T : Any> store(value: T, codec: ClassValueCodec<T>, arguments: List<CodecArgument<*>> = emptyList()): VersionId =
         writer.storeBound(this, value, resolver.bindClassCodec(codec, arguments))
 
@@ -105,11 +110,14 @@ class CodecContext internal constructor(
 
     internal fun <T : Any> find(id: VersionId, kClass: KClass<T>): T? = reader.find(this, id, kClass)
 
+    /** Loads [id] using its stored layout, checking that its runtime class is compatible with [kClass]. */
     fun <T : Any> load(id: VersionId, kClass: KClass<T>): T = reader.load(this, id, kClass)
 
+    /** Loads [id] against the supplied [codec] and concrete [arguments]. */
     fun <T : Any> load(id: VersionId, codec: ClassValueCodec<T>, arguments: List<CodecArgument<*>> = emptyList()): T =
         reader.load(this, id, codec, arguments)
 
+    /** Loads [id] against the declared binding in [type], including its type arguments. */
     fun <T : Any> load(id: VersionId, type: TypeRef<T>): T = reader.load(this, id, type)
 
     internal fun <T : Any> loadReference(id: VersionId, declared: CodecArgument<T>): T =
@@ -117,14 +125,19 @@ class CodecContext internal constructor(
 
     internal fun requireLatestId(objectId: UUID): VersionId = reader.requireLatestId(objectId)
 
+    /** Decodes records in this partition and returns each revision and value accepted by [predicate]. */
     fun <T : Any> query(predicate: (StoredType, VersionId, T) -> Boolean): List<Pair<VersionId, T>> =
         reader.query(this, predicate)
 
+    /** Reads all revisions of the registered layout for [kClass], across generic instantiations. */
     fun <T : Any> findAll(kClass: KClass<T>): List<Pair<VersionId, T>> = reader.findAll(this, kClass)
 
+    /** Reads revisions matching both the layout ID and the complete argument tree in [type]. */
     fun <T : Any> findAll(type: StoredType): List<Pair<VersionId, T>> = reader.findAll(this, type)
 
+    /** Reads revisions of [layoutId] across all stored type argument bindings. */
     fun <T : Any> findAllByLayout(layoutId: VersionId): List<Pair<VersionId, T>> = reader.findAllByLayout(this, layoutId)
 
+    /** Runs [block] with this codec context as its receiver in the current transaction. */
     operator fun <T> invoke(block: CodecContext.() -> T): T = block()
 }

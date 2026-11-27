@@ -15,6 +15,10 @@ class CodecRegistryBuilder internal constructor(val classRegistry: ClassRegistry
     private val constructing = mutableSetOf<VersionId>()
     private var initialized = false
 
+    /**
+     * Returns the cached codec for [layout] or constructs it through the layout's factory. Recursive
+     * construction of the same codec fails.
+     */
     @Synchronized
     fun <T : Any> getOrCreateCodec(layout: ClassLayout<T>): ClassValueCodec<T> {
         entries.findCodec(layout)?.let { return it }

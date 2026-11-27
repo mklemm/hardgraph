@@ -111,9 +111,11 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
 
     internal val identityProviders = ProviderTable<IdentityManager<*>>("identity manager")
 
+    /** Makes [create] available under [id] when a layout of [type] selects that codec provider. */
     fun <T : Any> codecProvider(id: ProviderId, type: KClass<T>, create: (KClass<T>) -> CodecFactory<T>) =
         codecProviders.register(id, type, create)
 
+    /** Makes [create] available under [id] when a layout of [type] selects that object builder provider. */
     fun <T : Any> builderProvider(id: ProviderId, type: KClass<T>, create: (KClass<T>) -> ObjectBuilderFactory<T>) =
         builderProviders.register(id, type, create)
 
@@ -134,12 +136,15 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         return codecId to builderId
     }
 
+    /** Makes [create] available under [id] when a layout of [type] selects that identity provider. */
     fun <T : Any> identityProvider(id: ProviderId, type: KClass<T>, create: (KClass<T>) -> IdentityManager<T>) =
         identityProviders.register(id, type, create)
 
     /** A strategy can serve multiple target classes, including historical replacements. */
     fun codecProvider(id: ProviderId, strategy: CodecStrategy) = codecProviders.register(id) { strategy.factory(it) }
+    /** Registers [strategy] under [id] so stored layouts can obtain a builder factory for their bound class. */
     fun builderProvider(id: ProviderId, strategy: ObjectBuilderStrategy) = builderProviders.register(id) { strategy.factory(it) }
+    /** Registers [factory] under [id] so stored layouts can obtain the selected identity manager. */
     fun identityProvider(id: ProviderId, factory: IdentityManagerFactory) =
         identityProviders.register(id) { factory.identityManager<Any>() }
 
@@ -165,38 +170,50 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         return builder as ClassLayoutBuilder<T>
     }
 
+    /** Sets the default identity manager factory and registers its provider ID when present. */
     fun identityManagerFactory(identityManagerFactory: IdentityManagerFactory): ClassRegistryBuilder {
         identityManagerFactory.providerId?.let { identityProvider(it, identityManagerFactory) }
         this.identityManagerFactory = identityManagerFactory
         return this
     }
 
+    /** Sets the default strategy for selecting the builder factory used to reconstruct a class. */
     fun objectBuilderStrategy(objectBuilderStrategy: ObjectBuilderStrategy): ClassRegistryBuilder {
         this.objectBuilderStrategy = objectBuilderStrategy
         return this
     }
 
+    /** Sets the default strategy for selecting a class's codec factory. */
     fun codecStrategy(codecStrategy: CodecStrategy): ClassRegistryBuilder {
         this.codecStrategy = codecStrategy
         return this
     }
 
+    /**
+     * Registers [kClass] with hard references as its default storage kind. Supply [fixedId] to specify the
+     * layout history ID.
+     */
     fun <T : Any> referenceClass(kClass: KClass<T>, fixedId:UUID? = null, block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
         classLayoutBuilder(kClass, fixedId).kind(TypeKind.ReferenceType).apply(block)
 
+    /** Registers [T] as a reference class and applies [block] to its layout builder. */
     inline fun <reified T : Any> referenceClass(fixedId: UUID? = null, noinline block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
         referenceClass(T::class, fixedId, block)
 
+    /** Registers each class with hard references as its default and applies [block] to each layout. */
     fun referenceClasses(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit = {}): Unit {
         kClasses.forEach { kClass -> referenceClass(kClass, null, block) }
     }
 
+    /** Registers [kClass] for inline storage. Supply [fixedId] to specify the layout history ID. */
     fun <T : Any> valueClass(kClass: KClass<T>, fixedId: UUID? = null, block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
         classLayoutBuilder(kClass, fixedId).kind(TypeKind.ValueType).apply(block)
 
+    /** Registers [T] as an inline value and applies [block] to its layout builder. */
     inline fun <reified T : Any> valueClass(fixedId: UUID? = null, noinline block: ClassLayoutBuilder<T>.() -> Unit = {}): ClassLayoutBuilder<T> =
         valueClass(T::class, fixedId, block)
 
+    /** Registers each class for inline storage and applies [block] to each layout. */
     fun valueClasses(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit = {}) {
         kClasses.forEach { kClass ->
             val cls = kClass as KClass<Any>
@@ -204,6 +221,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         }
     }
 
+    /** Registers the scalar formats in [block] and uses each class's current scalar codec for inline values. */
     fun simpleValueClasses(block: SimpleCodecRegistry.() -> Unit) {
         registerSimpleCodecs(block, TypeKind.ValueType)
     }
@@ -226,6 +244,10 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
     private fun <T : Any> registerSimpleProvider(codec: SimpleCodecRegistry.SimpleCodec<T>) =
         codecProvider(requireNotNull(codec.encoding.scalarFormat).providerKey, codec.type) { SimpleCodecAdapterFactory(codec) }
 
+    /**
+     * Registers the scalar formats in [block] and stores instances of their classes as separately
+     * referenced records.
+     */
     fun simpleReferenceClasses(block: SimpleCodecRegistry.() -> Unit) {
         registerSimpleCodecs(block, TypeKind.ReferenceType)
     }
@@ -242,16 +264,23 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
             .setCodecFactory(SimpleCodecAdapterFactory(codec))
     }
 
+    /**
+     * Configures the layout of [kClass] with its existing or inferred storage kind and optional history ID
+     * [fixedId].
+     */
     fun <T : Any> type(kClass: KClass<T>, fixedId: UUID? = null, block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
         classLayoutBuilder(kClass, fixedId).apply(block)
 
+    /** Configures the layout of [T] with its existing or inferred storage kind. */
     inline fun <reified T : Any> type(fixedId: UUID? = null, noinline block: ClassLayoutBuilder<T>.() -> Unit): ClassLayoutBuilder<T> =
         type(T::class, fixedId, block)
 
+    /** Applies [block] to each class using its existing or inferred storage kind. */
     fun types(vararg kClasses: KClass<*>, block: ClassLayoutBuilder<*>.() -> Unit) {
         kClasses.forEach { kClass -> type(kClass, null, block) }
     }
 
+    /** Resolves the configured model and its discoverable dependencies into a runtime registry. */
     fun build(): ClassRegistry = build(discoverWriteClasses = true)
 
     internal fun build(discoverWriteClasses: Boolean): ClassRegistry {

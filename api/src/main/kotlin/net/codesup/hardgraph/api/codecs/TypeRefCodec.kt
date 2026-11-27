@@ -22,6 +22,7 @@ import kotlin.reflect.full.cast
 /** Applies a type reference's storage and nullability rules to a value codec. */
 sealed class TypeRefCodec {
 
+    /** Writes [input] according to the bound storage kind in [value], adding a presence marker for a nullable slot. */
     fun <T : Any> encode(context: CodecContext, value: CodecArgument<T>, input: T?, sink: DataSink) {
         if (value.type.isNullable) {
             sink.nullable(input) { encodeValue(context, value, it, this) }
@@ -34,13 +35,16 @@ sealed class TypeRefCodec {
     fun <T : Any> encodeChecked(context: CodecContext, value: CodecArgument<T>, input: Any?, sink: DataSink) =
         encode(context, value, input?.let(value.codec.valueClass::cast), sink)
 
+    /** Reads a slot using the bound storage kind in [value], returning null for an absent nullable value. */
     fun <T : Any> decode(context: CodecContext, value: CodecArgument<T>, source: DataSource): T? =
         if (value.type.isNullable) source.nullable { decodeValue(context, value, this) } else decodeValue(context, value, source)
 
     internal fun <T : Any> decodeSlot(context: CodecContext, argument: CodecArgument<T>, source: DataSource): DecodedValue<T> =
         DecodedValue(argument, decode(context, argument, source))
 
+    /** Writes the body of a present slot after the caller has handled its nullability. */
     protected abstract fun <T : Any> encodeValue(context: CodecContext, value: CodecArgument<T>, input: T, sink: DataSink)
+    /** Reads the body of a present slot after the caller has handled its nullability. */
     protected abstract fun <T : Any> decodeValue(context: CodecContext, value: CodecArgument<T>, source: DataSource): T
 
     companion object {

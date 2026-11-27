@@ -103,6 +103,7 @@ class ServerSession internal constructor(
     private fun <T : Any> obtainId(layout: ClassLayout<T>, value: Any): VersionId =
         layout.identityManager.obtainId(layout.kClass.cast(value))
 
+    /** Closes the underlying byte-store session and releases cached object instances. */
     override fun close() {
         try {
             storeSession.close()

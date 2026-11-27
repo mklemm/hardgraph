@@ -16,6 +16,8 @@ import net.codesup.hardgraph.api.store.VersionId
  *
  */
 interface IdentityManager<in T:Any> : LayoutComponent {
+    /** Returns the revision ID to use when storing [any]. Repeated calls for the same instance must agree. */
     fun obtainId(any: T): VersionId
+    /** Associates a decoded instance with [id] so subsequent writes can recover its stored identity. */
     fun assignId(any: T, id: VersionId)
 }

@@ -12,5 +12,6 @@ interface TypedByteStoreFactory<O : ByteStoreOptions> : ByteStoreFactory {
     /** Runtime type used by the bootstrap to select this provider and check the options before opening. */
     val optionsType: Class<O>
 
+    /** Opens a byte store at [path] using the provider-specific [options]. The caller owns the returned store. */
     fun open(path: Path, options: O): ByteStore
 }

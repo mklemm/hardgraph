@@ -12,6 +12,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 class StoreMaintenance {
     private val permits = Semaphore(Int.MAX_VALUE, true)
 
+    /**
+     * Opens a session under a shared permit. The session must invoke the supplied callback when it ends to
+     * release the permit.
+     */
     fun <T> openSession(open: (onEnd: () -> Unit) -> T): T {
         permits.acquire()
         val active = AtomicBoolean(true)
@@ -24,6 +28,7 @@ class StoreMaintenance {
         }
     }
 
+    /** Waits for open sessions to end, runs [action] with exclusive access, and returns its result. */
     fun <T> exclusive(action: () -> T): T {
         permits.acquire(Int.MAX_VALUE)
         try {

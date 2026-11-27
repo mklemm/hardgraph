@@ -25,5 +25,6 @@ data class StoredClassLayout(
         }
     }
 
+    /** Returns whether the persisted layout structures differ, independently of the revision IDs. */
     fun hasChanges(other: StoredClassLayout) = layout != other.layout
 }

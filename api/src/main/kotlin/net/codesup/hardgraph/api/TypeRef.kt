@@ -17,6 +17,7 @@ data class TypeRef<T : Any>(
     val typeKind: TypeKind?,
     val arguments: List<TypeRef<*>> = emptyList(),
 ) {
+    /** Refers to one exact layout revision with the supplied storage kind, nullability and type arguments. */
     constructor(typeId: VersionId, isNullable: Boolean, typeKind: TypeKind, arguments: List<TypeRef<*>> = emptyList()) :
         this(TypeRefTarget.Layout(typeId), isNullable, typeKind, arguments)
 

@@ -29,9 +29,13 @@ class TypeRefLayoutBuilder internal constructor() {
         for (index in path) edge = edge.child(index)
         edge.typeKind = kind
     }
+    /** Stores the target value's payload inline at this position. */
     fun inlineValue() = kind(TypeKind.ValueType)
+    /** Stores the exact target revision ID and retains that revision through this edge. */
     fun hardReference() = kind(TypeKind.ReferenceType)
+    /** Stores the target history ID and reads its latest visible revision. This edge does not retain the target. */
     fun softReference() = kind(TypeKind.SoftReferenceType)
+    /** Overrides wire nullability at this position. A nullable property slot must be compatible with its declaration. */
     fun nullable(nullable: Boolean = true) { nullability = nullable }
 
     /** Selects a concrete wire type. A reflected property's declaration must accept this type. */
@@ -40,7 +44,9 @@ class TypeRefLayoutBuilder internal constructor() {
         concreteType = type
         parameterIndex = null
     }
+    /** Uses the concrete [type] as this slot's target. Use the KType overload for parameterized targets. */
     fun target(type: KClass<*>) = target(type.createType())
+    /** Sets this slot's concrete target to [T], preserving its supplied generic arguments. */
     inline fun <reified T> target() = target(typeOf<T>())
 
     /** Binds the edge to a type parameter of the enclosing class, in declaration order. */
@@ -50,6 +56,7 @@ class TypeRefLayoutBuilder internal constructor() {
         concreteType = null
     }
 
+    /** Applies [configure] to the type argument at zero-based [index] within this slot. */
     fun argument(index: Int, configure: TypeRefLayoutBuilder.() -> Unit) {
         child(index).configure()
     }

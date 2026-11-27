@@ -36,6 +36,7 @@ data class StoredTypeRef(
         }
     }
 
+    /** Describes a stored slot targeting an exact layout revision with the given wire kind and arguments. */
     constructor(typeId: VersionId, isNullable: Boolean, kind: TypeKind, arguments: List<StoredTypeRef> = emptyList()) :
         this(TypeRefTarget.Layout(typeId), isNullable, kind, arguments)
 
@@ -51,17 +52,20 @@ fun TypeRef<*>.toStoredTypeRef(): StoredTypeRef =
 fun <T : Any> StoredTypeRef.toTypeRef(): TypeRef<T> =
     TypeRef(target, isNullable, kind, arguments.map { it.toTypeRef<Any>() })
 
+/** Writes the argument count followed by each recursive type reference in declaration order. */
 fun DataSink.putStoredTypeRefs(refs: List<StoredTypeRef>) {
     putInt(refs.size)
     for (ref in refs) putStoredTypeRef(ref)
 }
 
+/** Reads a counted list of type references, rejecting a negative argument count. */
 fun DataSource.getStoredTypeRefs(): List<StoredTypeRef> {
     val count = getInt()
     if (count < 0) throw InvalidRecordLengthException("Negative type argument count: $count")
     return buildList { repeat(count) { add(getStoredTypeRef()) } }
 }
 
+/** Writes the target tag and identity, nullability, storage kind and nested arguments of [ref]. */
 fun DataSink.putStoredTypeRef(ref: StoredTypeRef) {
     when (val target = ref.target) {
         is TypeRefTarget.Layout -> putByte(0).putVersionId(target.id)
@@ -74,6 +78,7 @@ fun DataSink.putStoredTypeRef(ref: StoredTypeRef) {
     putStoredTypeRefs(ref.arguments)
 }
 
+/** Reads one recursive type reference in the format written by [putStoredTypeRef]. */
 fun DataSource.getStoredTypeRef(): StoredTypeRef {
     val target = when (val tag = getByte().toInt()) {
         0 -> TypeRefTarget.Layout(getVersionId())

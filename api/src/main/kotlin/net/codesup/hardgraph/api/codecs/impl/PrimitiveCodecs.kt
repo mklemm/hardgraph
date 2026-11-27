@@ -96,10 +96,13 @@ object PrimitiveCodecs {
 
     private val idsByClass = codecsById.values.associate { it.type to it.typeId }
 
+    /** Returns the fixed primitive layout ID for [kClass], or null if the class has no primitive codec. */
     fun idFor(kClass: KClass<out Any>): VersionId? = idsByClass[kClass]
 
+    /** Returns the Kotlin class associated with a fixed primitive layout [id], or null if unknown. */
     fun classFor(id: VersionId): KClass<out Any>? = codecsById[id]?.type
 
+    /** Returns the primitive codec identified by [type]. The reference must target a known primitive layout. */
     fun <T : Any> codecFor(type: TypeRef<T>): PrimitiveCodec<T> {
         val codec = requireNotNull(codecsById[type.typeId]) { "Unknown primitive type ID ${type.typeId}" }
         @Suppress("UNCHECKED_CAST")

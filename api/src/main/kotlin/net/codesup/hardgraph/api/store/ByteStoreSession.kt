@@ -19,6 +19,7 @@ interface ByteStoreSession: AutoCloseable {
     fun indexes(): List<IndexDefinition> = emptyList()
     /** Lists the distinct canonical keys in the named active index visible to this transaction. */
     fun indexKeys(name: String): List<IndexKey> = throw UnsupportedOperationException("Index key enumeration unavailable")
+    /** Returns the exact revisions visible under [key] in the named active index. */
     fun lookupIndex(name: String, key: IndexKey): List<VersionId> = throw NoSuchElementException("Unknown index $name")
 
     /** Shared by all codec contexts and partitions participating in this transaction. */
@@ -26,6 +27,7 @@ interface ByteStoreSession: AutoCloseable {
 
     /** Looks up the current schema revision without loading its layout or predecessor chain. */
     fun schemaHead(className: String): VersionId?
+    /** Returns the current schema revision for the given layout [history], or null if it has no head. */
     fun schemaHead(history: UUID): VersionId?
 
     /** Requires this exact history head at commit, atomically with the transaction's writes. */
@@ -71,6 +73,7 @@ interface ByteStoreSession: AutoCloseable {
     /** Sets root status on an existing revision and returns whether it changed. */
     fun setPinned(id: VersionId, pinned: Boolean, partition: StorePartition = StorePartition.Objects): Boolean
 
+    /** Returns the root pin of revision [id] in [partition]. An absent revision raises [NoSuchElementException]. */
     fun isPinned(id: VersionId, partition: StorePartition = StorePartition.Objects): Boolean =
         load(id, partition).pinned
 
@@ -86,6 +89,7 @@ interface ByteStoreSession: AutoCloseable {
     /** Returns the exact record, or throws [NoSuchElementException] if the ID is absent. */
     fun load(id: VersionId, partition: StorePartition = StorePartition.Objects): StoredObject
 
+    /** Scans [partition] and returns each revision and stored record whose type, ID and payload satisfy [predicate]. */
     fun queryBytes(partition: StorePartition = StorePartition.Objects, predicate: (StoredType, VersionId, ByteArray) -> Boolean): List<Pair<VersionId,StoredObject>>
     /** Scans for the exact layout revision and complete stored type argument tree. */
     fun loadAll(storedType: StoredType, partition: StorePartition = StorePartition.Objects): List<Pair<VersionId, StoredObject>> =

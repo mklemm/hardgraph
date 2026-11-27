@@ -39,9 +39,11 @@ class ClassRegistry internal constructor(
     bindStored: (StoredClassLayout, Map<UUID, String>) -> ClassLayout<*>,
 ) {
     companion object {
+        /** Constructs a registry from the classes and providers configured in [block]. */
         fun build(block: ClassRegistryBuilder.() -> Unit): ClassRegistry {
             return ClassRegistryBuilder().apply(block).build()
         }
+        /** Binds the schema in [stored] to runtime classes and providers configured in [block]. */
         fun fromStored(stored: StoredClassRegistry, block: ClassRegistryBuilder.() -> Unit): ClassRegistry {
             return ClassRegistryBuilder(stored).apply(block).build()
         }
@@ -174,12 +176,14 @@ class ClassRegistry internal constructor(
 
     internal fun hasLayoutFor(kClass: KClass<out Any>): Boolean = byClass.containsKey(kClass)
 
+    /** Returns the registered layout for [kClass]. Throws [IllegalArgumentException] for an unregistered class. */
     fun <T : Any> layoutFor(kClass: KClass<T>): ClassLayout<T> {
         val layout = requireNotNull(byClass[kClass]) { "Unregistered class ${kClass.qualifiedName}" }
         @Suppress("UNCHECKED_CAST")
         return layout as ClassLayout<T>
     }
 
+    /** Resolves an exact layout target or the current head of a history target in [type]. */
     fun <T : Any> layoutFor(type: TypeRef<T>): ClassLayout<T> {
         val id = (type.target as? TypeRefTarget.History)?.let(::historyHead) ?: type.typeId
         val layout = requireNotNull(layoutById(id)) { "Unknown type ID $id" }
@@ -204,5 +208,6 @@ class ClassRegistry internal constructor(
 
     private val codecs by lazy { CodecRegistryBuilder(this).build() }
 
+    /** Returns this registry's shared codec registry, initializing it on first use. */
     fun createCodecs(): CodecRegistry = codecs
 }

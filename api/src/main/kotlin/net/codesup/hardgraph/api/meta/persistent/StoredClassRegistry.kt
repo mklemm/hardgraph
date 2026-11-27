@@ -37,6 +37,7 @@ class StoredClassRegistry(classLayouts: List<StoredClassLayout>) {
         heads.single()
     }
 
+    /** Returns the schema revision identified by [id], or null if it is absent from this snapshot. */
     fun layout(id: VersionId): StoredClassLayout? = byId[id]
 
     private val wireLayouts = java.util.concurrent.ConcurrentHashMap<VersionId, StoredWireLayout>()
@@ -64,6 +65,7 @@ class StoredClassRegistry(classLayouts: List<StoredClassLayout>) {
     /** All revisions in ascending version order. */
     fun history(objectId: UUID): List<StoredClassLayout> = histories[objectId].orEmpty()
 
+    /** Returns the head revision for the stored [className], or null if the name is unknown. */
     fun latest(className: String): StoredClassLayout? = heads[className]
 
     internal fun currentLayouts(): Map<String, StoredClassLayout> = heads
