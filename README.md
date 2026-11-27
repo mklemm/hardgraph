@@ -6,9 +6,10 @@ Hardgraph is an embedded object store written in Kotlin for the JVM. Application
 
 | Module | Role |
 | --- | --- |
-| [`objectio`](objectio/) | Object sessions, class registration and layout metadata, binary codecs, and the `ByteStore` backend interface. |
-| [`store`](store/) | File-backed H2 MVStore implementation using `TransactionStore`, with separate maps for object records and metadata. |
-| [`hardgraph-jta`](hardgraph-jta/) | One-phase Jakarta Transactions integration. Integration tests exercise transaction-scoped access, including injection into a CDI transactional bean. Two-phase prepare and XA recovery are unavailable. |
+| [`api`](api/) | Object sessions, class registration and layout metadata, binary codecs, and the `ByteStore` backend interface. |
+| [`mvstore-api`](mvstore-api/) | Typed MVStore settings for applications using runtime provider discovery. |
+| [`mvstore`](mvstore/) | File-backed H2 MVStore implementation using `TransactionStore`, with separate maps for object records and metadata. |
+| [`jta`](jta/) | One-phase Jakarta Transactions integration. Integration tests exercise transaction-scoped access, including injection into a CDI transactional bean. Two-phase prepare and XA recovery are unavailable. |
 | [`maintenance`](maintenance/) | Renders a registered class layout as an SVG payload diagram. |
 
 Regenerate the [Timesheet diagram](maintenance/examples/timesheet.svg) with `./gradlew :maintenance:timesheetDiagram`. For another class, call `ClassLayoutDiagram(registry).render(registry.layoutFor(MyClass::class))`.
@@ -25,17 +26,28 @@ Standard bootstrap also describes the wire formats for `Duration`, `Instant`, `L
 
 ## Build and use
 
-The Gradle build targets JDK 25. Run `./gradlew build` to build the library modules or `./gradlew check` to run their checks and tests.
+The Gradle build targets JDK 25. Run `./gradlew build` to build the library modules or `./gradlew check` to run their checks and tests. Applications using Jakarta Transactions can add the adapter with `implementation(project(":jta"))`.
+
+### Opening an object store
+
+For an application in this Gradle build, declare the API and the MVStore provider in separate dependency scopes.
+
+```kotlin
+dependencies {
+    implementation(project(":api"))
+    runtimeOnly(project(":mvstore"))
+}
+```
+
+`ObjectStoreBootstrap.open(path)` creates or reopens a file using the first `ByteStoreFactory` that Java’s `ServiceLoader` discovers on the thread context class loader. The optional trailing lambda is the usual `ClassRegistryBuilder` DSL. On reopen, the bootstrap reads the committed schema before applying your registrations. Closing the returned `ObjectStore` releases its backing file.
 
 ```kotlin
 import java.nio.file.Path
-import net.codesup.hardgraph.objectio.store.objectStore
-import net.codesup.hardgraph.store.MVStoreByteStore
+import net.codesup.hardgraph.api.store.ObjectStoreBootstrap
 
 data class Note(val text: String)
 
-MVStoreByteStore(Path.of("notes.mv")).use { bytes ->
-    val store = bytes.objectStore { referenceClass(Note::class) }
+ObjectStoreBootstrap.open(Path.of("notes.mv")) { referenceClass<Note>() }.use { store ->
     val id = store.session().use { session ->
         session.put(Note("Hello")).also { session.commit() }
     }
@@ -45,9 +57,28 @@ MVStoreByteStore(Path.of("notes.mv")).use { bytes ->
 }
 ```
 
-The MVStore page-split target defaults to 16 KiB. To use 4 KiB, open the store with `MVStoreByteStore(path, pageSplitSizeBytes = 4 * 1024)`. The setting applies to page splits during writes. You can reopen the same file with either target. Each open file can retain one additional chunk write buffer with a capacity above 4 MiB and up to 16 MiB for reuse across commits. The adapter uses stock H2 and writes the standard MVStore file format.
+### Opening MVStore with backend-specific settings
 
-By default, each MVStore commit waits for the database file to be forced to storage. Open with `MVStoreByteStore(path, forceOnCommit = false)` to skip that force. A successful commit still writes the transaction and makes it visible to other sessions, but recent acknowledged writes can be lost after an OS crash or power failure. This setting applies to data, schema, and maintenance transactions for that store instance and can be changed on reopen.
+For typed MVStore settings, use `implementation(project(":mvstore-api"))`, which also exposes `api`. Pass its `MVStoreOptions` to the bootstrap. The bootstrap selects a provider that supports these settings. The provider dependency remains `runtimeOnly`, and the trailing lambda configures the model.
+
+```kotlin
+import net.codesup.hardgraph.mvstore.MVStoreOptions
+
+ObjectStoreBootstrap.open(
+    Path.of("notes.mv"),
+    options = MVStoreOptions(pageSplitSizeBytes = 4096, forceOnCommit = false),
+) {
+    referenceClass<Note>()
+}.use { store ->
+    // Open sessions here.
+}
+```
+
+Other backends can publish their own `ByteStoreOptions` class and implement `TypedByteStoreFactory<TheirOptions>` in the runtime module. Return `TheirOptions::class.java` from `optionsType` and register the factory in `META-INF/services/net.codesup.hardgraph.api.store.ByteStoreFactory`. The same `open(path, options) { ... }` entry point selects the first provider whose options type accepts the supplied instance.
+
+`pageSplitSizeBytes` accepts a positive integer and defaults to 16 KiB. The setting applies to page splits during writes. You can reopen the same file with either target. Each open file can retain one additional chunk write buffer with a capacity above 4 MiB and up to 16 MiB for reuse across commits. The adapter uses stock H2 and writes the standard MVStore file format.
+
+By default, each MVStore commit waits for the database file to be forced to storage. Set `forceOnCommit = false` to skip that force. A successful commit still writes the transaction and makes it visible to other sessions, but recent acknowledged writes can be lost after an OS crash or power failure. This setting applies to data, schema, and maintenance transactions for that store instance and can be changed on reopen.
 
 Commit and rollback end the session. If graph encoding fails, the transaction becomes rollback-only. Attempting to commit then discards all pending writes, including earlier successful puts, and throws. Closing an open MVStore session rolls back pending writes. The local session API also exposes `find`, `findAll`, `query`, and `delete`.
 
@@ -56,21 +87,22 @@ Commit and rollback end the session. If graph encoding fails, the transaction be
 Register an extractor in the model DSL. Give both its behavior and its key encoding stable provider IDs. Create the index explicitly once, before or after writing objects.
 
 ```kotlin
-import net.codesup.hardgraph.objectio.meta.ProviderId
-import net.codesup.hardgraph.objectio.store.IndexKey
+import net.codesup.hardgraph.api.meta.ProviderId
+import net.codesup.hardgraph.api.store.IndexKey
 
 val byWord = ProviderId("note.words", 1u)
 val utf8 = ProviderId("utf8", 1u)
-val store = bytes.objectStore {
+ObjectStoreBootstrap.open(Path.of("notes.mv")) {
     referenceClass<Note>()
     indexProvider(byWord, Note::class, utf8) { note ->
         note.text.lowercase().split(" ").filter(String::isNotBlank).map(IndexKey::text)
     }
-}
-store.createIndex("words", byWord)
-store.session().use { session ->
-    val matches = session.lookupIndex("words", IndexKey.text("hello"))
-    val notes = matches.map { session.get(it, Note::class) }
+}.use { store ->
+    store.createIndex("words", byWord)
+    store.session().use { session ->
+        val matches = session.lookupIndex("words", IndexKey.text("hello"))
+        val notes = matches.map { session.get(it, Note::class) }
+    }
 }
 ```
 
@@ -138,26 +170,28 @@ Publish the revised schema or commit a record that uses it. Subsequent openings 
 Call `publishSchema()` on the configured object store to commit all explicitly registered write layouts and their dependencies, including classes with no stored instances.
 
 ```kotlin
-val objects = bytes.objectStore {
+val schema = ObjectStoreBootstrap.open(Path.of("receipts.mv")) {
     referenceClass<Receipt>()
     valueClass<PaymentStatus>()
+}.use { store ->
+    store.publishSchema()
+    store.byteStore.readSchema()
 }
-objects.publishSchema()
-val schema = bytes.readSchema()
 ```
 
 Publication runs in its own transaction. A transactional index compares each class history’s head with the expected predecessor. A competing successor rolls back the publication and its pending writes. An `ObjectStore` remembers exact layout revisions after their publishing transaction commits. In automatic mode, later sessions still traverse layout dependencies and check the indexed head before reusing a remembered revision. A rolled-back publication can be retried. Historical replacement classes serve as read bindings, and the standard value-type bootstrap supplies its collection, array and scalar layouts. By default, opening the store only configures the registry, and writing objects persists the layouts they use.
 
-To require separate schema publication, pass `SchemaPublicationMode.Explicit` to `objectStore`. Register application-defined concrete runtime types that can occur in the graph. The standard bootstrap already supplies collection implementations such as `ArrayList`.
+To require separate schema publication, pass `SchemaPublicationMode.Explicit` to `ObjectStoreBootstrap.open`. Register application-defined concrete runtime types that can occur in the graph. The standard bootstrap already supplies collection implementations such as `ArrayList`.
 
 ```kotlin
-val objects = bytes.objectStore(SchemaPublicationMode.Explicit) {
+ObjectStoreBootstrap.open(Path.of("receipts.mv"), SchemaPublicationMode.Explicit) {
     referenceClass<ReceiptBatch>()
-}
-objects.publishSchema()
-objects.session().use { session ->
-    session.put(batch)
-    session.commit()
+}.use { store ->
+    store.publishSchema()
+    store.session().use { session ->
+        session.put(batch)
+        session.commit()
+    }
 }
 ```
 
@@ -165,14 +199,14 @@ In this mode, `put()` rejects an unpublished layout anywhere in the graph and ma
 
 ### Inspecting and binding a stored schema
 
-The stored schema, layout descriptors, and wire-format types live in `net.codesup.hardgraph.objectio.meta.persistent`.
+For explicit snapshot binding, the examples below use `bytes`, an open `ByteStore` available as `store.byteStore` within the bootstrap’s `use` block. Typed views created with `bytes.objectStore(...)` share that backing store and its lifetime. The stored schema, layout descriptors, and wire-format types live in `net.codesup.hardgraph.api.meta.persistent`.
 
 ```kotlin
 val schema = bytes.readSchema()
 val head = schema.latest("example.Receipt")
 val revisions = head?.let { schema.history(it.id.objectId) }
 val descriptor = schema.layout(layoutVersionId)
-val fields = schema.readPayload(bytes.load(receiptId)) // import net.codesup.hardgraph.objectio.meta.persistent.readPayload
+val fields = bytes.session().use { schema.readPayload(it.load(receiptId)) } // import net.codesup.hardgraph.api.meta.persistent.readPayload
 
 val reader = bytes.objectStore(schema)
 val writer = bytes.objectStore(schema) { referenceClass<Receipt>() }

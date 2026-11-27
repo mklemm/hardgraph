@@ -5,8 +5,8 @@
 
 package net.codesup.hardgraph.timebill.model
 
-import net.codesup.hardgraph.objectio.store.VersionId
-import net.codesup.hardgraph.objectio.meta.Identifiable
+import net.codesup.hardgraph.api.store.VersionId
+import net.codesup.hardgraph.api.meta.Identifiable
 
 /** Immutable Timebill record for Role. */
 data class Role(

@@ -5,18 +5,19 @@
 
 package net.codesup.hardgraph.maintenance
 
+import kotlinx.css.*
 import kotlinx.html.*
 import kotlinx.html.stream.createHTML
 import net.codesup.hardgraph.maintenance.Band.Cell
 import net.codesup.hardgraph.maintenance.Band.Frame
-import net.codesup.hardgraph.objectio.codecs.impl.PrimitiveCodecs
-import net.codesup.hardgraph.objectio.meta.*
-import net.codesup.hardgraph.objectio.meta.persistent.*
-import net.codesup.hardgraph.objectio.store.VersionId
-import net.codesup.hardgraph.objectio.store.ByteStoreSession
-import net.codesup.hardgraph.objectio.store.StoredObject
-import net.codesup.hardgraph.objectio.DataSource
-import net.codesup.hardgraph.store.mvRecordHeader
+import net.codesup.hardgraph.api.codecs.impl.PrimitiveCodecs
+import net.codesup.hardgraph.api.meta.*
+import net.codesup.hardgraph.api.meta.persistent.*
+import net.codesup.hardgraph.api.store.VersionId
+import net.codesup.hardgraph.api.store.ByteStoreSession
+import net.codesup.hardgraph.api.store.StoredObject
+import net.codesup.hardgraph.api.DataSource
+import net.codesup.hardgraph.mvstore.mvRecordHeader
 import java.util.UUID
 
 /**
@@ -53,11 +54,7 @@ class ClassLayoutDiagram(
                 meta { charset = "utf-8" }
                 meta(name = "viewport", content = "width=device-width, initial-scale=1")
                 title { +"${layout.kClass.java.name} · Class layouts" }
-                style { unsafe { +"""
-                    body { margin: 0; }
-                    .layout { width: 100%; overflow-x: auto; border-bottom: 1px solid #cbd6dc; }
-                    .layout svg { display: block; max-width: none; }
-                """.trimIndent() } }
+                style { unsafe { +diagramStyles } }
             }
             body {
                 while (queue.isNotEmpty()) {
@@ -206,7 +203,22 @@ class ClassLayoutDiagram(
         scalar("Length n", Int::class), repeatedItem(scalar("UTF-8 byte", Byte::class)),
     ))
 
-    private fun unknown(name: String, description: String) = Cell(name, description, "size unknown", null, "#e1e4e8")
+    private fun unknown(name: String, description: String) = Cell(name, description, "size unknown", null, CellPaint.Opaque)
 }
 
 private typealias ReferenceVisitor = (ClassLayout<*>, List<TypeRef<*>>) -> Unit
+
+private val diagramStyles = CssBuilder().apply {
+    rule("body") {
+        margin = Margin(0.px)
+    }
+    rule(".layout") {
+        width = 100.pct
+        overflowX = Overflow.auto
+        borderBottom = Border(1.px, BorderStyle.solid, Color("#cbd6dc"))
+    }
+    rule(".layout svg") {
+        display = Display.block
+        maxWidth = LinearDimension.none
+    }
+}.toString()

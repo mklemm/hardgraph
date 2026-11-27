@@ -19,9 +19,6 @@ import javax.xml.transform.dom.DOMSource
 import javax.xml.transform.stream.StreamResult
 import kotlin.math.ceil
 
-private const val nodeColor = "#376281"
-private const val edgeColor = "#ac551d"
-private const val ink = "#142f40"
 private const val namespace = "http://www.w3.org/2000/svg"
 private const val pixelsPerByte = 16
 private val fontMetrics = FontRenderContext(AffineTransform(), true, true)
@@ -35,9 +32,10 @@ private fun Element.add(tag: String, vararg attributes: Pair<String, Any>): Elem
         appendChild(element)
     }
 
-private fun Element.text(x: Int, y: Int, value: String, size: Int, color: String = ink, bold: Boolean = false): Element =
-    add("text", "x" to x, "y" to y, "font-size" to size, "fill" to color,
-        "font-weight" to if (bold) "bold" else "normal").also { it.textContent = value }
+private fun Element.text(x: Int, y: Int, value: String, size: Int, paint: String = "", bold: Boolean = false): Element {
+    val classes = listOf("size-$size", paint, if (bold) "bold" else "").filter { it.isNotEmpty() }
+    return add("text", "x" to x, "y" to y, "class" to classes.joinToString(" ")).also { it.textContent = value }
+}
 
 private const val headerHeight = 20
 
@@ -81,19 +79,19 @@ private class Tracks(boxes: List<Box>) {
     val height = cellTop + cellHeight
 }
 
-private fun Element.drawHeader(frame: Frame, width: Int, color: String) {
+private fun Element.drawHeader(frame: Frame, width: Int, kind: String) {
     val short = frame.propertyName ?: frame.label.substringBefore(" · ")
     val heading = listOf(frame.label, short).firstOrNull { textWidth(it, 11, true) + 4 <= width }
     if (heading != null) {
-        text(2, 14, heading, 11, color, true)
+        text(2, 14, heading, 11, kind, true)
         return
     }
     // A native SVG tooltip also works in the horizontally scrollable HTML view.
-    val icon = add("g", "class" to "header-info", "cursor" to "help")
+    val icon = add("g", "class" to "header-info")
     icon.add("title").textContent = frame.label
-    icon.add("rect", "width" to width, "height" to headerHeight, "fill" to "transparent")
-    icon.add("circle", "cx" to width / 2, "cy" to 10, "r" to 6, "fill" to color)
-    icon.text(width / 2, 14, "i", 11, "#ffffff", true).setAttribute("text-anchor", "middle")
+    icon.add("rect", "width" to width, "height" to headerHeight, "class" to "hit-area")
+    icon.add("circle", "cx" to width / 2, "cy" to 10, "r" to 6, "class" to kind)
+    icon.text(width / 2, 14, "i", 11, "info-label", true)
 }
 
 private fun Element.draw(box: Box, x: Int, top: Int, level: Int, tracks: Tracks) {
@@ -102,8 +100,7 @@ private fun Element.draw(box: Box, x: Int, top: Int, level: Int, tracks: Tracks)
     val group = add("g", "transform" to "translate($x,${top + y})")
     when (band) {
         is Cell -> {
-            group.add("rect", "width" to box.width, "height" to tracks.cellHeight, "fill" to band.color,
-                "stroke" to "#ffffff", "data-bytes" to requireNotNull(band.bytes))
+            group.add("rect", "width" to box.width, "height" to tracks.cellHeight, "class" to band.paint.cssClass, "data-bytes" to requireNotNull(band.bytes))
             if (band.rotatesAt(box.width)) {
                 group.text(0, 0, band.singleLine(), 12)
                     .setAttribute("transform", "translate(${box.width / 2 - 4},8) rotate(90)")
@@ -116,17 +113,17 @@ private fun Element.draw(box: Box, x: Int, top: Int, level: Int, tracks: Tracks)
         is Frame -> {
             group.setAttribute("aria-label", band.label)
             group.add("title").textContent = band.label
-            val color = if (band.edge) edgeColor else nodeColor
+            val kind = if (band.edge) "edge" else "node"
             val height = tracks.height - y
             group.add("rect", "width" to box.width, "height" to height,
-                "fill" to if (band.edge) "#fff6e9" else "#eef4f7")
-            group.drawHeader(band, box.width, color)
+                "class" to "$kind-panel")
+            group.drawHeader(band, box.width, kind)
             var offset = 0
             for (child in box.children) {
                 group.draw(child, offset, -y, level + 1, tracks)
                 offset += child.width
             }
-            group.add("rect", "width" to box.width, "height" to height, "fill" to "none", "stroke" to color)
+            group.add("rect", "width" to box.width, "height" to height, "class" to "$kind-border")
 
         }
     }
@@ -153,14 +150,15 @@ internal fun renderBands(name: String, qualifiedName: String, fields: List<Band>
         (notes.maxOfOrNull { textWidth(it, 13) } ?: 0) + 48)
     val doc = GenericDOMImplementation.getDOMImplementation().createDocument(namespace, "svg", null)
     val svg = doc.documentElement
-    svg.setAttribute("font-family", "SansSerif, sans-serif")
+    svg.setAttribute("class", "hardgraph-diagram")
     svg.add("title").textContent = "$qualifiedName · $subject"
-    val background = svg.add("rect", "width" to width, "fill" to "#ffffff")
+    svg.add("style", "type" to "text/css").textContent = svgDiagramStyles
+    val background = svg.add("rect", "width" to width, "class" to "background")
     svg.text(24, 40, name, 30, bold = true)
     svg.text(24, 63, qualifiedName, 14)
     svg.text(24, 94, "$subject   /   16 SVG units per byte", 16, bold = true)
-    svg.text(24, 118, "Blue · node or structure", 14, nodeColor)
-    svg.text(250, 118, "Amber · property or content edge", 14, edgeColor)
+    svg.text(24, 118, "Blue · node or structure", 14, "node")
+    svg.text(250, 118, "Amber · property or content edge", 14, "edge")
     if (measurement == null) {
         svg.text(24, 146, "Repeats show one item. Hover over an info icon for the full header. Nullable values are shown present.", 14)
         svg.text(24, 167, "¹ Polymorphic values show the declared layout. Other layouts carry type arguments and their own payload.", 14)
@@ -172,7 +170,7 @@ internal fun renderBands(name: String, qualifiedName: String, fields: List<Band>
         for (offset in 0 until expectedBytes step 8) {
             val x = offset * pixelsPerByte
             ruler.text(x, 12, "+$offset B", 11)
-            ruler.add("line", "x1" to x, "x2" to x, "y1" to 15, "y2" to 22, "stroke" to ink)
+            ruler.add("line", "x1" to x, "x2" to x, "y1" to 15, "y2" to 22)
         }
         y += 22
     }

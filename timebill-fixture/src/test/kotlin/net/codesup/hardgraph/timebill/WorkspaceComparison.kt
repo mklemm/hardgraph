@@ -12,10 +12,10 @@ import java.lang.reflect.Field
 import java.nio.file.Path
 import java.util.IdentityHashMap
 import kotlin.test.*
-import net.codesup.hardgraph.objectio.Session
-import net.codesup.hardgraph.objectio.meta.Identifiable
-import net.codesup.hardgraph.objectio.store.VersionId
-import net.codesup.hardgraph.store.MVStoreByteStore
+import net.codesup.hardgraph.api.Session
+import net.codesup.hardgraph.api.meta.Identifiable
+import net.codesup.hardgraph.api.store.VersionId
+import net.codesup.hardgraph.mvstore.MVStoreByteStore
 import net.codesup.hardgraph.timebill.model.BinaryValue
 import net.codesup.hardgraph.timebill.model.Workspace
 

@@ -6,8 +6,8 @@
 package net.codesup.hardgraph.timebill.model
 
 import java.util.UUID
-import net.codesup.hardgraph.objectio.store.VersionId
-import net.codesup.hardgraph.objectio.meta.Identifiable
+import net.codesup.hardgraph.api.store.VersionId
+import net.codesup.hardgraph.api.meta.Identifiable
 
 /** Immutable Timebill record for Timesheet. */
 data class Timesheet(

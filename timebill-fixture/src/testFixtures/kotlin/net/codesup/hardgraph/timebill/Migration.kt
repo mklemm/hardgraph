@@ -7,7 +7,7 @@ package net.codesup.hardgraph.timebill
 
 import jakarta.persistence.EntityManagerFactory
 import jakarta.persistence.Persistence
-import net.codesup.hardgraph.store.MVStoreByteStore
+import net.codesup.hardgraph.mvstore.MVStoreByteStore
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.Path

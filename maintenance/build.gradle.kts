@@ -9,9 +9,10 @@ plugins {
 }
 
 dependencies {
-    api(project(":objectio"))
-    implementation(project(":store"))
+    api(project(":api"))
+    implementation(project(":mvstore"))
     implementation("org.jetbrains.kotlinx:kotlinx-html-jvm:0.12.0")
+    implementation("org.jetbrains.kotlin-wrappers:kotlin-css:2026.11.1")
     implementation("org.apache.xmlgraphics:batik-dom:1.20")
     testImplementation(testFixtures(project(":timebill-fixture")))
     testImplementation(kotlin("test"))

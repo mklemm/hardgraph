@@ -1,291 +1,401 @@
-<svg width="3376" height="560" font-family="SansSerif, sans-serif" viewBox="0 0 3376 560" xmlns="http://www.w3.org/2000/svg">
+<svg width="3376" height="560" class="hardgraph-diagram" viewBox="0 0 3376 560" xmlns="http://www.w3.org/2000/svg">
     <title>net.codesup.hardgraph.timebill.model.Task · MVStore record</title>
-    <rect fill="#ffffff" height="560" width="3376"/>
-    <text fill="#142f40" x="24" font-size="30" y="40" font-weight="bold">Task</text>
-    <text fill="#142f40" x="24" font-size="14" y="63" font-weight="normal">net.codesup.hardgraph.timebill.model.Task</text>
-    <text fill="#142f40" x="24" font-size="16" y="94" font-weight="bold">MVStore record   /   16 SVG units per byte</text>
-    <text fill="#376281" x="24" font-size="14" y="118" font-weight="normal">Blue · node or structure</text>
-    <text fill="#ac551d" x="250" font-size="14" y="118" font-weight="normal">Amber · property or content edge</text>
-    <text fill="#142f40" x="24" font-size="14" y="146" font-weight="normal">50 header bytes + 158 payload bytes   /   revision 01a21d78-fb50-7337-8128-42449f708660</text>
+    <style type="text/css">.hardgraph-diagram {
+font-family: SansSerif, sans-serif;
+}
+.hardgraph-diagram text {
+fill: #142f40;
+font-weight: normal;
+}
+.hardgraph-diagram .size-11 {
+font-size: 11px;
+}
+.hardgraph-diagram .size-12 {
+font-size: 12px;
+}
+.hardgraph-diagram .size-13 {
+font-size: 13px;
+}
+.hardgraph-diagram .size-14 {
+font-size: 14px;
+}
+.hardgraph-diagram .size-16 {
+font-size: 16px;
+}
+.hardgraph-diagram .size-30 {
+font-size: 30px;
+}
+.hardgraph-diagram .bold {
+font-weight: bold;
+}
+.hardgraph-diagram .background {
+fill: #ffffff;
+}
+.hardgraph-diagram .header-info {
+cursor: help;
+}
+.hardgraph-diagram .hit-area {
+fill-opacity: 0;
+}
+.hardgraph-diagram .info-label {
+fill: #ffffff;
+text-anchor: middle;
+}
+.hardgraph-diagram .byte-offset-ruler line {
+stroke: #142f40;
+}
+.hardgraph-diagram .node {
+fill: #376281;
+}
+.hardgraph-diagram .node-border {
+fill: none;
+stroke: #376281;
+}
+.hardgraph-diagram .edge {
+fill: #ac551d;
+}
+.hardgraph-diagram .edge-border {
+fill: none;
+stroke: #ac551d;
+}
+.hardgraph-diagram .node-panel {
+fill: #eef4f7;
+}
+.hardgraph-diagram .edge-panel {
+fill: #fff6e9;
+}
+.hardgraph-diagram [data-bytes] {
+stroke: #ffffff;
+}
+.hardgraph-diagram .cell-boolean {
+fill: #ead5e5;
+}
+.hardgraph-diagram .cell-byte {
+fill: #efe1cd;
+}
+.hardgraph-diagram .cell-ubyte {
+fill: #f5dfbb;
+}
+.hardgraph-diagram .cell-char {
+fill: #d9e9b5;
+}
+.hardgraph-diagram .cell-short {
+fill: #c8ded2;
+}
+.hardgraph-diagram .cell-ushort {
+fill: #d8d2ad;
+}
+.hardgraph-diagram .cell-int {
+fill: #c5ddfa;
+}
+.hardgraph-diagram .cell-uint {
+fill: #c1e6ef;
+}
+.hardgraph-diagram .cell-float {
+fill: #f7d1be;
+}
+.hardgraph-diagram .cell-long {
+fill: #d9cef1;
+}
+.hardgraph-diagram .cell-ulong {
+fill: #c7c5ea;
+}
+.hardgraph-diagram .cell-double {
+fill: #f0c2c8;
+}
+.hardgraph-diagram .cell-uuid {
+fill: #bfe5da;
+}
+.hardgraph-diagram .cell-opaque {
+fill: #e1e4e8;
+}
+</style>
+    <rect class="background" height="560" width="3376"/>
+    <text class="size-30 bold" x="24" y="40">Task</text>
+    <text class="size-14" x="24" y="63">net.codesup.hardgraph.timebill.model.Task</text>
+    <text class="size-16 bold" x="24" y="94">MVStore record   /   16 SVG units per byte</text>
+    <text class="size-14 node" x="24" y="118">Blue · node or structure</text>
+    <text class="size-14 edge" x="250" y="118">Amber · property or content edge</text>
+    <text class="size-14" x="24" y="146">50 header bytes + 158 payload bytes   /   revision 01a21d78-fb50-7337-8128-42449f708660</text>
     <g class="byte-offset-ruler" transform="translate(24,160)">
         <title>Byte offsets from the start of the displayed record or payload</title>
-        <text fill="#142f40" x="0" font-size="11" y="12" font-weight="normal">+0 B</text>
-        <line y2="22" x1="0" x2="0" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="128" font-size="11" y="12" font-weight="normal">+8 B</text>
-        <line y2="22" x1="128" x2="128" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="256" font-size="11" y="12" font-weight="normal">+16 B</text>
-        <line y2="22" x1="256" x2="256" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="384" font-size="11" y="12" font-weight="normal">+24 B</text>
-        <line y2="22" x1="384" x2="384" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="512" font-size="11" y="12" font-weight="normal">+32 B</text>
-        <line y2="22" x1="512" x2="512" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="640" font-size="11" y="12" font-weight="normal">+40 B</text>
-        <line y2="22" x1="640" x2="640" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="768" font-size="11" y="12" font-weight="normal">+48 B</text>
-        <line y2="22" x1="768" x2="768" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="896" font-size="11" y="12" font-weight="normal">+56 B</text>
-        <line y2="22" x1="896" x2="896" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="1024" font-size="11" y="12" font-weight="normal">+64 B</text>
-        <line y2="22" x1="1024" x2="1024" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="1152" font-size="11" y="12" font-weight="normal">+72 B</text>
-        <line y2="22" x1="1152" x2="1152" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="1280" font-size="11" y="12" font-weight="normal">+80 B</text>
-        <line y2="22" x1="1280" x2="1280" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="1408" font-size="11" y="12" font-weight="normal">+88 B</text>
-        <line y2="22" x1="1408" x2="1408" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="1536" font-size="11" y="12" font-weight="normal">+96 B</text>
-        <line y2="22" x1="1536" x2="1536" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="1664" font-size="11" y="12" font-weight="normal">+104 B</text>
-        <line y2="22" x1="1664" x2="1664" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="1792" font-size="11" y="12" font-weight="normal">+112 B</text>
-        <line y2="22" x1="1792" x2="1792" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="1920" font-size="11" y="12" font-weight="normal">+120 B</text>
-        <line y2="22" x1="1920" x2="1920" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="2048" font-size="11" y="12" font-weight="normal">+128 B</text>
-        <line y2="22" x1="2048" x2="2048" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="2176" font-size="11" y="12" font-weight="normal">+136 B</text>
-        <line y2="22" x1="2176" x2="2176" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="2304" font-size="11" y="12" font-weight="normal">+144 B</text>
-        <line y2="22" x1="2304" x2="2304" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="2432" font-size="11" y="12" font-weight="normal">+152 B</text>
-        <line y2="22" x1="2432" x2="2432" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="2560" font-size="11" y="12" font-weight="normal">+160 B</text>
-        <line y2="22" x1="2560" x2="2560" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="2688" font-size="11" y="12" font-weight="normal">+168 B</text>
-        <line y2="22" x1="2688" x2="2688" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="2816" font-size="11" y="12" font-weight="normal">+176 B</text>
-        <line y2="22" x1="2816" x2="2816" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="2944" font-size="11" y="12" font-weight="normal">+184 B</text>
-        <line y2="22" x1="2944" x2="2944" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="3072" font-size="11" y="12" font-weight="normal">+192 B</text>
-        <line y2="22" x1="3072" x2="3072" stroke="#142f40" y1="15"/>
-        <text fill="#142f40" x="3200" font-size="11" y="12" font-weight="normal">+200 B</text>
-        <line y2="22" x1="3200" x2="3200" stroke="#142f40" y1="15"/>
+        <text class="size-11" x="0" y="12">+0 B</text>
+        <line y2="22" x1="0" x2="0" y1="15"/>
+        <text class="size-11" x="128" y="12">+8 B</text>
+        <line y2="22" x1="128" x2="128" y1="15"/>
+        <text class="size-11" x="256" y="12">+16 B</text>
+        <line y2="22" x1="256" x2="256" y1="15"/>
+        <text class="size-11" x="384" y="12">+24 B</text>
+        <line y2="22" x1="384" x2="384" y1="15"/>
+        <text class="size-11" x="512" y="12">+32 B</text>
+        <line y2="22" x1="512" x2="512" y1="15"/>
+        <text class="size-11" x="640" y="12">+40 B</text>
+        <line y2="22" x1="640" x2="640" y1="15"/>
+        <text class="size-11" x="768" y="12">+48 B</text>
+        <line y2="22" x1="768" x2="768" y1="15"/>
+        <text class="size-11" x="896" y="12">+56 B</text>
+        <line y2="22" x1="896" x2="896" y1="15"/>
+        <text class="size-11" x="1024" y="12">+64 B</text>
+        <line y2="22" x1="1024" x2="1024" y1="15"/>
+        <text class="size-11" x="1152" y="12">+72 B</text>
+        <line y2="22" x1="1152" x2="1152" y1="15"/>
+        <text class="size-11" x="1280" y="12">+80 B</text>
+        <line y2="22" x1="1280" x2="1280" y1="15"/>
+        <text class="size-11" x="1408" y="12">+88 B</text>
+        <line y2="22" x1="1408" x2="1408" y1="15"/>
+        <text class="size-11" x="1536" y="12">+96 B</text>
+        <line y2="22" x1="1536" x2="1536" y1="15"/>
+        <text class="size-11" x="1664" y="12">+104 B</text>
+        <line y2="22" x1="1664" x2="1664" y1="15"/>
+        <text class="size-11" x="1792" y="12">+112 B</text>
+        <line y2="22" x1="1792" x2="1792" y1="15"/>
+        <text class="size-11" x="1920" y="12">+120 B</text>
+        <line y2="22" x1="1920" x2="1920" y1="15"/>
+        <text class="size-11" x="2048" y="12">+128 B</text>
+        <line y2="22" x1="2048" x2="2048" y1="15"/>
+        <text class="size-11" x="2176" y="12">+136 B</text>
+        <line y2="22" x1="2176" x2="2176" y1="15"/>
+        <text class="size-11" x="2304" y="12">+144 B</text>
+        <line y2="22" x1="2304" x2="2304" y1="15"/>
+        <text class="size-11" x="2432" y="12">+152 B</text>
+        <line y2="22" x1="2432" x2="2432" y1="15"/>
+        <text class="size-11" x="2560" y="12">+160 B</text>
+        <line y2="22" x1="2560" x2="2560" y1="15"/>
+        <text class="size-11" x="2688" y="12">+168 B</text>
+        <line y2="22" x1="2688" x2="2688" y1="15"/>
+        <text class="size-11" x="2816" y="12">+176 B</text>
+        <line y2="22" x1="2816" x2="2816" y1="15"/>
+        <text class="size-11" x="2944" y="12">+184 B</text>
+        <line y2="22" x1="2944" x2="2944" y1="15"/>
+        <text class="size-11" x="3072" y="12">+192 B</text>
+        <line y2="22" x1="3072" x2="3072" y1="15"/>
+        <text class="size-11" x="3200" y="12">+200 B</text>
+        <line y2="22" x1="3200" x2="3200" y1="15"/>
     </g>
     <g aria-label="Record header · 50 bytes" transform="translate(24,182)">
         <title>Record header · 50 bytes</title>
-        <rect fill="#eef4f7" height="300" width="800"/>
-        <text fill="#376281" x="2" font-size="11" y="14" font-weight="bold">Record header · 50 bytes</text>
+        <rect class="node-panel" height="300" width="800"/>
+        <text class="size-11 node bold" x="2" y="14">Record header · 50 bytes</text>
         <g transform="translate(0,60)">
-            <rect fill="#efe1cd" width="16" height="240" data-bytes="1" stroke="#ffffff"/>
-            <text fill="#142f40" x="0" font-size="12" y="0" font-weight="normal" transform="translate(4,8) rotate(90)">Format version 5 · Byte · 1 byte</text>
+            <rect width="16" height="240" class="cell-byte" data-bytes="1"/>
+            <text x="0" y="0" class="size-12" transform="translate(4,8) rotate(90)">Format version 5 · Byte · 1 byte</text>
         </g>
         <g transform="translate(16,60)">
-            <rect fill="#ead5e5" width="16" height="240" data-bytes="1" stroke="#ffffff"/>
-            <text fill="#142f40" x="0" font-size="12" y="0" font-weight="normal" transform="translate(4,8) rotate(90)">Pinned true · Boolean · 1 byte</text>
+            <rect width="16" height="240" class="cell-boolean" data-bytes="1"/>
+            <text x="0" y="0" class="size-12" transform="translate(4,8) rotate(90)">Pinned true · Boolean · 1 byte</text>
         </g>
         <g transform="translate(32,60)">
-            <rect fill="#d9cef1" width="128" height="240" data-bytes="8" stroke="#ffffff"/>
-            <text fill="#142f40" x="0" font-size="12" y="0" font-weight="normal" transform="translate(60,8) rotate(90)">Incoming references 1 · Long · 8 bytes</text>
+            <rect width="128" height="240" class="cell-long" data-bytes="8"/>
+            <text x="0" y="0" class="size-12" transform="translate(60,8) rotate(90)">Incoming references 1 · Long · 8 bytes</text>
         </g>
         <g transform="translate(160,60)">
-            <rect fill="#c5ddfa" width="64" height="240" data-bytes="4" stroke="#ffffff"/>
-            <text fill="#142f40" x="0" font-size="12" y="0" font-weight="normal" transform="translate(28,8) rotate(90)">Hard reference count 0 · Int · 4 bytes</text>
+            <rect width="64" height="240" class="cell-int" data-bytes="4"/>
+            <text x="0" y="0" class="size-12" transform="translate(28,8) rotate(90)">Hard reference count 0 · Int · 4 bytes</text>
         </g>
         <g aria-label="Schema revision ID" transform="translate(224,20)">
             <title>Schema revision ID</title>
-            <rect fill="#eef4f7" height="280" width="512"/>
-            <text fill="#376281" x="2" font-size="11" y="14" font-weight="bold">Schema revision ID</text>
+            <rect class="node-panel" height="280" width="512"/>
+            <text class="size-11 node bold" x="2" y="14">Schema revision ID</text>
             <g transform="translate(0,40)">
-                <rect fill="#bfe5da" width="256" height="240" data-bytes="16" stroke="#ffffff"/>
-                <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">objectId</text>
-                <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">UUID</text>
-                <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">16 bytes</text>
+                <rect width="256" height="240" class="cell-uuid" data-bytes="16"/>
+                <text class="size-12" x="5" y="16">objectId</text>
+                <text class="size-14 bold" x="5" y="36">UUID</text>
+                <text class="size-12" x="5" y="53">16 bytes</text>
             </g>
             <g transform="translate(256,40)">
-                <rect fill="#bfe5da" width="256" height="240" data-bytes="16" stroke="#ffffff"/>
-                <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">revisionId</text>
-                <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">UUID</text>
-                <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">16 bytes</text>
+                <rect width="256" height="240" class="cell-uuid" data-bytes="16"/>
+                <text class="size-12" x="5" y="16">revisionId</text>
+                <text class="size-14 bold" x="5" y="36">UUID</text>
+                <text class="size-12" x="5" y="53">16 bytes</text>
             </g>
-            <rect fill="none" width="512" height="280" stroke="#376281"/>
+            <rect class="node-border" height="280" width="512"/>
         </g>
         <g aria-label="Stored type arguments" transform="translate(736,20)">
             <title>Stored type arguments</title>
-            <rect fill="#eef4f7" height="280" width="64"/>
-            <g class="header-info" cursor="help">
+            <rect class="node-panel" height="280" width="64"/>
+            <g class="header-info">
                 <title>Stored type arguments</title>
-                <rect fill="transparent" height="20" width="64"/>
-                <circle fill="#376281" r="6" cx="32" cy="10"/>
-                <text fill="#ffffff" x="32" font-size="11" y="14" font-weight="bold" text-anchor="middle">i</text>
+                <rect class="hit-area" height="20" width="64"/>
+                <circle r="6" class="node" cx="32" cy="10"/>
+                <text class="size-11 info-label bold" x="32" y="14">i</text>
             </g>
             <g transform="translate(0,40)">
-                <rect fill="#c5ddfa" width="64" height="240" data-bytes="4" stroke="#ffffff"/>
-                <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">Count 0</text>
-                <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">Int</text>
-                <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">4 bytes</text>
+                <rect width="64" height="240" class="cell-int" data-bytes="4"/>
+                <text class="size-12" x="5" y="16">Count 0</text>
+                <text class="size-14 bold" x="5" y="36">Int</text>
+                <text class="size-12" x="5" y="53">4 bytes</text>
             </g>
-            <rect fill="none" width="64" height="280" stroke="#376281"/>
+            <rect class="node-border" height="280" width="64"/>
         </g>
-        <rect fill="none" width="800" height="300" stroke="#376281"/>
+        <rect class="node-border" height="300" width="800"/>
     </g>
     <g aria-label="Object payload · 158 bytes" transform="translate(824,182)">
         <title>Object payload · 158 bytes</title>
-        <rect fill="#eef4f7" height="300" width="2528"/>
-        <text fill="#376281" x="2" font-size="11" y="14" font-weight="bold">Object payload · 158 bytes</text>
+        <rect class="node-panel" height="300" width="2528"/>
+        <text class="size-11 node bold" x="2" y="14">Object payload · 158 bytes</text>
         <g aria-label="description · Primitive" transform="translate(0,20)">
             <title>description · Primitive</title>
-            <rect fill="#fff6e9" height="280" width="384"/>
-            <text fill="#ac551d" x="2" font-size="11" y="14" font-weight="bold">description · Primitive</text>
+            <rect class="edge-panel" height="280" width="384"/>
+            <text class="size-11 edge bold" x="2" y="14">description · Primitive</text>
             <g aria-label="String" transform="translate(0,20)">
                 <title>String</title>
-                <rect fill="#eef4f7" height="260" width="384"/>
-                <text fill="#376281" x="2" font-size="11" y="14" font-weight="bold">String</text>
+                <rect class="node-panel" height="260" width="384"/>
+                <text class="size-11 node bold" x="2" y="14">String</text>
                 <g transform="translate(0,20)">
-                    <rect fill="#c5ddfa" width="64" height="240" data-bytes="4" stroke="#ffffff"/>
-                    <text fill="#142f40" x="0" font-size="12" y="0" font-weight="normal" transform="translate(28,8) rotate(90)">Length 20 · Int · 4 bytes</text>
+                    <rect width="64" height="240" class="cell-int" data-bytes="4"/>
+                    <text x="0" y="0" class="size-12" transform="translate(28,8) rotate(90)">Length 20 · Int · 4 bytes</text>
                 </g>
                 <g transform="translate(64,20)">
-                    <rect fill="#efe1cd" width="320" height="240" data-bytes="20" stroke="#ffffff"/>
-                    <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">UTF-8 data</text>
-                    <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">Byte × 20</text>
-                    <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">20 bytes</text>
+                    <rect width="320" height="240" class="cell-byte" data-bytes="20"/>
+                    <text class="size-12" x="5" y="16">UTF-8 data</text>
+                    <text class="size-14 bold" x="5" y="36">Byte × 20</text>
+                    <text class="size-12" x="5" y="53">20 bytes</text>
                 </g>
-                <rect fill="none" width="384" height="260" stroke="#376281"/>
+                <rect class="node-border" height="260" width="384"/>
             </g>
-            <rect fill="none" width="384" height="280" stroke="#ac551d"/>
+            <rect class="edge-border" height="280" width="384"/>
         </g>
         <g aria-label="id · Primitive" transform="translate(384,20)">
             <title>id · Primitive</title>
-            <rect fill="#fff6e9" height="280" width="512"/>
-            <text fill="#ac551d" x="2" font-size="11" y="14" font-weight="bold">id · Primitive</text>
+            <rect class="edge-panel" height="280" width="512"/>
+            <text class="size-11 edge bold" x="2" y="14">id · Primitive</text>
             <g aria-label="VersionId" transform="translate(0,20)">
                 <title>VersionId</title>
-                <rect fill="#eef4f7" height="260" width="512"/>
-                <text fill="#376281" x="2" font-size="11" y="14" font-weight="bold">VersionId</text>
+                <rect class="node-panel" height="260" width="512"/>
+                <text class="size-11 node bold" x="2" y="14">VersionId</text>
                 <g transform="translate(0,20)">
-                    <rect fill="#bfe5da" width="256" height="240" data-bytes="16" stroke="#ffffff"/>
-                    <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">objectId</text>
-                    <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">UUID</text>
-                    <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">16 bytes</text>
+                    <rect width="256" height="240" class="cell-uuid" data-bytes="16"/>
+                    <text class="size-12" x="5" y="16">objectId</text>
+                    <text class="size-14 bold" x="5" y="36">UUID</text>
+                    <text class="size-12" x="5" y="53">16 bytes</text>
                 </g>
                 <g transform="translate(256,20)">
-                    <rect fill="#bfe5da" width="256" height="240" data-bytes="16" stroke="#ffffff"/>
-                    <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">revisionId</text>
-                    <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">UUID</text>
-                    <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">16 bytes</text>
+                    <rect width="256" height="240" class="cell-uuid" data-bytes="16"/>
+                    <text class="size-12" x="5" y="16">revisionId</text>
+                    <text class="size-14 bold" x="5" y="36">UUID</text>
+                    <text class="size-12" x="5" y="53">16 bytes</text>
                 </g>
-                <rect fill="none" width="512" height="260" stroke="#376281"/>
+                <rect class="node-border" height="260" width="512"/>
             </g>
-            <rect fill="none" width="512" height="280" stroke="#ac551d"/>
+            <rect class="edge-border" height="280" width="512"/>
         </g>
         <g aria-label="key · Primitive" transform="translate(896,20)">
             <title>key · Primitive</title>
-            <rect fill="#fff6e9" height="280" width="112"/>
-            <text fill="#ac551d" x="2" font-size="11" y="14" font-weight="bold">key · Primitive</text>
+            <rect class="edge-panel" height="280" width="112"/>
+            <text class="size-11 edge bold" x="2" y="14">key · Primitive</text>
             <g aria-label="String" transform="translate(0,20)">
                 <title>String</title>
-                <rect fill="#eef4f7" height="260" width="112"/>
-                <text fill="#376281" x="2" font-size="11" y="14" font-weight="bold">String</text>
+                <rect class="node-panel" height="260" width="112"/>
+                <text class="size-11 node bold" x="2" y="14">String</text>
                 <g transform="translate(0,20)">
-                    <rect fill="#c5ddfa" width="64" height="240" data-bytes="4" stroke="#ffffff"/>
-                    <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">Length 3</text>
-                    <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">Int</text>
-                    <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">4 bytes</text>
+                    <rect width="64" height="240" class="cell-int" data-bytes="4"/>
+                    <text class="size-12" x="5" y="16">Length 3</text>
+                    <text class="size-14 bold" x="5" y="36">Int</text>
+                    <text class="size-12" x="5" y="53">4 bytes</text>
                 </g>
                 <g transform="translate(64,20)">
-                    <rect fill="#efe1cd" width="48" height="240" data-bytes="3" stroke="#ffffff"/>
-                    <text fill="#142f40" x="0" font-size="12" y="0" font-weight="normal" transform="translate(20,8) rotate(90)">UTF-8 data · Byte × 3 · 3 bytes</text>
+                    <rect width="48" height="240" class="cell-byte" data-bytes="3"/>
+                    <text x="0" y="0" class="size-12" transform="translate(20,8) rotate(90)">UTF-8 data · Byte × 3 · 3 bytes</text>
                 </g>
-                <rect fill="none" width="112" height="260" stroke="#376281"/>
+                <rect class="node-border" height="260" width="112"/>
             </g>
-            <rect fill="none" width="112" height="280" stroke="#ac551d"/>
+            <rect class="edge-border" height="280" width="112"/>
         </g>
         <g aria-label="rate · Polymorphic inline · BigDecimal" transform="translate(1008,20)">
             <title>rate · Polymorphic inline · BigDecimal</title>
-            <rect fill="#fff6e9" height="280" width="672"/>
-            <text fill="#ac551d" x="2" font-size="11" y="14" font-weight="bold">rate · Polymorphic inline · BigDecimal</text>
+            <rect class="edge-panel" height="280" width="672"/>
+            <text class="size-11 edge bold" x="2" y="14">rate · Polymorphic inline · BigDecimal</text>
             <g aria-label="Runtime layout ID" transform="translate(0,20)">
                 <title>Runtime layout ID</title>
-                <rect fill="#eef4f7" height="260" width="512"/>
-                <text fill="#376281" x="2" font-size="11" y="14" font-weight="bold">Runtime layout ID</text>
+                <rect class="node-panel" height="260" width="512"/>
+                <text class="size-11 node bold" x="2" y="14">Runtime layout ID</text>
                 <g transform="translate(0,20)">
-                    <rect fill="#bfe5da" width="256" height="240" data-bytes="16" stroke="#ffffff"/>
-                    <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">objectId</text>
-                    <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">UUID</text>
-                    <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">16 bytes</text>
+                    <rect width="256" height="240" class="cell-uuid" data-bytes="16"/>
+                    <text class="size-12" x="5" y="16">objectId</text>
+                    <text class="size-14 bold" x="5" y="36">UUID</text>
+                    <text class="size-12" x="5" y="53">16 bytes</text>
                 </g>
                 <g transform="translate(256,20)">
-                    <rect fill="#bfe5da" width="256" height="240" data-bytes="16" stroke="#ffffff"/>
-                    <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">revisionId</text>
-                    <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">UUID</text>
-                    <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">16 bytes</text>
+                    <rect width="256" height="240" class="cell-uuid" data-bytes="16"/>
+                    <text class="size-12" x="5" y="16">revisionId</text>
+                    <text class="size-14 bold" x="5" y="36">UUID</text>
+                    <text class="size-12" x="5" y="53">16 bytes</text>
                 </g>
-                <rect fill="none" width="512" height="260" stroke="#376281"/>
+                <rect class="node-border" height="260" width="512"/>
             </g>
             <g aria-label="java.math.BigDecimal" transform="translate(512,20)">
                 <title>java.math.BigDecimal</title>
-                <rect fill="#eef4f7" height="260" width="160"/>
-                <text fill="#376281" x="2" font-size="11" y="14" font-weight="bold">java.math.BigDecimal</text>
+                <rect class="node-panel" height="260" width="160"/>
+                <text class="size-11 node bold" x="2" y="14">java.math.BigDecimal</text>
                 <g transform="translate(0,20)">
-                    <rect fill="#e1e4e8" width="160" height="240" data-bytes="10" stroke="#ffffff"/>
-                    <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">java.math.BigDecimal</text>
-                    <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">SimpleCodec v1</text>
-                    <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">10 bytes</text>
+                    <rect width="160" height="240" class="cell-opaque" data-bytes="10"/>
+                    <text class="size-12" x="5" y="16">java.math.BigDecimal</text>
+                    <text class="size-14 bold" x="5" y="36">SimpleCodec v1</text>
+                    <text class="size-12" x="5" y="53">10 bytes</text>
                 </g>
-                <rect fill="none" width="160" height="260" stroke="#376281"/>
+                <rect class="node-border" height="260" width="160"/>
             </g>
-            <rect fill="none" width="672" height="280" stroke="#ac551d"/>
+            <rect class="edge-border" height="280" width="672"/>
         </g>
         <g aria-label="sourceId · Primitive" transform="translate(1680,20)">
             <title>sourceId · Primitive</title>
-            <rect fill="#fff6e9" height="280" width="256"/>
-            <text fill="#ac551d" x="2" font-size="11" y="14" font-weight="bold">sourceId · Primitive</text>
+            <rect class="edge-panel" height="280" width="256"/>
+            <text class="size-11 edge bold" x="2" y="14">sourceId · Primitive</text>
             <g transform="translate(0,40)">
-                <rect fill="#bfe5da" width="256" height="240" data-bytes="16" stroke="#ffffff"/>
-                <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">Value</text>
-                <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">UUID</text>
-                <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">16 bytes</text>
+                <rect width="256" height="240" class="cell-uuid" data-bytes="16"/>
+                <text class="size-12" x="5" y="16">Value</text>
+                <text class="size-14 bold" x="5" y="36">UUID</text>
+                <text class="size-12" x="5" y="53">16 bytes</text>
             </g>
-            <rect fill="none" width="256" height="280" stroke="#ac551d"/>
+            <rect class="edge-border" height="280" width="256"/>
         </g>
         <g aria-label="unit · Primitive" transform="translate(1936,20)">
             <title>unit · Primitive</title>
-            <rect fill="#fff6e9" height="280" width="80"/>
-            <text fill="#ac551d" x="2" font-size="11" y="14" font-weight="bold">unit</text>
+            <rect class="edge-panel" height="280" width="80"/>
+            <text class="size-11 edge bold" x="2" y="14">unit</text>
             <g aria-label="String" transform="translate(0,20)">
                 <title>String</title>
-                <rect fill="#eef4f7" height="260" width="80"/>
-                <text fill="#376281" x="2" font-size="11" y="14" font-weight="bold">String</text>
+                <rect class="node-panel" height="260" width="80"/>
+                <text class="size-11 node bold" x="2" y="14">String</text>
                 <g transform="translate(0,20)">
-                    <rect fill="#c5ddfa" width="64" height="240" data-bytes="4" stroke="#ffffff"/>
-                    <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">Length 1</text>
-                    <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">Int</text>
-                    <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">4 bytes</text>
+                    <rect width="64" height="240" class="cell-int" data-bytes="4"/>
+                    <text class="size-12" x="5" y="16">Length 1</text>
+                    <text class="size-14 bold" x="5" y="36">Int</text>
+                    <text class="size-12" x="5" y="53">4 bytes</text>
                 </g>
                 <g transform="translate(64,20)">
-                    <rect fill="#efe1cd" width="16" height="240" data-bytes="1" stroke="#ffffff"/>
-                    <text fill="#142f40" x="0" font-size="12" y="0" font-weight="normal" transform="translate(4,8) rotate(90)">UTF-8 data · Byte × 1 · 1 bytes</text>
+                    <rect width="16" height="240" class="cell-byte" data-bytes="1"/>
+                    <text x="0" y="0" class="size-12" transform="translate(4,8) rotate(90)">UTF-8 data · Byte × 1 · 1 bytes</text>
                 </g>
-                <rect fill="none" width="80" height="260" stroke="#376281"/>
+                <rect class="node-border" height="260" width="80"/>
             </g>
-            <rect fill="none" width="80" height="280" stroke="#ac551d"/>
+            <rect class="edge-border" height="280" width="80"/>
         </g>
         <g aria-label="workspaceId · Primitive" transform="translate(2016,20)">
             <title>workspaceId · Primitive</title>
-            <rect fill="#fff6e9" height="280" width="512"/>
-            <text fill="#ac551d" x="2" font-size="11" y="14" font-weight="bold">workspaceId · Primitive</text>
+            <rect class="edge-panel" height="280" width="512"/>
+            <text class="size-11 edge bold" x="2" y="14">workspaceId · Primitive</text>
             <g aria-label="VersionId" transform="translate(0,20)">
                 <title>VersionId</title>
-                <rect fill="#eef4f7" height="260" width="512"/>
-                <text fill="#376281" x="2" font-size="11" y="14" font-weight="bold">VersionId</text>
+                <rect class="node-panel" height="260" width="512"/>
+                <text class="size-11 node bold" x="2" y="14">VersionId</text>
                 <g transform="translate(0,20)">
-                    <rect fill="#bfe5da" width="256" height="240" data-bytes="16" stroke="#ffffff"/>
-                    <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">objectId</text>
-                    <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">UUID</text>
-                    <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">16 bytes</text>
+                    <rect width="256" height="240" class="cell-uuid" data-bytes="16"/>
+                    <text class="size-12" x="5" y="16">objectId</text>
+                    <text class="size-14 bold" x="5" y="36">UUID</text>
+                    <text class="size-12" x="5" y="53">16 bytes</text>
                 </g>
                 <g transform="translate(256,20)">
-                    <rect fill="#bfe5da" width="256" height="240" data-bytes="16" stroke="#ffffff"/>
-                    <text fill="#142f40" x="5" font-size="12" y="16" font-weight="normal">revisionId</text>
-                    <text fill="#142f40" x="5" font-size="14" y="36" font-weight="bold">UUID</text>
-                    <text fill="#142f40" x="5" font-size="12" y="53" font-weight="normal">16 bytes</text>
+                    <rect width="256" height="240" class="cell-uuid" data-bytes="16"/>
+                    <text class="size-12" x="5" y="16">revisionId</text>
+                    <text class="size-14 bold" x="5" y="36">UUID</text>
+                    <text class="size-12" x="5" y="53">16 bytes</text>
                 </g>
-                <rect fill="none" width="512" height="260" stroke="#376281"/>
+                <rect class="node-border" height="260" width="512"/>
             </g>
-            <rect fill="none" width="512" height="280" stroke="#ac551d"/>
+            <rect class="edge-border" height="280" width="512"/>
         </g>
-        <rect fill="none" width="2528" height="300" stroke="#376281"/>
+        <rect class="node-border" height="300" width="2528"/>
     </g>
-    <text fill="#142f40" x="24" font-size="13" y="515" font-weight="normal">Task · Object payload · 158 bytes · rate · Polymorphic inline · BigDecimal · java.math.BigDecimal · java.math.BigDecimal (SimpleCodec v1, 10 bytes). SimpleCodec defines the encoding. Its internal byte layout is opaque to the schema.</text>
+    <text class="size-13" x="24" y="515">Task · Object payload · 158 bytes · rate · Polymorphic inline · BigDecimal · java.math.BigDecimal · java.math.BigDecimal (SimpleCodec v1, 10 bytes). SimpleCodec defines the encoding. Its internal byte layout is opaque to the schema.</text>
 </svg>

@@ -9,8 +9,8 @@ import com.kscs.timebill.persistence.entities.*
 import com.kscs.timebill.persistence.entities.DayBaseline as JpaDayBaseline
 import net.codesup.hardgraph.timebill.model.DayBaseline
 import jakarta.persistence.EntityManager
-import net.codesup.hardgraph.objectio.meta.Identifiable
-import net.codesup.hardgraph.objectio.store.VersionId
+import net.codesup.hardgraph.api.meta.Identifiable
+import net.codesup.hardgraph.api.store.VersionId
 import net.codesup.hardgraph.timebill.model.*
 import java.util.UUID
 
