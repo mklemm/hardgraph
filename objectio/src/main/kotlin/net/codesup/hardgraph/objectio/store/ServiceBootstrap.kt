@@ -151,10 +151,22 @@ internal fun SimpleCodecRegistry.registerStandardScalars() {
     codec<Timestamp>({ putLong(it.time).putInt(it.nanos) }, { Timestamp(getLong()).apply { nanos = getInt() } })
     codec<java.sql.Date>({ putLong(it.time) }, { java.sql.Date(getLong()) })
 
+    val classLoader = Thread.currentThread().contextClassLoader ?: ClassRegistryBuilder::class.java.classLoader
     codec<KClass<*>>(
-        { value -> putString(value.qualifiedName!!) },
-        { Class.forName(getString()).kotlin })
+        { value -> putString(value.java.name) },
+        {
+            val name = getString()
+            primitiveLiterals[name] ?: Class.forName(name, false, classLoader).kotlin
+        },
+        formatVersion = 2u,
+    )
 }
+
+// Class.forName accepts binary names and array descriptors, but primitive names need a lookup.
+private val primitiveLiterals = listOf(
+    Boolean::class, Byte::class, Char::class, Short::class, Int::class,
+    Long::class, Float::class, Double::class, Void.TYPE.kotlin,
+).associateBy { it.java.name }
 
 internal fun <T : Any> ClassRegistryBuilder.registerCollection(type: KClass<T>, fixedId: UUID? = null) {
     classLayoutBuilder(type, fixedId).apply {

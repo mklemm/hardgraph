@@ -21,6 +21,9 @@ class ObjectStore internal constructor(
     val codecRegistry: CodecRegistry,
     private val modelLayouts: List<ClassLayout<*>> = classRegistry.classes,
 ) {
+    /** Collects revisions unreachable through hard references from pinned objects. Call outside any open session. */
+    fun collectGarbage(): Long = byteStore.collectGarbage()
+
     /** Commits the explicitly registered write layouts and their dependencies in one transaction. */
     fun publishSchema() {
         session().use { session ->

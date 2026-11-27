@@ -7,6 +7,7 @@ package net.codesup.hardgraph.objectio.codecs.impl
 
 import net.codesup.hardgraph.objectio.store.VersionId
 import net.codesup.hardgraph.objectio.DataSink
+import net.codesup.hardgraph.objectio.InvalidRecordLengthException
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.codecs.ClassValueCodec
 import net.codesup.hardgraph.objectio.codecs.CodecContext
@@ -78,6 +79,6 @@ internal inline fun <E> DataSink.writeSequence(elements: Collection<E>, encode: 
 
 internal inline fun DataSource.readSequence(decode: () -> Unit) {
     val length = getInt()
-    require(length >= 0) { "Negative sequence size $length" }
+    if (length < 0) throw InvalidRecordLengthException("Negative sequence size $length")
     repeat(length) { decode() }
 }

@@ -220,7 +220,7 @@ class CodecContextTest {
 
         val openOnlyId = context.store(Holder(null, leaf))
         assertEquals(42, assertIs<Leaf>(context.load(openOnlyId, Holder::class).value).inherited)
-        store.store(leafId, StoredType(holderLayout.id), leafRecord.bytes)
+        (store as MemoryStore.MemorySession).corruptRecord(leafId, StoredType(holderLayout.id), leafRecord.bytes)
         assertFailsWith<IllegalArgumentException> { context.forPartition(context.partition).load(openOnlyId, Holder::class) }
     }
 
@@ -253,7 +253,7 @@ class CodecContextTest {
         encoded.position(Byte.SIZE_BYTES)
         encoded.putLong(holder.id.objectId.mostSignificantBits).putLong(holder.id.objectId.leastSignificantBits)
             .putLong(holder.id.revisionId.mostSignificantBits).putLong(holder.id.revisionId.leastSignificantBits)
-        store.store(id, record.type, record.bytes)
+        (store as MemoryStore.MemorySession).corruptRecord(id, record.type, record.bytes)
         assertFailsWith<IllegalArgumentException> { context.forPartition(context.partition).load(id, codec) }
     }
 

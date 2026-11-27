@@ -27,8 +27,12 @@ interface ByteStoreSession: AutoCloseable {
      */
     fun advanceSchemaHead(className: String, expected: VersionId?, revision: VersionId)
 
-    /** Writes raw payload bytes for a source without outgoing hard references. Published layouts allow only identical retries. */
-    fun store(id: VersionId, type:StoredType, value: ByteArray, partition: StorePartition = StorePartition.Objects)
+    /**
+     * Inserts raw bytes with no outgoing hard references. An existing revision must have the
+     * same full type, payload and empty edge list. An identical retry preserves its pin and count.
+     */
+    fun store(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition = StorePartition.Objects) =
+        insertGraph(mapOf(id to StoredObject(type, value)), partition)
 
     /** Inserts an immutable revision, retaining each listed hard-reference occurrence only on insertion. */
     fun insert(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition = StorePartition.Objects,

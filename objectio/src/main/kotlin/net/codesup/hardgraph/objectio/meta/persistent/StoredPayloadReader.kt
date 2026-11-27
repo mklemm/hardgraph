@@ -5,7 +5,7 @@
 
 package net.codesup.hardgraph.objectio.meta.persistent
 
-import java.nio.ByteBuffer
+import net.codesup.hardgraph.objectio.InvalidRecordLengthException
 import kotlin.reflect.KClass
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
@@ -19,10 +19,10 @@ fun StoredSchema.readPayload(
     record: StoredObject,
     codecs: Map<PayloadEncoding.Codec, DataSource.(List<StoredTypeRef>) -> Any> = emptyMap(),
 ): Any? {
-    val buffer = ByteBuffer.wrap(record.bytes)
-    val reader = StoredPayloadReader(this, ByteBufferDataSource(buffer), codecs)
+    val source = ByteBufferDataSource(record.bytes)
+    val reader = StoredPayloadReader(this, source, codecs)
     return reader.body(record.type.typeId, record.type.arguments).also {
-        require(!buffer.hasRemaining()) { "Trailing bytes in record of layout ${record.type.typeId}" }
+        if (source.remaining != 0) throw InvalidRecordLengthException("Trailing bytes in record of layout ${record.type.typeId}")
     }
 }
 

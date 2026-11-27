@@ -137,7 +137,7 @@ class InlineSequenceTest {
         assertNull(source.getNullableString())
         assertEquals(registry.layoutFor(ArrayList::class).id, source.getVersionId())
         payload.putInt(-1)
-        store.store(id, record.type, record.bytes)
+        (store as MemoryStore.MemorySession).corruptRecord(id, record.type, record.bytes)
         assertFailsWith<IllegalArgumentException> { context.forPartition(context.partition).load(id, BuiltInSequences::class) }
     }
 
@@ -187,9 +187,9 @@ class InlineSequenceTest {
         assertSame(restored.first, restored.second)
         assertEquals<List<Any?>>(list, writer.load(listId, ArrayList::class))
 
-        store.store(listId, record.type.copy(arguments = listOf(assertIs<StoredTypeRef>(record.type.arguments.single()).copy(isNullable = false))), record.bytes)
+        (store as MemoryStore.MemorySession).corruptRecord(listId, record.type.copy(arguments = listOf(assertIs<StoredTypeRef>(record.type.arguments.single()).copy(isNullable = false))), record.bytes)
         assertFailsWith<IllegalArgumentException> { writer.forPartition(writer.partition).load(holderId, StoredSequences::class) }
-        store.store(listId, StoredType(record.type.typeId), record.bytes)
+        (store as MemoryStore.MemorySession).corruptRecord(listId, StoredType(record.type.typeId), record.bytes)
         assertFailsWith<IllegalArgumentException> { writer.forPartition(writer.partition).load(listId, ArrayList::class) }
     }
 

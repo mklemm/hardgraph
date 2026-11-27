@@ -15,15 +15,14 @@ import net.codesup.hardgraph.objectio.store.putVersionId
 import net.codesup.hardgraph.objectio.meta.persistent.getStoredTypeRefs
 import net.codesup.hardgraph.objectio.meta.persistent.putStoredTypeRefs
 import net.codesup.hardgraph.objectio.stream.StreamDataSink
-import net.codesup.hardgraph.objectio.stream.StreamDataSource
+import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
 import org.h2.mvstore.MVStore
 import org.h2.mvstore.tx.Transaction
 import org.h2.mvstore.tx.TransactionMap
 import net.codesup.hardgraph.objectio.store.RollbackOnly
 import net.codesup.hardgraph.objectio.store.requireSameRevision
-import net.codesup.hardgraph.objectio.store.isPublishedLayout
 import net.codesup.hardgraph.objectio.store.ReferenceGraph
-import java.io.ByteArrayInputStream
+import net.codesup.hardgraph.objectio.InvalidRecordLengthException
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 
@@ -54,22 +53,6 @@ class MVSession internal constructor(
 
     override fun advanceSchemaHead(className: String, expected: VersionId?, revision: VersionId) =
         atomic { schema.advance(className, expected, revision) }
-
-    override fun store(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition) {
-        checkOpen()
-        val records = partition(partition)
-        val key = VersionKeyType.encode(id)
-        // Claim an absent metadata key before checking its type so a concurrent publication cannot be overwritten.
-        if (partition == StorePartition.Meta &&
-            records.putIfAbsent(key, encodeRecord(StoredObject(type, value))) == null) return
-        val old = records.lock(key)?.let { decodeRecord(id, it) }
-        if (old != null && old.type.isPublishedLayout(partition)) {
-            old.requireSameRevision(id, StoredObject(type, value))
-            return
-        }
-        require(old == null || old.hardReferences.isEmpty()) { "Cannot overwrite a source of hard references: $id" }
-        records[key] = encodeRecord(StoredObject(type, value, old?.pinned ?: false, old?.incomingReferences ?: 0))
-    }
 
     override fun insert(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition,
                         hardReferences: List<VersionId>): Boolean = atomic {
@@ -168,17 +151,34 @@ class MVSession internal constructor(
         }
     }
 
-    private fun decodeRecord(id: VersionId, bytes: ByteArray): StoredObject {
-        val input = ByteArrayInputStream(bytes)
-        return StreamDataSource(input).use { source ->
-            val version = source.getByte()
-            check(version == RECORD_VERSION) { "Unsupported record version $version for object $id" }
-            val pinned = source.getBoolean()
-            val count = source.getLong()
-            val outgoing = List(source.getInt()) { source.getVersionId() }
-            val type = StoredType(source.getVersionId(), source.getStoredTypeRefs())
-            StoredObject(type, input.readAllBytes(), pinned, count, outgoing)
-        }
+    private fun decodeRecord(id: VersionId, bytes: ByteArray): StoredObject = rollbackOnly.readRecord {
+        val source = ByteBufferDataSource(bytes)
+        val version = source.getByte()
+        check(version == RECORD_VERSION) { "Unsupported record version $version for object $id" }
+        val pinned = source.getBoolean()
+        val count = source.getLong()
+        val outgoing = readEdges(source, id)
+        val type = StoredType(source.getVersionId(), source.getStoredTypeRefs())
+        val payload = ByteArray(source.remaining).also { source.getBytes(it) }
+        StoredObject(type, payload, pinned, count, outgoing)
+    }
+
+    private fun readEdges(source: ByteBufferDataSource, id: VersionId): List<VersionId> {
+        val edgeCount = source.getInt()
+        if (edgeCount < 0 || edgeCount > source.remaining / VersionKeyType.KEY_SIZE)
+            throw InvalidRecordLengthException("Invalid hard-reference count $edgeCount for object $id")
+        return List(edgeCount) { source.getVersionId() }
+    }
+
+    @JvmSynthetic
+    internal fun collectUnreachable(): Long = graph(objects).collectGarbage(
+        objects.entries.asSequence().map { (key, record) -> VersionKeyType.decode(key) to readPin(record) },
+    ) { id ->
+        val source = ByteBufferDataSource(objects.getValue(VersionKeyType.encode(id)))
+        source.getByte() // Version and pin were checked during the initial scan.
+        source.getBoolean()
+        source.getLong()
+        readEdges(source, id)
     }
 
     override fun delete(id: VersionId, partition: StorePartition): List<VersionId> =

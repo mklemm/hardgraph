@@ -25,12 +25,26 @@ class WireLayoutTest {
     @TempDir lateinit var directory: Path
 
     // Simulate two builds of one binary class name while keeping both declarations in the test JVM.
-    private fun ObjectStore.useCurrentName(old: KClass<*>, current: KClass<*>) {
-        val revision = requireNotNull(byteStore.readSchema().latest(old.java.name))
-        session(StorePartition.Meta).use { meta ->
-            meta.delete(revision.id)
-            meta.put(revision.copy(layout = revision.layout.copy(className = current.java.name)))
-            meta.commit()
+    private fun ByteStore.copyFirstGenerationTo(path: Path, vararg names: Pair<KClass<*>, KClass<*>>) {
+        val binaryNames = names.associate { (old, current) -> old.java.name to current.java.name }
+        val schema = readSchema()
+        MVStoreByteStore(path).use { target ->
+            target.objectStore().session(StorePartition.Meta).use { meta ->
+                for (revision in schema.classLayouts) {
+                    check(revision.previousVersion == null)
+                    val name = binaryNames[revision.layout.className]
+                    meta.put(if (name == null) revision else revision.copy(layout = revision.layout.copy(className = name)))
+                }
+                meta.commit()
+            }
+            session().use { source ->
+                val objects = source.queryBytes { _, _, _ -> true }.toMap()
+                target.session().use { records ->
+                    records.insertGraph(objects.mapValues { it.value.copy(incomingReferences = 0, pinned = false) })
+                    objects.filterValues { it.pinned }.keys.forEach { records.setPinned(it, true) }
+                    records.commit()
+                }
+            }
         }
     }
 
@@ -40,12 +54,12 @@ class WireLayoutTest {
     @Test
     fun nestedCollectionChangeSharesWireLayoutAndReadsBothExactRevisions() {
         val path = directory.resolve("rows.mv")
-        val oldId = MVStoreByteStore(path).use { bytes ->
+        val oldId = MVStoreByteStore(directory.resolve("rows-source.mv")).use { bytes ->
             val writer = bytes.objectStore { referenceClass<OldRows>() }
             val id = writer.session().use { session ->
                 session.put(OldRows(arrayListOf(arrayListOf("old")))).also { session.commit() }
             }
-            writer.useCurrentName(OldRows::class, Rows::class)
+            bytes.copyFirstGenerationTo(path, OldRows::class to Rows::class)
             id
         }
         val newId = MVStoreByteStore(path).use { bytes ->
@@ -78,13 +92,12 @@ class WireLayoutTest {
     @Test
     fun inheritedRenameKeepsFieldIdentityAndWireOrderAfterReopenWithoutHint() {
         val path = directory.resolve("inherited-rename.mv")
-        val oldId = MVStoreByteStore(path).use { bytes ->
+        val oldId = MVStoreByteStore(directory.resolve("inherited-rename-source.mv")).use { bytes ->
             val store = bytes.objectStore { referenceClass<OldCustomer>() }
             val id = store.session().use { session ->
                 session.put(OldCustomer("old first", "old second")).also { session.commit() }
             }
-            store.useCurrentName(OldAccount::class, Account::class)
-            store.useCurrentName(OldCustomer::class, Customer::class)
+            bytes.copyFirstGenerationTo(path, OldAccount::class to Account::class, OldCustomer::class to Customer::class)
             id
         }
         fun ClassRegistryBuilder.registerRename() {
@@ -151,10 +164,10 @@ class WireLayoutTest {
     @Test
     fun newlyDeclaredFieldFollowsExistingInheritedWireSlots() {
         val path = directory.resolve("added-slot.mv")
-        MVStoreByteStore(path).use { bytes ->
+        MVStoreByteStore(directory.resolve("added-slot-source.mv")).use { bytes ->
             val store = bytes.objectStore { referenceClass<OldCustomer>() }
             store.publishSchema()
-            store.useCurrentName(OldCustomer::class, ExtendedCustomer::class)
+            bytes.copyFirstGenerationTo(path, OldCustomer::class to ExtendedCustomer::class)
         }
         MVStoreByteStore(path).use { bytes ->
             val id = bytes.objectStore { referenceClass<ExtendedCustomer>() }.session().use { session ->
@@ -290,13 +303,13 @@ class WireLayoutTest {
     @Test
     fun setterBindingRejectsValAlthoughTheStoredBytesRemainReadable() {
         val path = directory.resolve("setter.mv")
-        val oldId = MVStoreByteStore(path).use { bytes ->
+        val oldId = MVStoreByteStore(directory.resolve("setter-source.mv")).use { bytes ->
             val writer = bytes.objectStore {
                 referenceClass<MutableSetting> { setObjectBuilderFactory(SetterFactory(MutableSetting::class, MutableSetting::count) { MutableSetting() }) }
             }
             val id = writer.session().use { session -> session.put(MutableSetting(7)).also { session.commit() } }
             writer.session().use { assertEquals(7, it.get(id, MutableSetting::class).count) }
-            writer.useCurrentName(MutableSetting::class, Setting::class)
+            bytes.copyFirstGenerationTo(path, MutableSetting::class to Setting::class)
             id
         }
         val setter = SetterFactory(Setting::class, Setting::count) { Setting() }

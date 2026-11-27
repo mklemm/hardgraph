@@ -10,6 +10,7 @@ import jakarta.transaction.Synchronization
 import jakarta.transaction.Transaction
 import jakarta.transaction.TransactionManager
 import jakarta.transaction.TransactionSynchronizationRegistry
+import net.codesup.hardgraph.objectio.store.ByteStore
 import net.codesup.hardgraph.objectio.store.ObjectStore
 import net.codesup.hardgraph.objectio.store.ServerSession
 import java.util.UUID
@@ -20,13 +21,20 @@ import kotlin.reflect.KClass
 /**
  * Binds Hardgraph sessions to an ambient Jakarta transaction. Use Hardgraph as the
  * single enlisted resource with a transaction manager that supports one-phase commit.
+ * The first access binds the byte store to its class and codec registries for this transaction.
  */
 class JtaObjectStore(
     private val service: ObjectStore,
     private val transactionManager: TransactionManager,
     private val transactionRegistry: TransactionSynchronizationRegistry,
 ) {
-    private data class SessionKey(val store: Any)
+    private class SessionKey(private val store: ByteStore) {
+        override fun equals(other: Any?): Boolean = other is SessionKey && store === other.store
+        override fun hashCode(): Int = System.identityHashCode(store)
+    }
+
+    private class EnlistedSession(val owner: ObjectStore, val session: JtaSession)
+
     private val sessionKey = SessionKey(service.byteStore)
 
     /** A reusable facade suitable for a CDI producer. Each operation uses the caller's transaction. */
@@ -52,7 +60,14 @@ class JtaObjectStore(
 
     private fun sessionFor(transaction: Transaction): JtaSession {
         val transactionKey = checkNotNull(transactionRegistry.transactionKey)
-        (transactionRegistry.getResource(sessionKey) as JtaSession?)?.let { return it }
+        val enlisted = transactionRegistry.getResource(sessionKey) as EnlistedSession?
+        if (enlisted != null) {
+            check(enlisted.owner.classRegistry === service.classRegistry &&
+                enlisted.owner.codecRegistry === service.codecRegistry) {
+                "This byte store is already enlisted with a different runtime model in the current JTA transaction"
+            }
+            return enlisted.session
+        }
 
         val resource = OnePhaseResource(service.byteStore, service.session())
         val managed = object : JtaSession {
@@ -87,7 +102,7 @@ class JtaObjectStore(
                 override fun afterCompletion(status: Int) = resource.close()
             })
             check(transaction.enlistResource(resource)) { "JTA transaction refused the Hardgraph resource" }
-            transactionRegistry.putResource(sessionKey, managed)
+            transactionRegistry.putResource(sessionKey, EnlistedSession(service, managed))
         } catch (failure: Exception) {
             runCatching { transaction.setRollbackOnly() }.exceptionOrNull()?.let(failure::addSuppressed)
             runCatching { resource.close() }.exceptionOrNull()?.let(failure::addSuppressed)

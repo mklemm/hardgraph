@@ -1,0 +1,35 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+
+package net.codesup.hardgraph.objectio.store
+
+import java.util.concurrent.Semaphore
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** Coordinates shared session lifetimes and exclusive maintenance, including sessions ended on another thread. */
+class StoreMaintenance {
+    private val permits = Semaphore(Int.MAX_VALUE, true)
+
+    fun <T> openSession(open: (onEnd: () -> Unit) -> T): T {
+        permits.acquire()
+        val active = AtomicBoolean(true)
+        val end = { if (active.getAndSet(false)) permits.release() }
+        try {
+            return open(end)
+        } catch (failure: Throwable) {
+            end()
+            throw failure
+        }
+    }
+
+    fun <T> exclusive(action: () -> T): T {
+        permits.acquire(Int.MAX_VALUE)
+        try {
+            return action()
+        } finally {
+            permits.release(Int.MAX_VALUE)
+        }
+    }
+}

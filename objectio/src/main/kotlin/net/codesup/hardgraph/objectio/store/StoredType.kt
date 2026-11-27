@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.objectio.store
 
+import net.codesup.hardgraph.objectio.meta.persistent.fixedClassRegistryMetaId
 import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
 
 /**
@@ -23,3 +24,7 @@ data class StoredType(
     val elementType: StoredTypeRef? get() = arguments.lastOrNull()
     val mapKeyType: StoredTypeRef? get() = arguments.firstOrNull().takeIf { arguments.size == 2 }
 }
+
+/** Layout descriptors in the metadata partition persist for the lifetime of the store. */
+fun StoredType.isPublishedLayout(partition: StorePartition): Boolean =
+    partition == StorePartition.Meta && typeId.objectId == fixedClassRegistryMetaId

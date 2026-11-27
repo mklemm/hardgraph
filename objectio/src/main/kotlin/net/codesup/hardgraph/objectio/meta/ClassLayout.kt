@@ -91,6 +91,10 @@ class ClassLayout<T : Any>(
     ): PropertyLayout<T, V> = PropertyLayout(property, stored)
 }
 
-// An enum entry with a class body may have a JVM subclass of its declaring enum.
+// Use the model type for enum entries and class literals regardless of their JVM implementation.
 internal fun Any.storedObjectClass(): KClass<out Any> =
-    if (this is Enum<*>) declaringJavaClass.kotlin else this::class
+    when (this) {
+        is Enum<*> -> declaringJavaClass.kotlin
+        is KClass<*> -> KClass::class
+        else -> this::class
+    }

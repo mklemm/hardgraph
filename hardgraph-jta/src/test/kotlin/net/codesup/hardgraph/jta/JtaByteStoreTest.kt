@@ -8,12 +8,14 @@ package net.codesup.hardgraph.jta
 import com.arjuna.ats.internal.jta.transaction.arjunacore.TransactionSynchronizationRegistryImple
 import jakarta.transaction.Status
 import jakarta.transaction.RollbackException
+import net.codesup.hardgraph.objectio.store.ByteStore
 import net.codesup.hardgraph.objectio.store.objectStore
 import net.codesup.hardgraph.store.MVStoreByteStore
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
@@ -80,6 +82,47 @@ class JtaByteStoreTest {
             manager.rollback()
         }
     }
+
+    @Test
+    fun firstModelOwnsTheResourceInEitherAccessOrder() {
+        val file = directory.resolve("two-models.mv")
+        val ids = MVStoreByteStore(file).use { backend ->
+            val bytes = object : ByteStore by backend {
+                var opened = 0
+                override fun session() = backend.session().also { opened++ }
+            }
+            bytes.objectStore { referenceClass<Receipt>() }.publishSchema()
+            val receipts = bytes.objectStore { referenceClass<Receipt>() }
+            val extended = bytes.objectStore {
+                referenceClass<Receipt>()
+                referenceClass<Invoice>()
+            }
+
+            listOf(receipts to extended, extended to receipts).mapIndexed { index, (owner, other) ->
+                val first = JtaObjectStore(owner, manager, registry)
+                val second = JtaObjectStore(other, manager, registry).sessionResource()
+                val before = bytes.opened
+                manager.begin()
+                val session = first.currentSession()
+                val receipt = Receipt(index)
+                val id = session.put(receipt)
+                val error = assertFailsWith<IllegalStateException> { second.get(id, Receipt::class) }
+                assertContains(error.message.orEmpty(), "different runtime model")
+                assertSame(session, JtaObjectStore(owner, manager, registry).currentSession())
+                assertEquals(receipt, session.get(id, Receipt::class))
+                assertEquals(before + 1, bytes.opened)
+                manager.commit()
+                id
+            }
+        }
+        MVStoreByteStore(file).use { bytes ->
+            bytes.objectStore().session().use { session ->
+                ids.forEachIndexed { index, id -> assertEquals(Receipt(index), session.get(id, Receipt::class)) }
+            }
+        }
+    }
+
+    private data class Invoice(val total: Int)
 
     @Test
     fun caughtWriteConflictMarksTheAmbientTransactionRollbackOnly() {

@@ -5,15 +5,12 @@
 
 package net.codesup.hardgraph.objectio.codecs
 
-import net.codesup.hardgraph.objectio.DataSource
+import net.codesup.hardgraph.objectio.InvalidRecordLengthException
 import net.codesup.hardgraph.objectio.buffer.ByteBufferDataSource
 import net.codesup.hardgraph.objectio.meta.*
 import net.codesup.hardgraph.objectio.meta.persistent.StoredTypeRef
 import net.codesup.hardgraph.objectio.meta.persistent.toTypeRef
 import net.codesup.hardgraph.objectio.store.*
-import net.codesup.hardgraph.objectio.stream.StreamDataSource
-import java.io.ByteArrayInputStream
-import java.nio.ByteBuffer
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
@@ -66,10 +63,6 @@ internal class ObjectRecordReader(
             context,
             id,
             readRecord = { StoredObject(type, bytes) },
-            decode = { codec, payload ->
-                val buffer = ByteBuffer.wrap(payload)
-                decodeStored(context, codec, id, ByteBufferDataSource(buffer), buffer::remaining)
-            },
         ) { getCodecForQueriedObject<T>(id, it) }
 
     private fun <T : Any> getCodecForQueriedObject(id: VersionId, type: StoredType): CodecArgument<T> {
@@ -111,31 +104,28 @@ internal class ObjectRecordReader(
         readRecord: () -> StoredObject = {
             try { storeSession.load(id, partition) } catch (_: NoSuchElementException) { throw MissingRecord(id) }
         },
-        decode: (CodecArgument<out T>, ByteArray) -> T = { codec, bytes ->
-            val input = ByteArrayInputStream(bytes)
-            StreamDataSource(input).use { decodeStored(context, codec, id, it, input::available) }
-        },
         codecFor: (StoredType) -> CodecArgument<out T>,
     ): T = readCache.load(id, readRecord,
         onHit = { type, instance -> checkedCodec(id, type, codecFor).codec.valueClass.cast(instance) },
         decode = { record ->
             try {
-                decode(checkedCodec(id, record.type, codecFor), record.bytes)
+                decodeStored(context, checkedCodec(id, record.type, codecFor), id, record.bytes)
             } catch (missing: MissingRecord) {
                 throw NoSuchElementException("Dangling reference from $id to ${missing.id}", missing)
             }
         },
     )
 
-    private inline fun <T : Any> decodeStored(
-        context: CodecContext, codec: CodecArgument<T>, id: VersionId, source: DataSource, remaining: () -> Int,
+    private fun <T : Any> decodeStored(
+        context: CodecContext, codec: CodecArgument<T>, id: VersionId, bytes: ByteArray,
     ): T {
-        val decoded = codec.codec.decode(context, id, source, codec.arguments)
-        val unread = remaining()
-        if (unread != 0) {
-            val failure = IllegalArgumentException("Trailing payload bytes in record $id (layout ${codec.type.typeId}, $unread unread)")
-            storeSession.rollbackOnly.mark(failure)
-            throw failure
+        val source = ByteBufferDataSource(bytes)
+        val decoded = storeSession.rollbackOnly.readRecord {
+            codec.codec.decode(context, id, source, codec.arguments).also {
+                if (source.remaining != 0) throw InvalidRecordLengthException(
+                    "Trailing payload bytes in record $id (layout ${codec.type.typeId}, ${source.remaining} unread)"
+                )
+            }
         }
         codec.classLayout().identityManager.assignId(decoded, id)
         return decoded

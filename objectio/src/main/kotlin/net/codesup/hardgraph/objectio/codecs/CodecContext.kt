@@ -17,12 +17,12 @@ import kotlin.reflect.KClass
 
 /**
  * Provides the current partition and codec bindings during encoding and decoding. Nested reads
- * and writes participate in the calling session.
+ * and writes participate in the calling session, which owns commit, rollback and close.
  */
 class CodecContext internal constructor(
     val classRegistry: ClassRegistry,
     private val codecRegistry: CodecRegistry,
-    val storeSession: ByteStoreSession,
+    private val storeSession: ByteStoreSession,
     val partition: StorePartition = StorePartition.Objects,
     cacheSessionReads: Boolean = false,
 ) {
@@ -36,7 +36,8 @@ class CodecContext internal constructor(
     private val reader = ObjectRecordReader(classRegistry, resolver, storeSession, partition, readCache)
     private val writer = ObjectRecordWriter(classRegistry, resolver, storeSession, partition, schemaChanges)
 
-    fun forPartition(partition: StorePartition): CodecContext {
+    @JvmSynthetic
+    internal fun forPartition(partition: StorePartition): CodecContext {
         if (partition == StorePartition.Meta) return RegistryMetadata.context(storeSession)
         return CodecContext(classRegistry, codecRegistry, storeSession, partition)
     }

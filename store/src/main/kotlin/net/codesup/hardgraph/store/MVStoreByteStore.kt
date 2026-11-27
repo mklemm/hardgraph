@@ -5,7 +5,7 @@
 
 package net.codesup.hardgraph.store
 
-import net.codesup.hardgraph.objectio.store.VersionId
+import net.codesup.hardgraph.objectio.store.StoreMaintenance
 import net.codesup.hardgraph.objectio.store.ByteStore
 import net.codesup.hardgraph.objectio.store.StoredObject
 import net.codesup.hardgraph.objectio.store.StoredType
@@ -49,12 +49,31 @@ class MVStoreByteStore(path: Path) : ByteStore, AutoCloseable {
     private val sessions = mutableSetOf<MVSession>()
     private var closed = false
 
-    override fun session(): MVSession = synchronized(lifecycleLock) {
+    private val maintenance = StoreMaintenance()
+
+    override fun session(): MVSession = maintenance.openSession { end ->
+        synchronized(lifecycleLock) {
+            openSession { session ->
+                removeSession(session)
+                end()
+            }
+        }
+    }
+
+    override fun collectGarbage(): Long = maintenance.exclusive {
+        synchronized(lifecycleLock) {
+            openSession(::removeSession).use { session ->
+                session.collectUnreachable().also { session.commit() }
+            }
+        }
+    }
+
+    private fun openSession(onEnd: (MVSession) -> Unit): MVSession {
         check(!closed) { "Object store is closed" }
         val transaction = transactions.begin()
-        try {
+        return try {
             MVSession(database, transaction, transaction.openObjectMap(), transaction.openTypeMap(),
-                MVSchemaHeads(transaction), ::removeSession)
+                MVSchemaHeads(transaction), onEnd)
                 .also { sessions.add(it) }
         } catch (failure: Throwable) {
             try {

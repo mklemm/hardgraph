@@ -6,6 +6,7 @@
 package net.codesup.hardgraph.objectio.meta.persistent
 
 import net.codesup.hardgraph.objectio.DataSink
+import net.codesup.hardgraph.objectio.InvalidRecordLengthException
 import net.codesup.hardgraph.objectio.DataSource
 import net.codesup.hardgraph.objectio.meta.TypeKind
 import net.codesup.hardgraph.objectio.meta.TypeRef
@@ -55,7 +56,7 @@ fun DataSink.putStoredTypeRefs(refs: List<StoredTypeRef>) {
 
 fun DataSource.getStoredTypeRefs(): List<StoredTypeRef> {
     val count = getInt()
-    require(count >= 0) { "Negative type argument count: $count" }
+    if (count < 0) throw InvalidRecordLengthException("Negative type argument count: $count")
     return buildList { repeat(count) { add(getStoredTypeRef()) } }
 }
 

@@ -19,9 +19,41 @@ class ReferenceGraph(
         }
     }
 
+    /** Sweeps the object partition of an exclusive transaction, using only pin flags and hard edges for tracing. */
+    fun collectGarbage(
+        revisions: Sequence<Pair<VersionId, Boolean>>,
+        outgoing: (VersionId) -> List<VersionId>,
+    ): Long {
+        val unreachable = mutableSetOf<VersionId>()
+        val pending = ArrayDeque<VersionId>()
+        for ((id, pinned) in revisions) {
+            if (pinned) pending.addLast(id) else unreachable.add(id)
+        }
+        while (pending.isNotEmpty()) {
+            for (target in outgoing(pending.removeLast())) {
+                if (unreachable.remove(target)) pending.addLast(target)
+            }
+        }
+
+        val released = mutableMapOf<VersionId, Long>()
+        for (id in unreachable) {
+            for (target in outgoing(id)) {
+                if (target !in unreachable) released.merge(target, 1L, Math::addExact)
+            }
+            remove(id)
+        }
+        for ((id, count) in released) {
+            val survivor = checkNotNull(lock(id)) { "Missing hard-reference target $id" }
+            check(survivor.incomingReferences >= count) { "Invalid reference count for $id" }
+            update(id, survivor.copy(incomingReferences = survivor.incomingReferences - count))
+        }
+        return unreachable.size.toLong()
+    }
+
     /** Releases the root pin, then follows edges only from rows actually removed. */
-    fun delete(root: VersionId): List<VersionId> {
+    fun delete(root: VersionId, partition: StorePartition = StorePartition.Objects): List<VersionId> {
         val record = lock(root) ?: return emptyList()
+        check(!record.type.isPublishedLayout(partition)) { "Cannot delete published layout $root" }
         if (record.incomingReferences > 0) {
             if (record.pinned) update(root, record.copy(pinned = false))
             return emptyList()
@@ -38,7 +70,7 @@ class ReferenceGraph(
                 val remaining = target.incomingReferences - occurrences
                 check(remaining >= 0) { "Invalid reference count for $child from $id" }
                 val updated = target.copy(incomingReferences = remaining)
-                if (remaining == 0L && !target.pinned) pending.add(child to updated)
+                if (remaining == 0L && !target.pinned && !target.type.isPublishedLayout(partition)) pending.add(child to updated)
                 else update(child, updated)
             }
         }

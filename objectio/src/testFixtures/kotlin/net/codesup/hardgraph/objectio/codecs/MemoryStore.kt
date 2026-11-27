@@ -15,6 +15,7 @@ import net.codesup.hardgraph.objectio.store.RollbackOnly
 import net.codesup.hardgraph.objectio.store.requireSameRevision
 import net.codesup.hardgraph.objectio.store.isPublishedLayout
 import net.codesup.hardgraph.objectio.store.ReferenceGraph
+import net.codesup.hardgraph.objectio.store.StoreMaintenance
 import java.util.UUID
 
 internal class MemoryStore(
@@ -25,14 +26,30 @@ internal class MemoryStore(
 
     override fun close() = Unit
 
-    override fun session(): ByteStoreSession = MemorySession(committed, metadata, heads)
+    private val maintenance = StoreMaintenance()
+
+    override fun session(): ByteStoreSession = maintenance.openSession { end ->
+        MemorySession(committed, metadata, heads, end)
+    }
+
+    override fun collectGarbage(): Long = maintenance.exclusive {
+        synchronized(heads) {
+            MemorySession(committed, metadata, heads) {}.use { session ->
+                session.collectUnreachable().also { session.commit() }
+            }
+        }
+    }
 
     internal class MemorySession(
         private val objects: MutableMap<VersionId, StoredObject>,
         private val metadata: MutableMap<VersionId, StoredObject>,
         private val heads: MutableMap<String, VersionId>,
+        private val end: () -> Unit,
     ) : ByteStoreSession {
+        private var ended = false
         private val pending = mutableMapOf<Pair<StorePartition, VersionId>, StoredObject?>()
+        // Another session may commit the same previously absent revision before this fixture commits.
+        private val newGraphRows = mutableSetOf<Pair<StorePartition, VersionId>>()
         val size: Int get() = queryBytes(StorePartition.Objects) { _, _, _ -> true }.size
 
         private fun committed(partition: StorePartition) =
@@ -66,16 +83,6 @@ internal class MemoryStore(
             setHead(className, revision)
         }
 
-        override fun store(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition) {
-            val old = current(id, partition)
-            if (old != null && old.type.isPublishedLayout(partition)) {
-                old.requireSameRevision(id, StoredObject(type, value))
-                return
-            }
-            require(old == null || old.hardReferences.isEmpty()) { "Cannot overwrite a source of hard references: $id" }
-            pending[partition to id] = StoredObject(type, value.copyOf(), old?.pinned ?: false, old?.incomingReferences ?: 0)
-        }
-
         override fun insert(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition, hardReferences: List<VersionId>): Boolean {
             if (current(id, partition) != null) return false
             check(hardReferences.all { it == id || current(it, partition) != null }) { "Missing hard-reference target" }
@@ -87,22 +94,30 @@ internal class MemoryStore(
         override fun insertGraph(records: Map<VersionId, StoredObject>, partition: StorePartition) {
             val before = pending.toMap()
             try {
+                val inserted = mutableListOf<Pair<StorePartition, VersionId>>()
                 val retain = mutableListOf<VersionId>()
                 for ((id, record) in records) {
                     require(!record.pinned && record.incomingReferences == 0L)
                     val previous = current(id, partition)
                     if (previous != null) previous.requireSameRevision(id, record)
                     else {
+                        if (partition to id !in before) inserted.add(partition to id)
                         pending[partition to id] = record.copy(bytes = record.bytes.copyOf(), hardReferences = record.hardReferences.toList())
                         retain.addAll(record.hardReferences)
                     }
                 }
                 graph(partition).retain(retain)
+                newGraphRows.addAll(inserted)
             } catch (failure: Throwable) {
                 pending.clear()
                 pending.putAll(before)
                 throw failure
             }
+        }
+
+        /** Injects malformed object data for decoder tests, preserving pin and edge bookkeeping. */
+        fun corruptRecord(id: VersionId, type: StoredType, bytes: ByteArray) {
+            pending[StorePartition.Objects to id] = load(id).copy(type = type, bytes = bytes.copyOf())
         }
 
         override fun setPinned(id: VersionId, pinned: Boolean, partition: StorePartition): Boolean {
@@ -127,6 +142,10 @@ internal class MemoryStore(
             remove = { pending[partition to it] = null },
         )
 
+        fun collectUnreachable(): Long = graph(StorePartition.Objects).collectGarbage(
+            objects.asSequence().map { (id, record) -> id to record.pinned },
+        ) { id -> objects.getValue(id).hardReferences }
+
         override fun delete(id: VersionId, partition: StorePartition): List<VersionId> = synchronized(heads) {
             graph(partition).delete(id, partition)
         }
@@ -135,14 +154,22 @@ internal class MemoryStore(
             private set
 
         override fun commit() = synchronized(heads) {
+            check(!ended) { "Session is closed" }
             rollbackOnly.checkCommit(::rollback)
+            val identicalRetries = mutableSetOf<Pair<StorePartition, VersionId>>()
             try {
                 for ((key, replacement) in pending) {
                     val (partition, id) = key
                     val existing = committed(partition)[id] ?: continue
                     if (existing.type.isPublishedLayout(partition)) {
                         checkNotNull(replacement) { "Cannot delete published layout $id" }
-                        existing.requireSameRevision(id, replacement)
+                    }
+                    if (replacement != null) existing.requireSameRevision(id, replacement)
+                    if (key in newGraphRows) {
+                        check(replacement != null && !replacement.pinned && replacement.incomingReferences == 0L &&
+                            replacement.hardReferences.isEmpty()) { "Concurrent changes to revision $id" }
+                        // Keep the committed row, including pins and edges retained since the other insert.
+                        identicalRetries.add(key)
                     }
                 }
                 for ((name, expected) in originalHeads) {
@@ -161,18 +188,25 @@ internal class MemoryStore(
             pendingHeads.clear()
             originalHeads.clear()
             for ((key, record) in pending) {
+                if (key in identicalRetries) continue
                 val (partition, id) = key
                 val committed = committed(partition)
                 if (record == null) committed.remove(id) else committed[id] = record
             }
+            newGraphRows.clear()
             pending.clear()
+            ended = true
+            end()
         }
 
         override fun rollback() {
             pendingHeads.clear()
             originalHeads.clear()
             rollbackOnly = RollbackOnly()
+            newGraphRows.clear()
             pending.clear()
+            ended = true
+            end()
         }
 
         override fun close() = rollback()

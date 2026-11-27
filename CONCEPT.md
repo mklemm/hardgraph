@@ -560,7 +560,7 @@ This supports:
 
 The system should support durable storage of index functions. Several approaches have been discussed.
 
-### Serialized JVM lambdas
+### Serialized JVM lambdas (deferred for future development)
 
 This is technically possible in some cases but raises concerns about:
 
@@ -573,7 +573,7 @@ This is technically possible in some cases but raises concerns about:
 
 Java lambda serializability alone therefore gives insufficient assurance that a function is suitable for long-term database storage.
 
-### Versioned JVM code artifacts
+### Versioned JVM code artifacts (deferred for future development)
 
 Functions could be stored as JVM bytecode together with metadata. This would require:
 
@@ -583,7 +583,7 @@ Functions could be stored as JVM bytecode together with metadata. This would req
 - Defined dependencies
 - Controlled execution
 
-### Persistent expression tree
+### Persistent expression tree (deferred)
 
 An alternative representation is:
 
@@ -599,6 +599,7 @@ Advantages include:
 - Validation
 - Simpler versioning
 - Opportunities for optimization and compilation
+
 
 ## 9.3 Requirements for index functions
 

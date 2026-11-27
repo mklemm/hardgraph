@@ -658,6 +658,42 @@ class MVStoreByteStoreTest {
     data class GraphBranch(val leaf: Message)
 
     @Test
+    fun referencedLeafSurvivesIdenticalAndConflictingRawRetriesAfterReopen() {
+        val file = directory.resolve("immutable-leaf.mv")
+        val leaf = Message("original")
+        val (leafId, parentId) = MVStoreByteStore(file).use { bytes ->
+            bytes.objectStore { referenceClass<GraphBranch>() }.session().use { session ->
+                val leafId = session.put(leaf)
+                val parentId = session.put(GraphBranch(leaf))
+                session.commit()
+                leafId to parentId
+            }
+        }
+        MVStoreByteStore(file).use { bytes ->
+            bytes.session().use { session ->
+                val record = session.load(leafId)
+                assertEquals(1L, record.incomingReferences)
+                session.store(leafId, record.type, record.bytes.copyOf())
+                assertFailsWith<IllegalStateException> { session.store(leafId, record.type, byteArrayOf()) }
+                val parent = session.load(parentId)
+                assertFailsWith<IllegalStateException> { session.store(leafId, parent.type, record.bytes) }
+                // The raw API supplies zero outgoing edges, even when type and payload match.
+                assertFailsWith<IllegalStateException> { session.store(parentId, parent.type, parent.bytes) }
+                session.commit()
+            }
+        }
+        MVStoreByteStore(file).use { bytes ->
+            bytes.objectStore().session().use { session ->
+                val restored = session.get(parentId, GraphBranch::class).leaf
+                assertEquals(leaf, restored)
+                assertSame(restored, session.get(leafId, Message::class))
+                assertTrue(session.isPinned(leafId))
+                assertEquals(1L, session.storeSession.load(leafId).incomingReferences)
+            }
+        }
+    }
+
+    @Test
     fun releasesSharedChildrenOnceAcrossRollbackAndReopen() {
         val file = directory.resolve("shared-child-collection.mv")
         val first = VersionId(UUID.randomUUID())
@@ -889,6 +925,55 @@ class MVStoreByteStoreTest {
                 assertEquals(graph.left.leaf, graph.right.leaf)
                 assertNotSame(graph.left.leaf, graph.right.leaf)
                 assertSame(graph.right.leaf, graph.direct)
+            }
+        }
+    }
+
+    @Test
+    fun publishedHistoricalLayoutSurvivesDeletionAndReplacementAttempts() {
+        val file = directory.resolve("retained-layout.mv")
+        val first = VersionedReceipt(42)
+        val second = VersionedReceipt(43, "new")
+        val firstId = MVStoreByteStore(file).use { bytes ->
+            bytes.objectStore { registerOriginalReceiptLayout() }.session().use { session ->
+                session.put(first).also { session.commit() }
+            }
+        }
+        val secondId = MVStoreByteStore(file).use { bytes ->
+            bytes.objectStore { referenceClass<VersionedReceipt>() }.session().use { session ->
+                session.put(second).also { session.commit() }
+            }
+        }
+        MVStoreByteStore(file).use { bytes ->
+            bytes.session().use { session ->
+                val historical = session.load(firstId).type.typeId
+                val current = session.load(secondId).type.typeId
+                assertNotEquals(historical, current)
+                for (layout in listOf(historical, current)) {
+                    assertFailsWith<IllegalStateException> { session.delete(layout, StorePartition.Meta) }
+                }
+                val layout = session.load(historical, StorePartition.Meta)
+                session.store(historical, layout.type, layout.bytes, StorePartition.Meta)
+                assertFailsWith<IllegalStateException> {
+                    session.store(historical, layout.type, byteArrayOf(), StorePartition.Meta)
+                }
+                // Dropping the last counted metadata edge must also preserve an unpinned descriptor.
+                session.setPinned(historical, false, StorePartition.Meta)
+                val parent = VersionId(UUID.randomUUID())
+                session.insert(parent, StoredType(parent), byteArrayOf(), StorePartition.Meta, listOf(historical))
+                assertEquals(listOf(parent), session.delete(parent, StorePartition.Meta))
+                assertEquals(0L, session.load(historical, StorePartition.Meta).incomingReferences)
+                assertEquals(current, session.schemaHead(historical.objectId))
+                session.commit()
+            }
+        }
+        MVStoreByteStore(file).use { bytes ->
+            val history = bytes.readSchema().latest(VersionedReceipt::class.java.name)!!
+            bytes.objectStore().session().use { session ->
+                assertEquals(history.previousVersion?.id, session.storeSession.load(firstId).type.typeId)
+                assertEquals(history.id, session.storeSession.load(secondId).type.typeId)
+                assertEquals(first, session.get(firstId, VersionedReceipt::class))
+                assertEquals(second, session.get(secondId, VersionedReceipt::class))
             }
         }
     }
@@ -1419,6 +1504,7 @@ class MVStoreByteStoreTest {
     fun persistsPayloadAndMetadataTogetherAcrossReopen() {
         val file = directory.resolve("objects.mv")
         val id = VersionId(UUID.randomUUID())
+        val nextId = id.next()
         val originalType = StoredType(VersionId(UUID.randomUUID()))
         val replacementType = StoredType(
             typeId = VersionId(UUID.randomUUID()),
@@ -1441,14 +1527,14 @@ class MVStoreByteStoreTest {
                 val record = store.load(id)
                 assertEquals(originalType, record.type)
                 assertContentEquals(byteArrayOf(0, -1, 42), record.bytes)
-                store.store(id, replacementType, byteArrayOf())
+                store.store(nextId, replacementType, byteArrayOf())
                 store.commit()
             }
         }
 
         MVStoreByteStore(file).use { backend ->
             backend.session().use { store ->
-                val record = store.load(id)
+                val record = store.load(nextId)
                 assertEquals(replacementType, record.type)
                 assertContentEquals(byteArrayOf(), record.bytes)
             }
@@ -1456,7 +1542,7 @@ class MVStoreByteStoreTest {
     }
 
     @Test
-    fun rollsBackPendingInsertsAndOverwrites() {
+    fun rollsBackPendingInsertsAfterAConflictingRawWrite() {
         val file = directory.resolve("rollback.mv")
         val originalId = VersionId(UUID.randomUUID())
         val newId = VersionId(UUID.randomUUID())
@@ -1477,9 +1563,9 @@ class MVStoreByteStoreTest {
                 store.commit()
             }
             backend.session().use { store ->
-                store.store(originalId, replacementType, replacement)
+                assertFailsWith<IllegalStateException> { store.store(originalId, replacementType, replacement) }
                 store.store(newId, replacementType, replacement)
-                assertEquals(replacementType, store.load(originalId).type)
+                assertEquals(originalType, store.load(originalId).type)
                 assertContentEquals(replacement, store.load(newId).bytes)
                 store.rollback()
             }
@@ -1517,7 +1603,7 @@ class MVStoreByteStoreTest {
             }
             // Leave this session open so closing the store exercises rollback.
             val pendingSession = backend.session()
-            pendingSession.store(committedId, type, pending)
+            pendingSession.delete(committedId)
             for (id in pendingIds) {
                 pendingSession.store(id, type, pending)
             }

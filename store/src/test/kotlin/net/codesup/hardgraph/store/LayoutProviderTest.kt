@@ -36,6 +36,62 @@ class LayoutProviderTest {
     data class Boxes(val inline: Box<String>, val reference: Box<String>, val tagged: Box<String>)
 
     @Test
+    fun providerContextExposesNoTransactionCompletionHandle() {
+        val handles = listOf(ByteStoreSession::class.java, net.codesup.hardgraph.objectio.Session::class.java)
+        val exposed = CodecContext::class.java.methods.filter { method ->
+            method.name in setOf("commit", "rollback", "close") ||
+                handles.any { it.isAssignableFrom(method.returnType) }
+        }
+        assertTrue(exposed.isEmpty(), "CodecContext exposes transaction ownership through $exposed")
+    }
+
+    @Test
+    fun nestedProviderWritesFollowTheOwningSessionsCommitAndRollback() {
+        val path = directory.resolve("nested-provider.mv")
+        val format = ProviderId("test.envelope-with-reference")
+        val encode: Encoder<Envelope> = { context, value ->
+            context.writeHardReference(this, context.store(value.invoice))
+        }
+        val decode: Decoder<Envelope> = { context, _ ->
+            Envelope(context.load(getVersionId(), Invoice::class))
+        }
+        val (discarded, saved) = MVStoreByteStore(path).use { bytes ->
+            val objects = bytes.objectStore {
+                referenceClass<Invoice>()
+                referenceClass<Envelope> {
+                    codecFormat(format.name, format.version)
+                    encoder(encode)
+                    decoder(decode)
+                }
+            }
+            fun write(number: Int, commit: Boolean): Pair<VersionId, VersionId> = objects.session().use { owner ->
+                val envelope = Envelope(Invoice(number))
+                val parent = owner.put(envelope)
+                val child = owner.storeSession.load(parent).hardReferences.single()
+                assertEquals(envelope, owner.get(parent, Envelope::class))
+                bytes.session().use { observer ->
+                    assertFailsWith<NoSuchElementException> { observer.load(parent) }
+                    assertFailsWith<NoSuchElementException> { observer.load(child) }
+                }
+                if (commit) owner.commit() else owner.rollback()
+                parent to child
+            }
+            write(1, false) to write(2, true)
+        }
+        MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore(bytes.readSchema()) {
+                rawCodecProvider(format, Envelope::class, encoder = encode, decoder = decode)
+            }.session().use { session ->
+                assertNull(session.find(discarded.first, Envelope::class))
+                assertNull(session.find(discarded.second, Invoice::class))
+                val envelope = session.get(saved.first, Envelope::class)
+                assertEquals(Invoice(2), envelope.invoice)
+                assertSame(envelope.invoice, session.get(saved.second, Invoice::class))
+            }
+        }
+    }
+
+    @Test
     fun genericFactoryChoosesDeclaredLayoutForUnknownSubtypesAndRuntimeLayoutForRegisteredOnes() {
         val path = directory.resolve("generic-policy.mv")
         val factory = object : CodecFactory<Box<*>> by DefaultClassValueCodecFactory<Box<*>>() {

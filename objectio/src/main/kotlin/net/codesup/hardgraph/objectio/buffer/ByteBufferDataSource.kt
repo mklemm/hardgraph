@@ -6,6 +6,7 @@
 package net.codesup.hardgraph.objectio.buffer
 
 import net.codesup.hardgraph.objectio.DataSource
+import net.codesup.hardgraph.objectio.InvalidRecordLengthException
 import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 import java.util.UUID
@@ -17,6 +18,10 @@ import java.util.UUID
  * @author Mirko Klemm 2026-11-20
  */
 class ByteBufferDataSource(private val buffer: ByteBuffer) : DataSource {
+    constructor(bytes: ByteArray) : this(ByteBuffer.wrap(bytes))
+
+    val remaining: Int get() = buffer.remaining()
+
     override fun getBoolean(): Boolean = getByte() != 0.toByte()
 
     override fun getChar(): Char = buffer.getChar()
@@ -35,17 +40,19 @@ class ByteBufferDataSource(private val buffer: ByteBuffer) : DataSource {
         buffer.get(b, pos, size)
     }
 
-    override fun getString(): String {
+    override fun getByteArray(): ByteArray {
         if (buffer.remaining() < Int.SIZE_BYTES) throw BufferUnderflowException()
         val size = buffer.getInt(buffer.position())
-        require(size >= 0) { "Negative byte count: $size" }
+        if (size < 0) throw InvalidRecordLengthException("Negative byte count: $size")
         if (size > buffer.remaining() - Int.SIZE_BYTES) throw BufferUnderflowException()
 
         val bytes = ByteArray(size)
         buffer.position(buffer.position() + Int.SIZE_BYTES)
         getBytes(bytes)
-        return String(bytes, Charsets.UTF_8)
+        return bytes
     }
+
+    override fun getString(): String = getByteArray().toString(Charsets.UTF_8)
 
     override fun getNullableBoolean(): Boolean? = getNullable { getBoolean() }
     override fun getNullableChar(): Char? = getNullable { getChar() }
@@ -61,7 +68,7 @@ class ByteBufferDataSource(private val buffer: ByteBuffer) : DataSource {
     override fun getNullableDouble(): Double? = getNullable { getDouble() }
     override fun getNullableString(): String? = getNullable { getString() }
     override fun getNullableBytes(size: Int): ByteArray? = getNullable {
-        require(size >= 0) { "Negative byte count: $size" }
+        if (size < 0) throw InvalidRecordLengthException("Negative byte count: $size")
         if (size > buffer.remaining()) throw BufferUnderflowException()
         ByteArray(size).also { getBytes(it) }
     }
