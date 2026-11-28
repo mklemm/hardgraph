@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.core.meta.persistent
 
+import net.codesup.hardgraph.core.meta.ProviderId
 import java.util.UUID
 import kotlin.reflect.KVisibility
 import net.codesup.hardgraph.core.meta.TypeBound
@@ -30,7 +31,19 @@ data class StoredPropertyLayout(
     val localId: UUID = UUID.randomUUID(),
     /** Last explicit rename, including a hint installed on a newly created store. */
     val previousName: String? = null,
-)
+    /** True if the Kotlin constructor or instance initializer provides a value. */
+    val hasDeclaredDefault: Boolean = false,
+    /** Reconstruction policy, or null for a field with a payload slot. */
+    val transientDefault: TransientDefault? = null,
+    /** Exact supplier contract to resolve on reopen for a supplied transient default. */
+    val defaultSupplierId: ProviderId? = null,
+) {
+    init {
+        require((transientDefault == TransientDefault.Supplied) == (defaultSupplierId != null)) {
+            "A supplied transient default requires a provider ID on $name"
+        }
+    }
+}
 
 // For programmatically constructed fields whose codec type is also their declared type.
 internal fun StoredTypeRef.asInvariantDeclaration(): TypeBound = TypeBound(

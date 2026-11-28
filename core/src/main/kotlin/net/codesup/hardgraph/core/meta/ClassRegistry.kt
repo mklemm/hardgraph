@@ -13,7 +13,8 @@ import net.codesup.hardgraph.core.meta.persistent.StoredClassLayout
 import net.codesup.hardgraph.core.meta.persistent.StoredClassLayoutStructure
 import net.codesup.hardgraph.core.meta.persistent.StoredClassRegistry
 import net.codesup.hardgraph.core.meta.persistent.StoredPropertyLayout
-import net.codesup.hardgraph.core.meta.persistent.orderedFields
+import net.codesup.hardgraph.core.meta.persistent.wireFields
+import net.codesup.hardgraph.core.meta.persistent.TransientDefault
 import net.codesup.hardgraph.core.meta.persistent.requiresProvider
 import net.codesup.hardgraph.core.store.VersionId
 import net.codesup.hardgraph.core.codecs.CodecRegistry
@@ -38,6 +39,7 @@ class ClassRegistry internal constructor(
     bindings: Map<VersionId, Lazy<ClassLayout<*>>>,
     bindingClasses: Map<VersionId, KClass<*>>,
     providers: Map<ProviderId, IndexProvider>,
+    transientDefaults: (ProviderId) -> (() -> Any?),
     bindStored: (StoredClassLayout, Map<UUID, String>) -> ClassLayout<*>,
 ) {
     companion object {
@@ -50,6 +52,9 @@ class ClassRegistry internal constructor(
             return ClassRegistryBuilder(stored).apply(block).build()
         }
     }
+    internal fun resolveTransientDefault(id: ProviderId) = supplierFor(id)
+
+    private val supplierFor = transientDefaults
     private val indexProviders = providers
     internal fun indexProvider(id: ProviderId) = indexProviders[id]
 
@@ -104,7 +109,7 @@ class ClassRegistry internal constructor(
                 if (version.id != current.id) put(version.id, lazy {
                     if (version.id in providerLayouts || head.id in providerLayouts || current.updatedVersion?.layout?.requiresProvider == true)
                         bindStored(version, bindingNames(version.id))
-                    else current.historicalLayout(version)
+                    else current.historicalLayout(version, supplierFor = supplierFor)
                 })
             }
         }
@@ -116,6 +121,13 @@ class ClassRegistry internal constructor(
     }
 
     init {
+        val transientIds = classes.flatMap { layout ->
+            layout.propertyLayouts.filter { it.transientDefault != null }.map { PropertyId(layout.id.objectId, it.localId) }
+        }.toSet()
+        if (transientIds.isNotEmpty()) for (layout in classes) {
+            if (layout.propertyLayouts.any { it.transientDefault != null } ||
+                descriptor(layout.id).propertyOrder.any { it in transientIds }) validateReadFields(layout)
+        }
         for ((id, binding) in bindings) {
             require(id !in byId) { "Layout $id claimed by both a historical binding and ${byId[id]?.kClass?.java?.name}" }
             if (id !in providerLayouts) validateReadFields(binding.value)
@@ -125,7 +137,8 @@ class ClassRegistry internal constructor(
     private fun <T : Any> validateReadFields(layout: ClassLayout<T>) {
         if (layout.payloadEncoding == PayloadEncoding.OrderedProperties && layout.codecFactory.usesPropertyBuilder &&
             !layout.kClass.isAbstract && !layout.kClass.java.isInterface) {
-            layout.objectBuilderFactory.validateReadBinding(layout, layout.resolvePropertyFields(this).map { it.prop })
+            layout.objectBuilderFactory.validateReadBinding(layout, layout.resolvePropertyFields(this)
+                .filter { it.transientDefault != TransientDefault.Declared }.map { it.prop })
         }
         for (field in layout.propertyLayouts) {
             require(acceptsStoredType(layout.kClass, field.prop.returnType, field.declaredType)) {
@@ -165,7 +178,7 @@ class ClassRegistry internal constructor(
 
     /** Stored fields in payload order, with inherited generic declarations bound to this revision. */
     fun fieldsInWireOrder(layout: ClassLayout<*>): List<StoredPropertyLayout> =
-        descriptor(layout.id).orderedFields(layout.id, ::descriptor).map { it.field }
+        descriptor(layout.id).wireFields(layout.id, ::descriptor).map { it.field }
 
     internal fun descriptor(id: VersionId): StoredClassLayoutStructure =
         byId[id]?.updatedVersion?.layout ?: requireNotNull(storedHistory?.layout(id)) { "Missing layout $id" }.layout

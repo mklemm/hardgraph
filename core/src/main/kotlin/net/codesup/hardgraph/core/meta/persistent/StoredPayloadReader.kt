@@ -65,7 +65,7 @@ private class StoredPayloadReader(
             root.read<StoredTypeRef, Any?>(source, { value(it, arguments) }, { it }, { it })
         return when (val body = layout.payloadEncoding) {
             PayloadEncoding.OrderedProperties -> {
-                val fields = layout.orderedFields(id, ::descriptor).map { it.field }
+                val fields = layout.wireFields(id, ::descriptor).map { it.field }
                 fields.map { field -> field.name to value(field.type, arguments) }.toMap()
             }
             is PayloadEncoding.Content -> content(body.root)

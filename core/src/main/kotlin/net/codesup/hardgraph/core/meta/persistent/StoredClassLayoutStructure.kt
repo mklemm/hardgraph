@@ -58,4 +58,5 @@ data class StoredClassLayoutStructure(
 }
 
 internal val StoredClassLayoutStructure.requiresProvider: Boolean get() =
-    codecProvider != null || builderProvider != null || identityProvider != null || payloadEncoding.scalarFormat != null
+    codecProvider != null || builderProvider != null || identityProvider != null || payloadEncoding.scalarFormat != null ||
+        propertyLayouts.any { it.defaultSupplierId != null }

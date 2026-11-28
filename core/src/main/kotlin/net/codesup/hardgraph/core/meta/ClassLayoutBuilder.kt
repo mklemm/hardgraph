@@ -157,13 +157,15 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     }
     internal var identityManager: IdentityManager<T>? = null
 
-    private val properties: Map<KProperty1<T, *>, PropertyLayoutBuilder<T, out Any>> by lazy {
+    private val declaredPropertyBuilders = lazy {
         kClass.declaredMemberProperties.associateWith { property ->
             val localId = if (id == VersionId.bootstrap(id.objectId))
                 UUID.nameUUIDFromBytes("${id.objectId}.${property.name}".encodeToByteArray()) else UUID.randomUUID()
             PropertyLayoutBuilder(registryBuilder, kClass, property, storedVersion, localId)
         }
     }
+
+    private val properties: Map<KProperty1<T, *>, PropertyLayoutBuilder<T, out Any>> by declaredPropertyBuilders
 
     private val slotBuilders = mutableMapOf<Int, TypeRefLayoutBuilder>()
 
@@ -235,12 +237,12 @@ class ClassLayoutBuilder<T : Any> internal constructor(
      */
     fun <V : Any> property(
         property: KProperty1<T, V?>,
-        block: PropertyLayoutBuilder<T, out V>.() -> Unit
-    ): PropertyLayoutBuilder<T, out V> {
+        block: PropertyLayoutBuilder<T, V>.() -> Unit
+    ): PropertyLayoutBuilder<T, V> {
         val declared = requireNotNull(properties[property]) {
             "Configure inherited property ${property.name} on its declaring class"
         }
-        return (declared as PropertyLayoutBuilder<T, out V>).apply(block)
+        return (declared as PropertyLayoutBuilder<T, V>).apply(block)
     }
 
     private var customFormat: PayloadEncoding.Codec? = null
@@ -339,7 +341,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         return ClassLayout(
             historical.id, kClass, historical.layout.kind, historical.layout.payloadEncoding, historical.layout.inlineTypeTag, emptyList(),
             configuredCodec, builderFactory, manager, null, classKind = stored.classKind, modality = stored.modality,
-        ).historicalLayout(historical, bindingNames)
+        ).historicalLayout(historical, bindingNames, registryBuilder::resolveTransientDefault)
     }
 
     private fun writeCodecFactory(): CodecFactory<T> {
@@ -390,6 +392,13 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         val modality = kClass.declarationModality()
         val tag = if (forceFinalInline || kClass.isFinal || kClass.java.isEnum) InlineTypeTag.None else InlineTypeTag.RuntimeLayoutVersionId
         val selected = selectedProperties(constructionEncoding, selectedCodecFactory, builderFactory)
+        if (declaredPropertyBuilders.isInitialized()) {
+            for ((property, config) in properties) if (config.transient == true) {
+                require(encoding == PayloadEncoding.OrderedProperties && selected.any { it.name == property.name }) {
+                    "Transient property $property requires a builder-selected ordered property"
+                }
+            }
+        }
         val supertypes = kClass.supertypes.map { registryBuilder.declarationType(kClass, it) }
         val parameters = registryBuilder.declaredParameters(kClass)
         val propertyLayouts = declaredPropertiesInWireOrder(selected, stored)

@@ -66,6 +66,11 @@ internal fun StoredClassLayoutStructure.orderedFields(
     return propertyOrder.map(fields::getValue)
 }
 
+/** Physical fields only. The unfiltered declaration sequence retains transient positions. */
+internal fun StoredClassLayoutStructure.wireFields(
+    id: VersionId, descriptor: (VersionId) -> StoredClassLayoutStructure,
+) = orderedFields(id, descriptor).filter { it.field.transientDefault == null }
+
 /** Select inherited declarations once at publication; subsequent reads use only qualified IDs. */
 internal fun StoredClassLayoutStructure.orderProperties(
     owner: VersionId, inheritedNames: Set<Pair<UUID, String>>, previous: StoredClassLayoutStructure?,

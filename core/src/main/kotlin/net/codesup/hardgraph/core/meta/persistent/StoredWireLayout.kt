@@ -33,7 +33,7 @@ internal fun StoredClassLayoutStructure.wireLayout(
 
     val body = when (val encoding = payloadEncoding) {
         PayloadEncoding.OrderedProperties -> WireBody.Fields(java.util.List.copyOf(
-            orderedFields(owner, descriptor).map { slot(it.field.type) }
+            wireFields(owner, descriptor).map { slot(it.field.type) }
         ))
         is PayloadEncoding.Content -> WireBody.Content(encoding.root.mapSlots(::slot))
         is PayloadEncoding.EnumByName -> WireBody.EnumByName(encoding.symbols)

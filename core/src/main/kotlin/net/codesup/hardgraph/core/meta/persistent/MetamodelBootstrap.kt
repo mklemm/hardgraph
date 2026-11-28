@@ -34,6 +34,7 @@ internal fun ClassRegistryBuilder.metaConfig() = withBootstrapIds {
     valueClass<TypeBound>(metadataLayoutId("type-bound"))
     valueClass<kotlin.reflect.KVariance>(metadataLayoutId("variance"))
     valueClass<kotlin.reflect.KVisibility>(metadataLayoutId("property-visibility"))
+    valueClass<TransientDefault>(metadataLayoutId("transient-default"))
     valueClass<ClassKind>(metadataLayoutId("class-kind"))
     valueClass<ClassModality>(metadataLayoutId("class-modality"))
     valueClass<InlineTypeTag>(metadataLayoutId("InlineTypeTag"))

@@ -84,6 +84,7 @@ class ClassLayout<T : Any>(
     internal fun historicalLayout(
         version: StoredClassLayout,
         bindingNames: Map<UUID, String> = propertyLayouts.associate { it.localId to it.prop.name },
+        supplierFor: (ProviderId) -> (() -> Any?),
     ): ClassLayout<T> {
         val members = if (kClass.java.name == version.layout.className) kClass.declaredMemberProperties else kClass.memberProperties
         val properties = members.associateBy { it.name }
@@ -93,7 +94,7 @@ class ClassLayout<T : Any>(
             val property = requireNotNull(properties[name]) {
                 "Layout ${version.id} refers to missing property ${version.layout.className}.${stored.name}"
             }
-            historicalProperty(property, stored)
+            PropertyLayout(property, stored, stored.defaultSupplierId?.let(supplierFor))
         }
         return ClassLayout(
             version.id, kClass, version.layout.kind, version.layout.payloadEncoding, version.layout.inlineTypeTag, historicalProperties,
@@ -101,11 +102,6 @@ class ClassLayout<T : Any>(
             version.layout.classKind, version.layout.modality,
         )
     }
-
-    private fun <V : Any> historicalProperty(
-        property: KProperty1<T, V?>,
-        stored: StoredPropertyLayout,
-    ): PropertyLayout<T, V> = PropertyLayout(property, stored)
 }
 
 // Use the model type for enum entries and class literals regardless of their JVM implementation.

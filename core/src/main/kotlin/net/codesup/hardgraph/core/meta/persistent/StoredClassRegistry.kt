@@ -47,6 +47,10 @@ class StoredClassRegistry(classLayouts: List<StoredClassLayout>) {
 
     private val wireLayouts = java.util.concurrent.ConcurrentHashMap<VersionId, StoredWireLayout>()
 
+    /** Complete ordered property sequence, including inherited and transient declarations at their logical indices. */
+    fun orderedProperties(schemaId: VersionId): List<StoredPropertyLayout> =
+        byId.getValue(schemaId).layout.orderedFields(schemaId) { byId.getValue(it).layout }.map { it.field }
+
     /** Resolve a schema revision to the physical format shared with its wire-compatible predecessors. */
     fun wireLayout(schemaId: VersionId): StoredWireLayout {
         return wireLayouts.computeIfAbsent(byId.getValue(schemaId).wireLayoutId) { anchor ->

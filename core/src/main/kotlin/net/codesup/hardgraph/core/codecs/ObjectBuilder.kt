@@ -5,6 +5,9 @@
 
 package net.codesup.hardgraph.core.codecs
 
+import net.codesup.hardgraph.core.meta.PropertyLayout
+import net.codesup.hardgraph.core.meta.persistent.TransientDefault
+
 /**
  * Receives decoded fields or container contents and constructs the object once those values are
  * available.
@@ -25,6 +28,13 @@ interface ObjectBuilder<P:Any> {
 
     /** Receives one value after beginObject and before build. */
     fun accept(value: BuilderValue<P>)
+
+    /** Receives an omitted field at its declaration position. Builders can leave declared defaults to construction. */
+    fun acceptTransient(property: PropertyLayout<in P, *>) {
+        require(property.transientDefault == TransientDefault.Declared) {
+            "This builder must implement acceptTransient to populate ${property.prop}"
+        }
+    }
 
     /** Returns the decoded instance. The record reader assigns its stored ID after decoding. */
     fun build():P

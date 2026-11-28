@@ -77,6 +77,16 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         return registered
     }
 
+    private val transientDefaults = mutableMapOf<ProviderId, () -> Any?>()
+
+    /** Registers a supplier for its exact [id] without selecting a write layout. Register historical versions here on reopen. */
+    fun transientDefaultProvider(id: ProviderId, supplier: () -> Any?) {
+        require(transientDefaults.putIfAbsent(id, supplier) == null) { "Duplicate transient default provider $id" }
+    }
+
+    internal fun resolveTransientDefault(id: ProviderId): () -> Any? =
+        requireNotNull(transientDefaults[id]) { "Missing transient default provider $id" }
+
     internal val indexProviders = mutableMapOf<ProviderId, IndexProvider>()
 
     /** Registers executable index logic without publishing an index. Extract only reproducible revision-local state. */
@@ -339,7 +349,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
                     if (revision == null || wireId == null || wireId == revision.id) layout
                     else layout.copyWith(revision = revision.copy(wireLayoutId = wireId))
                 }
-                return ClassRegistry(resolved, history, bindings, bindingClasses, indexProviders.toMap(), ::bindStoredLayout)
+                return ClassRegistry(resolved, history, bindings, bindingClasses, indexProviders.toMap(), ::resolveTransientDefault, ::bindStoredLayout)
             }
         }
     }
@@ -371,7 +381,8 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
                 val layout = head.layout
                 val missing = layout.codecProvider?.let { it !in codecProviders } == true ||
                     layout.builderProvider?.let { it !in builderProviders } == true ||
-                    layout.identityProvider?.let { it !in identityProviders } == true
+                    layout.identityProvider?.let { it !in identityProviders } == true ||
+                    layout.propertyLayouts.any { field -> field.defaultSupplierId?.let { it !in transientDefaults } == true }
                 val format = layout.payloadEncoding.scalarFormat
                 val encodingMissing = (format != null && (layout.rawCodecOverride || layout.codecProvider == null) &&
                     format.providerKey !in codecProviders) || layout.payloadEncoding.contentRoot?.slots()?.any(::requiresUnavailableType) == true

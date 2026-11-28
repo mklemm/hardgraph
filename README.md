@@ -258,6 +258,20 @@ Typed reads bind the exact schema revision to a JVM class and builder. For order
 
 Enum layouts store the allowed names in sorted order. Enum payloads use a length-prefixed UTF-8 name. Adding or removing a symbol changes the layout revision. Custom scalar codecs can declare `formatId` and `formatVersion` in `simpleValueClasses`. The defaults are the JVM binary name and version one. Choose a distinct ID when replacing an existing format, and increment its version when the byte representation changes. For raw class-level encoder or decoder overrides, declare `codecFormat("example.money", 1u)`. The structural reader includes Hardgraph’s standard scalar codecs and accepts application readers keyed by the exact format ID and version.
 
+A transient property keeps its position in the ordered schema and contributes zero payload bytes. For example:
+
+```kotlin
+data class AClass(val a: String, val b: BigInteger = BigInteger.valueOf(15), val c: String)
+
+referenceClass<AClass> {
+    property(AClass::b) { transient() }
+}
+```
+
+Reading a revision invokes the constructor with the stored values of `a` and `c`. Kotlin evaluates the default for `b` on each construction. Setter and field builders preserve values initialized by the bound class. A nullable property without a declared default receives null. A required property without either needs a supplier, for example `transient(ProviderId("example.b", 1u)) { BigInteger.TEN }`, or registration fails. Each property schema stores the selected provider name and version. On reopen, register implementations with `transientDefaultProvider(id) { ... }` for each version you want to read. Use `transient(id)` to select an already registered supplier. Selecting a new supplier version creates a schema revision that can share the same wire layout. Use `persistent()` to restore payload storage in a later layout revision.
+
+`schema.orderedProperties(layoutId)` includes transient and inherited properties. Each entry exposes `hasDeclaredDefault` and its `transientDefault` policy. Kotlin default expressions and supplier lambdas execute in the bound application. Schema-only payload reads return the fields physically present in the revision.
+
 Each `ClassLayout` and stored layout revision exposes its declared `typeParameters` in declaration order. Each declaration contains its name, variance, and upper bounds. Bounds preserve nested type arguments, use-site projections, stars, and nullability. Property types and recursive bounds such as `T : Comparable<T>` refer to a parameter by index. Use `slot.resolve(layout.typeParameters)` with the layout revision that owns the reference.
 
 The builder automatically registers non-primitive classes named in bounds, including classes used only inside nested arguments. Explicit schema publication and ordinary object writes persist these dependencies. Register concrete polymorphic subtypes separately unless they already appear as concrete types elsewhere in the model.

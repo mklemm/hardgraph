@@ -16,6 +16,7 @@ import net.codesup.hardgraph.core.codecs.ObjectBuilder
 import net.codesup.hardgraph.core.codecs.CodecArgument
 import net.codesup.hardgraph.core.meta.ClassLayout
 import net.codesup.hardgraph.core.meta.PropertyLayout
+import net.codesup.hardgraph.core.meta.persistent.TransientDefault
 import net.codesup.hardgraph.core.meta.persistent.orderedFields
 import net.codesup.hardgraph.core.meta.ClassRegistry
 import kotlin.reflect.KProperty1
@@ -37,7 +38,7 @@ class DefaultClassValueCodec<T : Any>(
 
     private fun readFields(registry: ClassRegistry): List<PropertyLayout<T, *>> {
         val properties = fields?.value ?: supportedClassLayout.resolvePropertyFields(registry)
-        supportedClassLayout.objectBuilderFactory.validateReadBinding(supportedClassLayout, properties.map { it.prop })
+        supportedClassLayout.objectBuilderFactory.validateReadBinding(supportedClassLayout, properties.filter { it.transientDefault != TransientDefault.Declared }.map { it.prop })
         return properties
     }
 
@@ -45,7 +46,7 @@ class DefaultClassValueCodec<T : Any>(
 
     override fun encode(context: CodecContext, value: T, sink: DataSink, arguments: List<CodecArgument<*>>) {
         for (property in fields?.value ?: supportedClassLayout.resolvePropertyFields(context.classRegistry)) {
-            encodeProperty(context, property, value, sink, arguments)
+            if (property.transientDefault == null) encodeProperty(context, property, value, sink, arguments)
         }
     }
 
@@ -80,6 +81,10 @@ class DefaultClassValueCodec<T : Any>(
         context: CodecContext, property: PropertyLayout<T, V>, source: DataSource, builder: ObjectBuilder<Child>,
         arguments: List<CodecArgument<*>>,
     ) {
+        if (property.transientDefault != null) {
+            builder.acceptTransient(property)
+            return
+        }
         val argument = property.typeLayout.bind(context, arguments, property.prop.returnType.jvmErasure)
         builder.accept(BuilderValue.Property(property, context.typeRefCodec(argument).decodeSlot(context, argument, source)))
     }
@@ -102,6 +107,6 @@ internal fun <T : Any> ClassLayout<T>.resolvePropertyFields(registry: ClassRegis
             // A historical replacement can bind even when the original base class is unavailable.
             registry.currentPropertyName(ownerId, field.localId)?.let(aliasAccessors::get) ?: aliasAccessors.getValue(field.name)
         }
-        PropertyLayout(prop, field)
+        PropertyLayout(prop, field, field.defaultSupplierId?.let(registry::resolveTransientDefault))
     }
 }

@@ -6,8 +6,8 @@
 package net.codesup.hardgraph.core.codecs.impl
 
 import net.codesup.hardgraph.core.meta.ClassLayout
-import net.codesup.hardgraph.core.codecs.BuilderValue
-import net.codesup.hardgraph.core.codecs.ObjectBuilder
+import net.codesup.hardgraph.core.codecs.PropertyObjectBuilder
+import kotlin.reflect.KProperty1
 import kotlin.reflect.KFunction
 import kotlin.reflect.KParameter
 
@@ -21,16 +21,15 @@ import kotlin.reflect.KParameter
 class ValueConstructorObjectBuilder<P : Any>(
     val classLayout: ClassLayout<P>,
     val constructor: KFunction<P>
-) : ObjectBuilder<P> {
+) : PropertyObjectBuilder<P>() {
     private val propertyValues = mutableMapOf<KParameter, Any?>()
 
-    override fun accept(value: BuilderValue<P>) {
-        require(value is BuilderValue.Property<P, *>) { "Constructor builders require properties" }
-        val name = value.layout.prop.name
+    override fun populate(property: KProperty1<in P, *>, value: Any?) {
+        val name = property.name
         val parameter = requireNotNull(constructor.parameters.find { it.name == name }) {
             "No constructor parameter for property $name on ${classLayout.kClass.qualifiedName}"
         }
-        propertyValues[parameter] = value.decoded.value
+        propertyValues[parameter] = value
     }
 
     override fun build(): P = constructor.callBy(propertyValues)
