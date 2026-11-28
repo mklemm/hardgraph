@@ -325,17 +325,20 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
             }
             bindings[version.id] = lazy { builder.bindStored(version) }
         }
+        fun revisions(name: String, range: UIntRange?): List<StoredClassLayout> {
+            val chain = generateSequence(heads[name]) { it.previousVersion }.toList().asReversed()
+            return if (range == null) chain else chain.filterIndexed { ordinal, _ -> ordinal.toUInt() in range }
+        }
         for (builder in classes.values.toList()) {
-            for (alias in builder.readAliases) {
-                generateSequence(heads[alias]) { it.previousVersion }.forEach { bind(builder, it) }
+            for ((name, range) in builder.readAliases) {
+                revisions(name, range).forEach { bind(builder, it) }
             }
             val name = builder.historicClassName ?: continue
-            val versions = generateSequence(heads[name]) { it.previousVersion }.toList()
             val range = builder.historicVersions
-            require(range != null || versions.size <= 1) {
+            val matches = revisions(name, range)
+            require(range != null || matches.size <= 1) {
                 "Multiple stored layouts for $name. Specify a revision range for ${builder.kClass.java.name}"
             }
-            val matches = versions.asReversed().filterIndexed { ordinal, _ -> range == null || ordinal.toUInt() in range }
             require(matches.isNotEmpty()) { "No stored layout matches $name for ${builder.kClass.java.name}" }
             matches.forEach { bind(builder, it) }
         }

@@ -254,30 +254,46 @@ class HistoricalLayoutBindingTest {
         }
     }
 
-    @Test
-    fun selectsDifferentReadBindingsForTwoLayoutVersions() {
-        val name = "example.removed.VersionedReceipt"
+    private val formerReceiptName = "example.removed.VersionedReceipt"
+
+    private fun seedReceiptHistory(path: Path): List<VersionId> {
         val number = StoredPropertyLayout("number", StoredTypeRef(
             requireNotNull(PrimitiveCodecs.idFor(Int::class)), false, TypeKind.Primitive,
         ))
         val note = StoredPropertyLayout("note", StoredTypeRef(
             requireNotNull(PrimitiveCodecs.idFor(String::class)), false, TypeKind.Primitive,
         ))
-        val first = StoredClassLayout(VersionId(UUID.randomUUID()), StoredClassLayoutStructure(name, listOf(number)), null)
+        val first = StoredClassLayout(VersionId(UUID.randomUUID()), StoredClassLayoutStructure(formerReceiptName, listOf(number)), null)
         val second = StoredClassLayout(first.id.next(), first.layout.copy(propertyLayouts = listOf(number, note)), first)
-        MVStoreByteStore(directory.resolve("historic-ranges.mv")).use { store ->
+        // Revision 2 adds a declared default without changing the two payload fields.
+        val third = StoredClassLayout(second.id.next(), second.layout.copy(
+            propertyLayouts = listOf(number, note.copy(hasDeclaredDefault = true)),
+        ), second)
+        return MVStoreByteStore(path).use { store ->
             store.objectStore().session(StorePartition.Meta).use { session ->
-                session.put(second)
+                session.put(third)
                 session.commit()
             }
             val id = VersionId(UUID.randomUUID())
             val secondId = id.next()
+            val thirdId = secondId.next()
             store.session().use { session ->
                 session.store(id, StoredType(first.id), byteArrayOf(0, 0, 0, 1))
                 // Stored order is number then note, independent of reflected property order.
                 session.store(secondId, StoredType(second.id), byteArrayOf(0, 0, 0, 2, 0, 0, 0, 1, 65))
+                session.store(thirdId, StoredType(third.id), byteArrayOf(0, 0, 0, 3, 0, 0, 0, 1, 66))
                 session.commit()
             }
+            listOf(id, secondId, thirdId)
+        }
+    }
+
+    @Test
+    fun selectsDifferentReadBindingsForTwoLayoutVersions() {
+        val path = directory.resolve("historic-ranges.mv")
+        val (id, secondId) = seedReceiptHistory(path)
+        val name = formerReceiptName
+        MVStoreByteStore(path).use { store ->
             assertFailsWith<IllegalArgumentException> {
                 store.objectStore { referenceClass<Receipt> { historicName(name) } }
             }
@@ -287,6 +303,34 @@ class HistoricalLayoutBindingTest {
             }.session().use { session ->
                 assertEquals(Receipt(1), session.get(id, Receipt::class))
                 assertEquals(VersionedReceipt(2, "A"), session.get(secondId, VersionedReceipt::class))
+            }
+        }
+    }
+
+    @Test
+    fun readsLaterRevisionsThroughAWritableAliasAlongsideAMigrationBinding() {
+        val path = directory.resolve("mixed-alias-ranges.mv")
+        val (first, second, third) = seedReceiptHistory(path)
+        fun open(bytes: ByteStore, currentRange: UIntRange) = bytes.objectStore {
+            referenceClass<VersionedReceipt> { readAlias(formerReceiptName, versions = currentRange) }
+            referenceClass<Receipt> { historicName(formerReceiptName, versions = 0u..0u) }
+        }
+        val later = 1u..UInt.MAX_VALUE
+        val current = MVStoreByteStore(path).use { bytes ->
+            val overlap = assertFailsWith<IllegalArgumentException> { open(bytes, 0u..1u) }
+            assertContains(overlap.message.orEmpty(), "claimed by")
+            open(bytes, later).session().use { session ->
+                assertEquals(Receipt(1), session.get(first, Receipt::class))
+                assertEquals(VersionedReceipt(2, "A"), session.get(second, VersionedReceipt::class))
+                assertEquals(VersionedReceipt(3, "B"), session.get(third, VersionedReceipt::class))
+                session.put(VersionedReceipt(4, "current")).also { session.commit() }
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            open(bytes, later).session().use { session ->
+                assertEquals(Receipt(1), session.get(first, Receipt::class))
+                assertEquals(VersionedReceipt(3, "B"), session.get(third, VersionedReceipt::class))
+                assertEquals(VersionedReceipt(4, "current"), session.get(current, VersionedReceipt::class))
             }
         }
     }

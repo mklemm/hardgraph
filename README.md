@@ -343,6 +343,15 @@ The inclusive ranges count **schema revisions** from zero, oldest first. Each se
 
 Read a record written with the second layout using `session.get(oldId, LegacyReceiptV2::class)`. After converting it to a `CurrentReceipt`, use `session.put(oldId.next(), migratedReceipt)` to continue the same object history. Stored fields are read in their historical order and matched by name. The ordinary constructor builder accepts additional optional parameters. Supply the original decoder for custom wire encodings.
 
+If the current class can read the later layouts, give it a ranged alias and reserve the earliest layout for migration:
+
+```kotlin
+referenceClass<LegacyReceiptV1> { historicName("example.Receipt", versions = 0u..0u) }
+referenceClass<CurrentReceipt> { readAlias("example.Receipt", versions = 1u..UInt.MAX_VALUE) }
+```
+
+The alias keeps `CurrentReceipt` writable under its current name. Omitting `versions` from `readAlias` claims the entire former history. Overlapping claims on a stored revision fail at registration.
+
 ## Implementation delta
 
 | Concept | Implemented today | Remaining scope |

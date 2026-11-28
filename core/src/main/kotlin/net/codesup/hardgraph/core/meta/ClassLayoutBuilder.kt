@@ -77,7 +77,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     internal var historicVersions: UIntRange? = null
         private set
 
-    internal val readAliases = mutableSetOf<String>()
+    internal val readAliases = mutableSetOf<Pair<String, UIntRange?>>()
 
     /**
      * Binds every stored revision named [name] to this runtime type for reads. An absent name
@@ -93,11 +93,24 @@ class ClassLayoutBuilder<T : Any> internal constructor(
      * registers [name] as a historical format ID at that version for the already registered
      * SimpleCodec. Use this option when the historical bytes match the current codec.
      */
-    fun readAlias(name: String, simpleCodecFormatVersion: UInt?) {
+    fun readAlias(name: String, simpleCodecFormatVersion: UInt?) =
+        registerReadAlias(name, null, simpleCodecFormatVersion)
+
+    /**
+     * Binds only the inclusive [versions] of the former JVM binary [name] to this writable type.
+     * Positions count schema revisions from zero, oldest first. Unmatched revisions remain available
+     * for other bindings, including [historicName]. With no matching revisions this alias has no effect
+     * on class binding. Supply [simpleCodecFormatVersion] to also register a compatible scalar format.
+     */
+    fun readAlias(name: String, versions: UIntRange, simpleCodecFormatVersion: UInt? = null) =
+        registerReadAlias(name, versions, simpleCodecFormatVersion)
+
+    private fun registerReadAlias(name: String, versions: UIntRange?, simpleCodecFormatVersion: UInt?) {
         require(name.isNotBlank() && name != kClass.java.name) { "Expected a former class name for ${kClass.java.name}" }
         require(historicClassName == null) { "A read alias requires a current write registration" }
+        require(versions?.isEmpty() != true) { "Empty schema revision range for $name" }
         if (simpleCodecFormatVersion != null) registryBuilder.simpleCodecFormatAlias(kClass, name, simpleCodecFormatVersion)
-        readAliases.add(name)
+        readAliases.add(name to versions)
     }
 
     /**
