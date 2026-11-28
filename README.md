@@ -1,6 +1,6 @@
 # Hardgraph
 
-Hardgraph is an embedded object store written in Kotlin for the JVM. Applications register reference classes and inline value types, persist object graphs in an H2 MVStore file, and retrieve exact revisions by `VersionId` or the latest revision by history UUID in explicit transactions. The binary codec uses registered class layouts to interpret payloads. The broader design for graph updates, revision history, indexing, and distribution is described in the [English concept](CONCEPT.md) and the [German original](CONCEPT_de.)
+Hardgraph is an embedded object store written in Kotlin for the JVM. Applications register reference classes and inline value types, persist object graphs in a database file, and retrieve exact revisions by `VersionId` or the latest revision by history UUID in explicit transactions. The binary codec uses registered class layouts to interpret payloads. The broader design for graph updates, revision history, indexing, and distribution is described in the [English concept](CONCEPT.md) and the [German original](CONCEPT_de.)
 
 ## Motivation
 Why should anyone need another NoSQL database system?
