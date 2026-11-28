@@ -8,7 +8,7 @@ Published coordinates below use `VERSION` as a placeholder for the Hardgraph rel
 
 | Maven coordinates | Role |
 | --- | --- |
-| [`net.codesup.util.hardgraph:hardgraph-core:VERSION`](api/) | Object sessions, class registration and layout metadata, binary codecs, and the `ByteStore` backend interface. |
+| [`net.codesup.util.hardgraph:hardgraph-core:VERSION`](core/) | Object sessions, class registration and layout metadata, binary codecs, and the `ByteStore` backend interface. |
 | [`net.codesup.util.hardgraph:hardgraph-mvstore-api:VERSION`](mvstore-api/) | Typed MVStore settings for applications using runtime provider discovery. |
 | [`net.codesup.util.hardgraph:hardgraph-mvstore:VERSION`](mvstore/) | File-backed H2 MVStore implementation using `TransactionStore`, with separate maps for object records and metadata. |
 | [`net.codesup.util.hardgraph:hardgraph-jta:VERSION`](jta/) | One-phase Jakarta Transactions integration. Integration tests exercise transaction-scoped access, including injection into a CDI transactional bean. Two-phase prepare and XA recovery are unavailable. |
@@ -79,7 +79,7 @@ Publication instructions are in the [release guide](RELEASING.md).
 
 ```kotlin
 import java.nio.file.Path
-import net.codesup.hardgraph.api.store.ObjectStoreBootstrap
+import net.codesup.hardgraph.core.store.ObjectStoreBootstrap
 
 data class Note(val text: String)
 
@@ -110,7 +110,7 @@ ObjectStoreBootstrap.open(
 }
 ```
 
-Other backends can publish their own `ByteStoreOptions` class and implement `TypedByteStoreFactory<TheirOptions>` in the runtime module. Return `TheirOptions::class.java` from `optionsType` and register the factory in `META-INF/services/net.codesup.hardgraph.api.store.ByteStoreFactory`. The same `open(path, options) { ... }` entry point selects the first provider whose options type accepts the supplied instance.
+Other backends can publish their own `ByteStoreOptions` class and implement `TypedByteStoreFactory<TheirOptions>` in the runtime module. Return `TheirOptions::class.java` from `optionsType` and register the factory in `META-INF/services/net.codesup.hardgraph.core.store.ByteStoreFactory`. The same `open(path, options) { ... }` entry point selects the first provider whose options type accepts the supplied instance.
 
 `pageSplitSizeBytes` accepts a positive integer and defaults to 16 KiB. The setting applies to page splits during writes. You can reopen the same file with either target. Each open file can retain one additional chunk write buffer with a capacity above 4 MiB and up to 16 MiB for reuse across commits. The adapter uses stock H2 and writes the standard MVStore file format.
 
@@ -123,8 +123,8 @@ Commit and rollback end the session. If graph encoding fails, the transaction be
 Register an extractor in the model DSL. Give both its behavior and its key encoding stable provider IDs. Create the index explicitly once, before or after writing objects.
 
 ```kotlin
-import net.codesup.hardgraph.api.meta.ProviderId
-import net.codesup.hardgraph.api.store.IndexKey
+import net.codesup.hardgraph.core.meta.ProviderId
+import net.codesup.hardgraph.core.store.IndexKey
 
 val byWord = ProviderId("note.words", 1u)
 val utf8 = ProviderId("utf8", 1u)
@@ -242,7 +242,7 @@ val schema = bytes.readSchema()
 val head = schema.latest("example.Receipt")
 val revisions = head?.let { schema.history(it.id.objectId) }
 val descriptor = schema.layout(layoutVersionId)
-val fields = bytes.session().use { schema.readPayload(it.load(receiptId)) } // import net.codesup.hardgraph.api.meta.persistent.readPayload
+val fields = bytes.session().use { schema.readPayload(it.load(receiptId)) } // import net.codesup.hardgraph.core.meta.persistent.readPayload
 
 val reader = bytes.objectStore(schema)
 val writer = bytes.objectStore(schema) { referenceClass<Receipt>() }

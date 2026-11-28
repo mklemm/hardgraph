@@ -4,9 +4,9 @@ Gradle stages five publications under `net.codesup.util.hardgraph`. The four lib
 
 ## Published artifact names
 
-Edit the **values** in the `artifactIds` map in the [root build](build.gradle.kts). For example, `"api" to "hardgraph-core"` publishes `net.codesup.util.hardgraph:hardgraph-core`. The local project path stays `:api`. Gradle uses the published coordinates for inter-module dependencies and BOM constraints.
+Edit the **values** in the `artifactIds` map in the [root build](build.gradle.kts). For example, `"core" to "hardgraph-core"` publishes `net.codesup.util.hardgraph:hardgraph-core`. The local project path stays `:core`. Gradle uses the published coordinates for inter-module dependencies and BOM constraints.
 
-For a one-off override, pass `-PartifactId.api=custom-core` when staging. Use a clean staging directory when changing names for an existing version.
+For a one-off override, pass `-PartifactId.core=custom-core` when staging. Use a clean staging directory when changing names for an existing version.
 
 ## Stage, verify, and release
 
