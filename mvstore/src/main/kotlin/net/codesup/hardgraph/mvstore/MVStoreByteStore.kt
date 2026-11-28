@@ -11,7 +11,8 @@ import net.codesup.hardgraph.core.store.IndexKey
 import net.codesup.hardgraph.core.store.VersionId
 import net.codesup.hardgraph.core.store.IndexBuild
 import net.codesup.hardgraph.core.store.StoreMaintenance
-import net.codesup.hardgraph.core.store.ByteStore
+import net.codesup.hardgraph.core.store.PreparedBranchId
+import net.codesup.hardgraph.core.store.RecoverableByteStore
 import net.codesup.hardgraph.core.store.StoredObject
 import org.h2.engine.IsolationLevel
 import org.h2.mvstore.MVStore
@@ -31,7 +32,7 @@ import java.util.*
  */
 class MVStoreByteStore @JvmOverloads constructor(
     path: Path, pageSplitSizeBytes: Int = DEFAULT_PAGE_SPLIT_SIZE, private val forceOnCommit: Boolean,
-) : ByteStore, AutoCloseable {
+) : RecoverableByteStore, AutoCloseable {
     /** Opens a store with a synchronous file force on every commit. */
     @JvmOverloads constructor(path: Path, pageSplitSizeBytes: Int = DEFAULT_PAGE_SPLIT_SIZE) :
         this(path, pageSplitSizeBytes, forceOnCommit = true)
@@ -65,6 +66,7 @@ class MVStoreByteStore @JvmOverloads constructor(
         throw failure
     }
 
+    private val prepared = MVPreparedTransactions(database, transactions)
     private val lifecycleLock = Any()
     private val sessions = mutableSetOf<MVSession>()
     private var closed = false
@@ -75,7 +77,7 @@ class MVStoreByteStore @JvmOverloads constructor(
     private val indexLock = Any()
 
     init {
-        if (database.hasMap(MVSecondaryIndexes.PENDING)) {
+        if (database.hasMap(MVSecondaryIndexes.PENDING) && !prepared.hasBranches()) {
             try {
                 maintain { it.indexes.discardPending() }
                 reclaimIndexMaps()
@@ -84,6 +86,15 @@ class MVStoreByteStore @JvmOverloads constructor(
                 throw failure
             }
         }
+    }
+
+    override fun preparedBranches() = recovery { prepared.identifiers() }
+    override fun commitPrepared(id: PreparedBranchId) = recovery { prepared.resolve(id, commit = true) }
+    override fun rollbackPrepared(id: PreparedBranchId) = recovery { prepared.resolve(id, commit = false) }
+
+    private fun <T> recovery(action: () -> T): T = synchronized(lifecycleLock) {
+        check(!closed) { "Object store is closed" }
+        synchronized(database, action)
     }
 
     override fun session(): MVSession = maintenance.openSession { end ->
@@ -190,6 +201,7 @@ class MVStoreByteStore @JvmOverloads constructor(
 
     private fun <T> maintain(action: (MVSession) -> T): T = maintenance.exclusive {
         synchronized(lifecycleLock) {
+            check(!prepared.hasBranches()) { "Resolve prepared branches before exclusive maintenance" }
             openSession(::removeSession).use { session ->
                 action(session).also { session.commit() }
             }
@@ -204,7 +216,7 @@ class MVStoreByteStore @JvmOverloads constructor(
     private fun newSession(transaction: Transaction, onEnd: (MVSession) -> Unit): MVSession {
         return try {
             MVSession(database, transaction, transaction.openObjectMap(), transaction.openTypeMap(),
-                MVSchemaHeads(transaction), forceOnCommit, onEnd)
+                MVSchemaHeads(transaction), prepared, forceOnCommit, onEnd)
         } catch (failure: Throwable) {
             try {
                 transaction.rollback()

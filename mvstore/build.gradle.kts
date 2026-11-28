@@ -16,3 +16,7 @@ dependencies {
     testImplementation(testFixtures(project(":core")))
     testImplementation(kotlin("test"))
 }
+
+tasks.test {
+    systemProperty("hardgraph.crashTestClasspath", classpath.asPath)
+}

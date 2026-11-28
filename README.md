@@ -11,10 +11,10 @@ Published coordinates below use `VERSION` as a placeholder for the Hardgraph rel
 | [`net.codesup.util.hardgraph:hardgraph-core:VERSION`](core/) | Object sessions, class registration and layout metadata, binary codecs, and the `ByteStore` backend interface. |
 | [`net.codesup.util.hardgraph:hardgraph-mvstore-api:VERSION`](mvstore-api/) | Typed MVStore settings for applications using runtime provider discovery. |
 | [`net.codesup.util.hardgraph:hardgraph-mvstore:VERSION`](mvstore/) | File-backed H2 MVStore implementation using `TransactionStore`, with separate maps for object records and metadata. |
-| [`net.codesup.util.hardgraph:hardgraph-jta:VERSION`](jta/) | One-phase Jakarta Transactions integration. Integration tests exercise transaction-scoped access, including injection into a CDI transactional bean. Two-phase prepare and XA recovery are unavailable. |
+| [`net.codesup.util.hardgraph:hardgraph-jta:VERSION`](jta/) | Jakarta Transactions integration with injectable sessions, single-resource commit, and XA two-phase commit and recovery for MVStore. |
 | [`net.codesup.util.hardgraph:hardgraph-mvstore-se-bom:VERSION`](hardgraph-mvstore-se-bom/) | Maven platform for the local Java SE stack, comprising the API, typed options, and MVStore provider. |
 
-The [Payara Micro example](examples/timebill-web/README.md) injects a transactional Hardgraph session into a stateless REST resource and browses the Timebill schema.
+The [Payara Micro example](examples/timebill-web/README.md) injects a transactional Hardgraph session into a stateless REST resource and browses the Timebill schema. The [transactional CDI example](examples/timebill-cdi/README.md) serves the same browser using a request-scoped REST resource and Jakarta Transactions. The [standalone Ktor example](examples/timebill-ktor/README.md) uses local Hardgraph transactions and includes a startup comparison of all three applications.
 
 The repository also includes [diagram tooling](maintenance/) and the [Timebill comparison fixture](timebill-fixture/README.md).
 
@@ -84,14 +84,17 @@ import net.codesup.hardgraph.core.store.ObjectStoreBootstrap
 data class Note(val text: String)
 
 ObjectStoreBootstrap.open(Path.of("notes.mv")) { referenceClass<Note>() }.use { store ->
-    val id = store.session().use { session ->
-        session.put(Note("Hello")).also { session.commit() }
-    }
+    val session = store.session()
+    val id = session { put(Note("Hello")) }
     store.session().use { session ->
         check(session.get(id, Note::class).text == "Hello")
     }
 }
 ```
+
+Use `SessionAccess` as the receiver or parameter of business logic that reads and writes objects. It exposes object and index operations. Both a local `Session` and the injectable `JtaSession` implement `ScopedSession`, so the same `session { … }` syntax works with either owner.
+
+Business logic can read `isRollbackOnly` to check the current transaction, including rollback requests from other JTA participants. It can call `setRollbackOnly()` and return a normal result. In a local scope, Hardgraph then rolls back before returning that result. Otherwise the scope commits on success and rolls back if an exception escapes. It always closes the session. Explicit `session.use { … }` with manual completion is still available. In JTA, the scope joins the active transaction. A successful block returns its result immediately and its writes commit when the coordinator commits. An exception escaping the block marks the enclosing transaction rollback-only, even if the caller catches it afterward. In JTA, `SessionAccess.setRollbackOnly()` marks the enclosing transaction through the coordinator. An explicit attempt to commit a marked transaction is rejected by either owner.
 
 ### Opening MVStore with backend-specific settings
 
@@ -117,6 +120,20 @@ Other backends can publish their own `ByteStoreOptions` class and implement `Typ
 By default, each MVStore commit waits for the database file to be forced to storage. Set `forceOnCommit = false` to skip that force. A successful commit still writes the transaction and makes it visible to other sessions, but recent acknowledged writes can be lost after an OS crash or power failure. This setting applies to data, schema, and maintenance transactions for that store instance and can be changed on reopen.
 
 Commit and rollback end the session. If graph encoding fails, the transaction becomes rollback-only. Attempting to commit then discards all pending writes, including earlier successful puts, and throws. Closing an open MVStore session rolls back pending writes. The local session API also exposes `find`, `findAll`, `query`, and `delete`.
+
+### Preparing and recovering an MVStore transaction
+
+A storage coordinator can call `ServerSession.prepare(PreparedBranchId(formatId, globalId, branchQualifier))` on a typed write. This stages pending schema changes with the object graph, reserves the required schema heads and ends the session. A return of `true` means the branch is durably prepared. A read-only branch returns `false` and is already complete.
+
+After reopening the file, use `RecoverableByteStore.preparedBranches()` and apply the coordinator’s decision with `commitPrepared(id)` or `rollbackPrepared(id)`. Recovery operates on stored bytes and requires no model registration. A resolution returning `false` means that ID is absent from the in-doubt set. The coordinator remains responsible for recording the decision. Prepare and both recovery decisions force the file even with `forceOnCommit = false`. Ordinary local and JTA one-phase commits retain their configured force policy.
+
+A prepared writer can hold schema and record locks. Resolve outstanding branches before garbage collection or index maintenance. Preparing a write during an online index rebuild is rejected. The JTA adapter uses the normal session commit for a single resource. When a coordinator requests two-phase commit, it prepares each participating MVStore and resolves its branch by Xid. A read-only vote finishes that branch during prepare. A backend without the recovery capability votes rollback when asked to prepare.
+
+### Registering XA recovery
+
+Configure the transaction manager to keep its durable decision log and to reacquire each participating store after restart. Import `net.codesup.hardgraph.jta.recoveryResource` and call `reopenedByteStore.recoveryResource()` on each `RecoverableByteStore`. The returned `XAResource` can scan and resolve prepared branches independently of a user transaction or runtime model. Keep the byte store open while the coordinator uses that handle.
+
+For Narayana, supply these handles through an `XAResourceRecoveryHelper` registered with its `XARecoveryModule`. Use the same stable, distinct resource name for each store on enlistment and recovery. The optional trailing resource wrapper on `JtaObjectStore` lets a container attach that name. Configure Narayana to persist the wrapper name in its resource record so it can also recognize a store that already committed before a crash. The [two-JVM recovery test](jta/src/test/kotlin/net/codesup/hardgraph/jta/NarayanaCrashRecoveryTest.kt) shows a complete standalone configuration.
 
 ### Named equality indexes
 

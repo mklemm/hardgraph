@@ -17,3 +17,7 @@ dependencies {
     testImplementation(libs.weldSe)
     testImplementation(kotlin("test"))
 }
+
+tasks.test {
+    systemProperty("hardgraph.crashTestClasspath", classpath.asPath)
+}

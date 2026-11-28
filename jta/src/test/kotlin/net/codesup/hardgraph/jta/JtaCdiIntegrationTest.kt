@@ -81,11 +81,11 @@ class JtaCdiIntegrationTest {
     @Dependent
     open class ReceiptWriter @Inject constructor(private val session: JtaSession) {
         @Transactional
-        open fun write(receipt: Receipt): VersionId = session.put(receipt)
+        open fun write(receipt: Receipt): VersionId = session { put(receipt) }
 
         @Transactional
         open fun writeAndReject(receipt: Receipt) {
-            throw RejectedWrite(session.put(receipt))
+            throw RejectedWrite(session { put(receipt) })
         }
     }
 

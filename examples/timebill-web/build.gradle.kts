@@ -18,12 +18,13 @@ dependencies {
 
 // Reuse the immutable fixture model without deploying its JPA persistence unit.
 kotlin.sourceSets.main {
+    kotlin.srcDir("../timebill-common/src/main/kotlin")
     kotlin.srcDir(project(":timebill-fixture").file("src/testFixtures/kotlin"))
     kotlin.include("net/codesup/hardgraph/example/**", "net/codesup/hardgraph/timebill/model/**",
         "net/codesup/hardgraph/timebill/TimebillStore.kt", "com/kscs/timebill/model/InvoiceMailState.kt")
 }
 
-tasks.war { archiveFileName.set("timebill-web.war") }
+tasks.war { webAppDirectory.set(file("../timebill-common/src/main/webapp")) }
 
 tasks.register<Exec>("runPayara") {
     group = "application"

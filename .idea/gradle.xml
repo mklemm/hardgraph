@@ -19,11 +19,15 @@
         <option name="modules">
           <set>
             <option value="$PROJECT_DIR$" />
-            <option value="$PROJECT_DIR$/core" />
             <option value="$PROJECT_DIR$/buildSrc" />
+            <option value="$PROJECT_DIR$/core" />
             <option value="$PROJECT_DIR$/examples" />
+            <option value="$PROJECT_DIR$/examples/timebill-cdi" />
+            <option value="$PROJECT_DIR$/examples/timebill-ktor" />
             <option value="$PROJECT_DIR$/examples/timebill-web" />
             <option value="$PROJECT_DIR$/hardgraph-mvstore-se-bom" />
+            <option value="$PROJECT_DIR$/integration-tests" />
+            <option value="$PROJECT_DIR$/integration-tests/wildfly-xa" />
             <option value="$PROJECT_DIR$/jta" />
             <option value="$PROJECT_DIR$/maintenance" />
             <option value="$PROJECT_DIR$/mvstore" />

@@ -15,6 +15,8 @@ dependencies {
     testFixturesRuntimeOnly("org.eclipse.persistence:org.eclipse.persistence.jpa:5.0.0")
     testFixturesRuntimeOnly(libs.h2)
     testImplementation(kotlin("test"))
+    testImplementation(project(":jta"))
+    testImplementation(libs.narayanaJta)
 }
 
 tasks.register<JavaExec>("migrate") {

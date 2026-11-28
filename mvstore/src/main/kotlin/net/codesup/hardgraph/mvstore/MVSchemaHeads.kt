@@ -26,6 +26,13 @@ internal class MVSchemaHeads(transaction: Transaction) {
     private fun name(entry: ByteArray) = entry.decodeToString(VersionKeyType.KEY_SIZE, entry.size)
 
     fun head(history: UUID): VersionId? = heads[history.toString()]?.let(VersionKeyType::decode)
+    fun reserve(expected: VersionId, className: String) {
+        val entry = heads.lock(expected.objectId.toString())
+        check(entry != null && VersionKeyType.decode(entry) == expected) {
+            "Layout ID for $className changed since the registry was opened"
+        }
+    }
+
     fun head(className: String): VersionId? {
         val history = names[className] ?: return null
         val entry = heads[history] ?: return null

@@ -22,22 +22,10 @@ fun ByteStore.timebillStore(publicationMode: SchemaPublicationMode, configure: C
 
 /** Registers the immutable Timebill entities, inline values and their codecs. */
 fun ClassRegistryBuilder.registerTimebillModel() {
+    identityManagerFactory(IdentifiableIdentityManagerFactory())
     simpleValueClasses {
         codec<URI>({ putString(it.toString()) }, { URI(getString()) })
         codec<BinaryValue>({ putByteArray(it.bytes()) }, { BinaryValue(getByteArray()) })
     }
     valueClasses(Address::class, Day::class, DayBaseline::class, InvoiceMailState::class)
-    referenceClass<Customer> { identityManager(IdentifiableIdentityManager()) }
-    referenceClass<InvoiceBuyer> { identityManager(IdentifiableIdentityManager()) }
-    referenceClass<InvoiceMailJob> { identityManager(IdentifiableIdentityManager()) }
-    referenceClass<InvoiceSeller> { identityManager(IdentifiableIdentityManager()) }
-    referenceClass<MailCertificate> { identityManager(IdentifiableIdentityManager()) }
-    referenceClass<Project> { identityManager(IdentifiableIdentityManager()) }
-    referenceClass<Role> { identityManager(IdentifiableIdentityManager()) }
-    referenceClass<Task> { identityManager(IdentifiableIdentityManager()) }
-    referenceClass<TimesheetApproval> { identityManager(IdentifiableIdentityManager()) }
-    referenceClass<TimesheetBaseline> { identityManager(IdentifiableIdentityManager()) }
-    referenceClass<Timesheet> { identityManager(IdentifiableIdentityManager()) }
-    referenceClass<User> { identityManager(IdentifiableIdentityManager()) }
-    referenceClass<Workspace> { identityManager(IdentifiableIdentityManager()) }
 }

@@ -65,6 +65,8 @@ internal class MVSecondaryIndexes(private val transaction: Transaction) {
         generations[definition.name] = generation
     }
 
+    fun isRebuilding() = !pending.isEmpty()
+
     fun discardPending() {
         pending.keys.toList().forEach(pending::remove)
     }

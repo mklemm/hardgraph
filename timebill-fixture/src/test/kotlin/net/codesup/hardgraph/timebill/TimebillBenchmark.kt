@@ -6,6 +6,8 @@
 package net.codesup.hardgraph.timebill
 
 import com.kscs.timebill.persistence.entities.*
+import com.arjuna.ats.internal.jta.transaction.arjunacore.TransactionSynchronizationRegistryImple
+import net.codesup.hardgraph.jta.JtaObjectStore
 import jdk.jfr.Recording
 import jdk.jfr.consumer.RecordingFile
 import jakarta.persistence.Persistence
@@ -50,6 +52,41 @@ class TimebillBenchmark {
         Original(forceOnCommit = true, expectedForcesPerBatch = null),
         Forced(forceOnCommit = true, expectedForcesPerBatch = 1),
         Unforced(forceOnCommit = false, expectedForcesPerBatch = 0),
+    }
+
+    @Test
+    fun singlePhaseGraphInserts() {
+        for (settings in listOf(HardgraphSettings.Forced, HardgraphSettings.Unforced)) {
+            hardgraph(100_000, settings, directory.resolve("single-phase-$settings.mv"))
+        }
+    }
+
+    @Test
+    fun jtaSinglePhaseGraphInserts() {
+        val count = 100_000
+        val manager = com.arjuna.ats.jta.TransactionManager.transactionManager()
+        for (settings in listOf(HardgraphSettings.Forced, HardgraphSettings.Unforced)) {
+            val file = directory.resolve("jta-$settings.mv")
+            MVStoreByteStore(file, 16 * 1024, settings.forceOnCommit).use { bytes ->
+                val store = indexedTimebill(bytes)
+                val resource = JtaObjectStore(store, manager, TransactionSynchronizationRegistryImple()).sessionResource()
+                verifyForces(file, settings.expectedForcesPerBatch, count) {
+                    insert("Hardgraph-JTA", count, { i -> graph(i).toTimebillWorkspace() }) { batch ->
+                        manager.begin()
+                        try {
+                            resource { batch.forEach { put(it) } }
+                        } catch (failure: Throwable) {
+                            manager.rollback()
+                            throw failure
+                        }
+                        manager.commit()
+                    }
+                }
+                store.session().use { reader ->
+                    assertEquals(count, months.sumOf { reader.lookupIndex("month", IndexKey.text(it.toString())).size })
+                }
+            }
+        }
     }
 
     @TestFactory

@@ -7,6 +7,7 @@ package net.codesup.hardgraph.core.store
 
 import java.util.UUID
 import net.codesup.hardgraph.core.Session
+import net.codesup.hardgraph.core.SessionAccess
 import net.codesup.hardgraph.core.codecs.CodecContext
 import net.codesup.hardgraph.core.meta.ClassLayout
 import net.codesup.hardgraph.core.meta.TypeRef
@@ -28,6 +29,35 @@ class ServerSession internal constructor(
     val storeSession: ByteStoreSession
 ) :
     Session {
+    override val isRollbackOnly: Boolean get() = storeSession.rollbackOnly.isMarked
+
+    override fun setRollbackOnly() = storeSession.rollbackOnly.request()
+
+    override fun <T> invoke(block: SessionAccess.() -> T): T = use { session ->
+        val result = try {
+            session.block()
+        } catch (failure: Throwable) {
+            runCatching { session.rollback() }.exceptionOrNull()?.let(failure::addSuppressed)
+            throw failure
+        }
+        if (storeSession.rollbackOnly.onlyRequested) session.rollback() else session.commit()
+        result
+    }
+
+    /**
+     * Publishes pending layouts within the branch and durably prepares its writes.
+     * Returns false for read-only completion. Resolve a prepared branch through [RecoverableByteStore].
+     */
+    fun prepare(id: PreparedBranchId): Boolean {
+        val tx = storeSession as? PreparableByteStoreSession
+            ?: throw UnsupportedOperationException("This byte store does not support prepare")
+        return use {
+            tx.rollbackOnly.checkCommit(::rollback)
+            service.publishPendingLayouts(codecContext, tx)
+            tx.prepare(id)
+        }
+    }
+
     override fun commit() {
         storeSession.rollbackOnly.checkCommit(::rollback)
         val published = try {

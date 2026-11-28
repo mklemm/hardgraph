@@ -6,7 +6,8 @@
 package net.codesup.hardgraph.mvstore
 
 import net.codesup.hardgraph.core.store.VersionId
-import net.codesup.hardgraph.core.store.ByteStoreSession
+import net.codesup.hardgraph.core.store.PreparableByteStoreSession
+import net.codesup.hardgraph.core.store.PreparedBranchId
 import net.codesup.hardgraph.core.store.StorePartition
 import net.codesup.hardgraph.core.store.StoredObject
 import net.codesup.hardgraph.core.store.StoredType
@@ -32,9 +33,10 @@ class MVSession internal constructor(
     private val objects: TransactionMap<ByteArray, ByteArray>,
     private val types: TransactionMap<ByteArray, ByteArray>,
     private val schema: MVSchemaHeads,
+    private val prepared: MVPreparedTransactions,
     private val forceOnCommit: Boolean,
     private val onEnd: (MVSession) -> Unit,
-) : ByteStoreSession, AutoCloseable {
+) : PreparableByteStoreSession, AutoCloseable {
 
     internal val indexes by lazy { MVSecondaryIndexes(transaction) }
 
@@ -253,26 +255,58 @@ class MVSession internal constructor(
 
     override val rollbackOnly = RollbackOnly()
 
+    @Synchronized
+    override fun prepare(id: PreparedBranchId): Boolean {
+        checkOpen()
+        rollbackOnly.checkCommit(::rollback)
+        try {
+            if (transaction.hasChanges()) {
+                check(!database.hasMap(MVSecondaryIndexes.PENDING) || !indexes.isRebuilding()) {
+                    "Cannot prepare during an online index rebuild"
+                }
+                // Acquire before taking the commit monitor: a competing publisher may need it to finish.
+                for ((expected, name) in expectedHeads) schema.reserve(expected, name)
+            }
+            return synchronized(database) {
+                checkOpen()
+                if (!transaction.hasChanges()) validateExpectedHeads()
+                prepared.prepare(transaction, id)
+            }
+        } finally {
+            try {
+                if (transaction.status == Transaction.STATUS_OPEN) transaction.rollback()
+            } finally {
+                onEnd(this)
+            }
+        }
+    }
+
     override fun commit() {
         rollbackOnly.checkCommit(::rollback)
         finish {
-            // Schema publishers commit under this same database monitor.
-            for ((expected, name) in expectedHeads) {
-                if (schema.head(expected.objectId) != expected) {
-                    transaction.rollback()
-                    error("Layout ID for $name changed since the registry was opened")
-                }
-            }
+            validateExpectedHeads()
             transaction.commit()
             database.commit()
             if (forceOnCommit) database.sync()
         }
     }
 
+    private fun validateExpectedHeads() {
+        // Schema publishers commit under this same database monitor.
+        for ((expected, name) in expectedHeads) {
+            if (schema.head(expected.objectId) != expected) {
+                transaction.rollback()
+                error("Layout ID for $name changed since the registry was opened")
+            }
+        }
+    }
+
     override fun rollback() = finish { transaction.rollback() }
 
     override fun close() {
-        if (transaction.status == Transaction.STATUS_OPEN) rollback()
+        if (transaction.status == Transaction.STATUS_OPEN) synchronized(this) {
+            if (transaction.status == Transaction.STATUS_OPEN) rollback()
+        }
     }
 
     private fun finish(action: () -> Unit) {

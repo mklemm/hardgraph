@@ -6,16 +6,17 @@
 package net.codesup.hardgraph.jta
 
 import net.codesup.hardgraph.core.store.ByteStore
+import net.codesup.hardgraph.core.store.RecoverableByteStore
 import net.codesup.hardgraph.core.store.ServerSession
 import javax.transaction.xa.XAException
 import javax.transaction.xa.XAResource
 import javax.transaction.xa.Xid
 
-internal class OnePhaseResource(
-    private val store: ByteStore,
+internal class EnlistedResource(
+    store: ByteStore,
     private val session: ServerSession,
-) : XAResource {
-    private enum class State { NEW, ACTIVE, SUSPENDED, ENDED, FAILED, CLOSED }
+) : XaRecoveryResource(store) {
+    private enum class State { NEW, ACTIVE, SUSPENDED, ENDED, PREPARED, FAILED, CLOSED }
 
     private var state = State.NEW
     private var branch: Xid? = null
@@ -58,14 +59,40 @@ internal class OnePhaseResource(
     @Synchronized
     override fun prepare(xid: Xid): Int {
         requireBranch(xid)
-        rollback(xid)
-        fail(XAException.XA_RBROLLBACK, "Hardgraph supports one-phase commit only")
+        if (state == State.FAILED || (state == State.ENDED && store !is RecoverableByteStore)) {
+            rollback(xid)
+            fail(XAException.XA_RBROLLBACK, "Branch cannot prepare")
+        }
+        if (state != State.ENDED) fail(XAException.XAER_PROTO, "Branch has not ended")
+        val id = xid.branchId()
+        val prepared = try {
+            session.prepare(id)
+        } catch (failure: Exception) {
+            state = State.CLOSED
+            val backend = store as RecoverableByteStore
+            val rolledBack = try {
+                id !in backend.preparedBranches()
+            } catch (scanFailure: Exception) {
+                failure.addSuppressed(scanFailure)
+                false
+            }
+            val code = if (rolledBack) XAException.XA_RBROLLBACK else XAException.XAER_RMERR
+            fail(code, "Hardgraph prepare failed", failure)
+        }
+        state = if (prepared) State.PREPARED else State.CLOSED
+        return if (prepared) XAResource.XA_OK else XAResource.XA_RDONLY
     }
 
     @Synchronized
     override fun commit(xid: Xid, onePhase: Boolean) {
+        if (!onePhase) {
+            if (matches(xid) && state != State.PREPARED && state != State.CLOSED)
+                fail(XAException.XAER_PROTO, "Branch has not prepared")
+            super.commit(xid, false)
+            if (matches(xid)) state = State.CLOSED
+            return
+        }
         requireBranch(xid)
-        if (!onePhase) fail(XAException.XAER_PROTO, "Hardgraph supports one-phase commit only")
         if (state == State.FAILED) {
             rollback(xid)
             fail(XAException.XA_RBROLLBACK, "Hardgraph XA branch was marked failed")
@@ -76,8 +103,12 @@ internal class OnePhaseResource(
 
     @Synchronized
     override fun rollback(xid: Xid) {
-        requireBranch(xid)
-        complete(session::rollback)
+        if (!matches(xid) || state == State.PREPARED || state == State.CLOSED) {
+            super.rollback(xid)
+            if (matches(xid)) state = State.CLOSED
+        } else {
+            complete(session::rollback)
+        }
     }
 
     @Synchronized
@@ -101,30 +132,13 @@ internal class OnePhaseResource(
     }
 
     private fun requireBranch(xid: Xid) {
-        val current = branch
-        if (state == State.CLOSED || current == null || current.formatId != xid.formatId ||
-            !current.globalTransactionId.contentEquals(xid.globalTransactionId) ||
-            !current.branchQualifier.contentEquals(xid.branchQualifier)
-        ) {
-            fail(XAException.XAER_NOTA, "Unknown Hardgraph XA branch")
-        }
+        if (state == State.CLOSED || !matches(xid)) fail(XAException.XAER_NOTA, "Unknown Hardgraph XA branch")
     }
 
-    override fun isSameRM(other: XAResource?): Boolean = other is OnePhaseResource && other.store === store
-
-    override fun recover(flag: Int): Array<Xid> {
-        val scanFlags = XAResource.TMSTARTRSCAN or XAResource.TMENDRSCAN
-        if ((flag and scanFlags.inv()) != 0) fail(XAException.XAER_INVAL, "Invalid XA recovery flag: $flag")
-        return emptyArray()
+    private fun matches(xid: Xid): Boolean {
+        val current = branch ?: return false
+        return current.formatId == xid.formatId &&
+            current.globalTransactionId.contentEquals(xid.globalTransactionId) &&
+            current.branchQualifier.contentEquals(xid.branchQualifier)
     }
-
-    override fun forget(xid: Xid) {
-        fail(XAException.XAER_NOTA, "No recoverable Hardgraph XA branch")
-    }
-
-    override fun getTransactionTimeout(): Int = 0
-    override fun setTransactionTimeout(seconds: Int): Boolean = false
-
-    private fun fail(code: Int, message: String): Nothing =
-        throw XAException(message).apply { errorCode = code }
 }

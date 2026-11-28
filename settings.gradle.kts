@@ -36,3 +36,7 @@ include(":maintenance")
 include(":mvstore-api")
 include(":hardgraph-mvstore-se-bom")
 include(":examples:timebill-web")
+include(":examples:timebill-cdi")
+include(":examples:timebill-ktor")
+
+include(":integration-tests:wildfly-xa")

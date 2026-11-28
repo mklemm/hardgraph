@@ -20,4 +20,4 @@ Use `-PhttpPort=8081` for a different port and `-PstoreFile=/absolute/path/to/de
 - `GET /api/objects` lists stored Timebill revisions. `GET /api/objects/{history}/{revision}?includeHeader=true` renders one exact record. Omitting the query parameter shows the payload alone.
 - `GET /api/layouts` lists published class names, history IDs, and revision IDs. `GET /api/layouts/{history}/{revision}` renders that exact layout with the maintenance diagram generator. `GET /api/workspaces` and `POST /api/workspaces` demonstrate transactional reads and writes.
 
-The WAR compiles the immutable model and registry DSL directly from the Timebill fixture sources. Payara supplies Jakarta EE. The WAR supplies Hardgraph and its H2 version, selected by the application-first classloader in [glassfish-web.xml](src/main/webapp/WEB-INF/glassfish-web.xml).
+The WAR compiles the immutable model and registry DSL directly from the Timebill fixture sources. Payara supplies Jakarta EE. The WAR supplies Hardgraph and its H2 version, selected by the application-first classloader in [glassfish-web.xml](../timebill-common/src/main/webapp/WEB-INF/glassfish-web.xml).
