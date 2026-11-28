@@ -8,11 +8,11 @@ Published coordinates below use `VERSION` as a placeholder for the Hardgraph rel
 
 | Maven coordinates | Role |
 | --- | --- |
-| [`net.codesup.util.hardgraph:hardgraph-core:VERSION`](core/) | Object sessions, class registration and layout metadata, binary codecs, and the `ByteStore` backend interface. |
-| [`net.codesup.util.hardgraph:hardgraph-mvstore-api:VERSION`](mvstore-api/) | Typed MVStore settings for applications using runtime provider discovery. |
-| [`net.codesup.util.hardgraph:hardgraph-mvstore:VERSION`](mvstore/) | File-backed H2 MVStore implementation using `TransactionStore`, with separate maps for object records and metadata. |
-| [`net.codesup.util.hardgraph:hardgraph-jta:VERSION`](jta/) | Jakarta Transactions integration with injectable sessions, single-resource commit, and XA two-phase commit and recovery for MVStore. |
-| [`net.codesup.util.hardgraph:hardgraph-mvstore-se-bom:VERSION`](hardgraph-mvstore-se-bom/) | Maven platform for the local Java SE stack, comprising the API, typed options, and MVStore provider. |
+| [`net.codesup.hardgraph:hardgraph-core:VERSION`](core/) | Object sessions, class registration and layout metadata, binary codecs, and the `ByteStore` backend interface. |
+| [`net.codesup.hardgraph:hardgraph-mvstore-api:VERSION`](mvstore-api/) | Typed MVStore settings for applications using runtime provider discovery. |
+| [`net.codesup.hardgraph:hardgraph-mvstore:VERSION`](mvstore/) | File-backed H2 MVStore implementation using `TransactionStore`, with separate maps for object records and metadata. |
+| [`net.codesup.hardgraph:hardgraph-jta:VERSION`](jta/) | Jakarta Transactions integration with injectable sessions, single-resource commit, and XA two-phase commit and recovery for MVStore. |
+| [`net.codesup.hardgraph:hardgraph-mvstore-se-bom:VERSION`](hardgraph-mvstore-se-bom/) | Maven platform for the local Java SE stack, comprising the API, typed options, and MVStore provider. |
 
 The [Payara Micro example](examples/timebill-web/README.md) injects a transactional Hardgraph session into a stateless REST resource and browses the Timebill schema. The [transactional CDI example](examples/timebill-cdi/README.md) serves the same browser using a request-scoped REST resource and Jakarta Transactions. The [standalone Ktor example](examples/timebill-ktor/README.md) uses local Hardgraph transactions and includes a startup comparison of all three applications.
 
@@ -36,16 +36,16 @@ The Gradle build targets JDK 25. Run `./gradlew build` to build the library modu
 
 ### Application dependencies
 
-For a local Java SE application, the SE BOM supplies the core API and typed MVStore settings at compile time and the MVStore provider at runtime. Replace `VERSION` in the examples with your chosen release.
+For a local Java SE application, the SE BOM supplies the core API and typed MVStore settings at compile time and the MVStore provider at runtime. The examples use release `0.5.0`.
 
 **Gradle Kotlin DSL**
 
 ```kotlin
 repositories { mavenCentral() }
 
-val hardgraphVersion = "VERSION"
+val hardgraphVersion = "0.5.0"
 dependencies {
-    implementation(platform("net.codesup.util.hardgraph:hardgraph-mvstore-se-bom:$hardgraphVersion"))
+    implementation(platform("net.codesup.hardgraph:hardgraph-mvstore-se-bom:$hardgraphVersion"))
 }
 ```
 
@@ -53,21 +53,21 @@ dependencies {
 
 ```xml
 <dependency>
-    <groupId>net.codesup.util.hardgraph</groupId>
+    <groupId>net.codesup.hardgraph</groupId>
     <artifactId>hardgraph-mvstore-se-bom</artifactId>
-    <version>VERSION</version>
+    <version>0.5.0</version>
     <type>pom</type>
 </dependency>
 ```
 
-To select libraries individually, use the following Gradle dependencies with the same `hardgraphVersion`. The typed settings API transitively exposes `hardgraph-core`. Applications using only the default settings can depend directly on `net.codesup.util.hardgraph:hardgraph-core:$hardgraphVersion` at compile time.
+To select libraries individually, use the following Gradle dependencies with the same `hardgraphVersion`. The typed settings API transitively exposes `hardgraph-core`. Applications using only the default settings can depend directly on `net.codesup.hardgraph:hardgraph-core:$hardgraphVersion` at compile time.
 
 ```kotlin
 dependencies {
-    implementation("net.codesup.util.hardgraph:hardgraph-mvstore-api:$hardgraphVersion")
-    runtimeOnly("net.codesup.util.hardgraph:hardgraph-mvstore:$hardgraphVersion")
+    implementation("net.codesup.hardgraph:hardgraph-mvstore-api:$hardgraphVersion")
+    runtimeOnly("net.codesup.hardgraph:hardgraph-mvstore:$hardgraphVersion")
     // Add when integrating with Jakarta Transactions:
-    // implementation("net.codesup.util.hardgraph:hardgraph-jta:$hardgraphVersion")
+    // implementation("net.codesup.hardgraph:hardgraph-jta:$hardgraphVersion")
 }
 ```
 
