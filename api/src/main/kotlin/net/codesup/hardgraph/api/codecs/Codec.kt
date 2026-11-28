@@ -18,6 +18,7 @@ val inlineObjectId = VersionId.bootstrap(java.util.UUID(0, 0))
  * for nested references, and the arguments supply codecs for generic slots.
  */
 interface Codec<T : Any> {
+    /** Runtime class accepted by the encoder and produced by the decoder. */
     val valueClass: KClass<T>
 
     /** Writes one [value] to [sink] using the supplied generic [arguments]. Nested graph writes use [context]. */

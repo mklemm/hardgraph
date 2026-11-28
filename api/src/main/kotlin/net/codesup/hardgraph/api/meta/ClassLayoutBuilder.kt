@@ -45,6 +45,10 @@ typealias Decoder<T> = DataSource.(CodecContext, VersionId) -> T
 /**
  * Configures one class’s persistence rules, including its storage kind, property overrides, and
  * bindings for historical revisions.
+ *
+ * @property registryBuilder Registry builder that resolves type dependencies and provider registrations for this class.
+ * @property kClass Runtime class for which this binding is being configured.
+ * @property storedVersion Persisted layout used as the starting point for this binding, or null for a new registration.
  */
 class ClassLayoutBuilder<T : Any> internal constructor(
     val registryBuilder: ClassRegistryBuilder,
@@ -128,6 +132,7 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     private var customEncoder: Encoder<T>? = null
     private var customDecoder: Decoder<T>? = null
     private var fixedId: UUID? = null
+    /** Candidate schema revision ID. Building the registry can advance it when the declaration changes. */
     var id: VersionId = initialId
         private set
 

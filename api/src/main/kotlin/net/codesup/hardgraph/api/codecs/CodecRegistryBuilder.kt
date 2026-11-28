@@ -9,7 +9,11 @@ import net.codesup.hardgraph.api.store.VersionId
 import net.codesup.hardgraph.api.meta.ClassLayout
 import net.codesup.hardgraph.api.meta.ClassRegistry
 
-/** Prebuilds configured codecs and materializes additional read codecs on demand. */
+/**
+ * Prebuilds configured codecs and materializes additional read codecs on demand.
+ *
+ * @property classRegistry Runtime bindings from which this builder constructs layout-specific codecs.
+ */
 class CodecRegistryBuilder internal constructor(val classRegistry: ClassRegistry) {
     private val entries = mutableMapOf<VersionId, ClassValueCodec<*>>()
     private val constructing = mutableSetOf<VersionId>()

@@ -17,6 +17,10 @@ import kotlin.reflect.full.cast
 /**
  * Reads and writes object revisions in one byte-store transaction and commits pending schema
  * revisions with the object records.
+ *
+ * @property service Object store that opened this session and owns its model.
+ * @property codecContext Codec bindings and graph operations scoped to this session's partition.
+ * @property storeSession Underlying transaction shared by typed, metadata and raw record operations.
  */
 class ServerSession internal constructor(
     val service: ObjectStore,

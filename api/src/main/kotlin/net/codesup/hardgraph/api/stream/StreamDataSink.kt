@@ -15,6 +15,7 @@ import java.io.OutputStream
  *
  * @author Mirko Klemm 2026-11-21
  *
+ * @property output Destination stream closed when this sink is closed.
  */
 class StreamDataSink(val output: OutputStream): AutoCloseable, DataSink by DataOutputDataSink(DataOutputStream(output)) {
     /** Closes the underlying output stream. */

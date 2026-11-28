@@ -14,6 +14,9 @@ import kotlin.reflect.KParameter
 /**
  * Collects decoded properties by constructor parameter and invokes the primary constructor,
  * allowing omitted optional parameters to use their defaults.
+ *
+ * @property classLayout Runtime layout whose properties bind to constructor parameters.
+ * @property constructor Constructor invoked with decoded values matched by property name.
  */
 class ValueConstructorObjectBuilder<P : Any>(
     val classLayout: ClassLayout<P>,

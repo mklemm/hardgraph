@@ -13,6 +13,8 @@ import java.util.UUID
  * Reads the same format as a big-endian ByteBuffer data source.
  *
  * @author Mirko Klemm 2026-11-20
+ *
+ * @property dataInput Input from which primitive values and payload bytes are consumed.
  */
 class DataInputDataSource(val dataInput: DataInput) : DataSource {
     override fun getBoolean(): Boolean = dataInput.readBoolean()

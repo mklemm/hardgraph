@@ -12,7 +12,11 @@ import java.lang.reflect.Modifier
 import kotlin.reflect.KProperty1
 import kotlin.reflect.jvm.javaField
 
-/** Populates a single early instance through Java backing fields, allowing references back to it during decoding. */
+/**
+ * Populates a single early instance through Java backing fields, allowing references back to it during decoding.
+ *
+ * @property instanceUnderConstruction Instance populated through writable backing fields and returned by build.
+ */
 class JavaFieldObjectBuilder<T : Any>(override val instanceUnderConstruction: T) : ObjectBuilder<T> {
     override fun accept(value: BuilderValue<T>) {
         require(value is BuilderValue.Property<T, *>) { "JavaField builders require property values" }

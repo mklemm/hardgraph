@@ -16,6 +16,8 @@ import java.util.UUID
  * Nullable values start with a single byte: 0 for null or 1 followed by the value.
  *
  * @author Mirko Klemm 2026-11-20
+ *
+ * @param buffer Destination buffer. Writes advance its position using its current byte order.
  */
 class ByteBufferDataSink(private val buffer: ByteBuffer) : DataSink {
     override fun putBoolean(value: Boolean) = putByte(if (value) 1 else 0)

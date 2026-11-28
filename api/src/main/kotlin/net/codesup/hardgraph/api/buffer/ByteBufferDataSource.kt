@@ -16,11 +16,18 @@ import java.util.UUID
  * current position and configured byte order.
  *
  * @author Mirko Klemm 2026-11-20
+ *
+ * @param buffer Source buffer. Reads advance its position using its current byte order.
  */
 class ByteBufferDataSource(private val buffer: ByteBuffer) : DataSource {
-    /** Reads from the start of [bytes] using a big-endian buffer backed by that array. */
+    /**
+     * Reads from the start of [bytes] using a big-endian buffer backed by that array.
+     *
+     * @param bytes Array backing the source, initially positioned at its first byte.
+     */
     constructor(bytes: ByteArray) : this(ByteBuffer.wrap(bytes))
 
+    /** Number of bytes between the current position and the buffer limit. */
     val remaining: Int get() = buffer.remaining()
 
     override fun getBoolean(): Boolean = getByte() != 0.toByte()

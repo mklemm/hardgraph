@@ -15,6 +15,11 @@ import net.codesup.hardgraph.api.meta.Encoder
 /**
  * Uses a supplied encoder or decoder for a class payload and delegates each unspecified
  * direction to the underlying codec.
+ *
+ * @property delegateCodec Codec used for each direction without an override.
+ * @property encoder Custom payload writer, or null to use the delegate.
+ * @property decoder Custom payload reader, or null to use the delegate.
+ * @property supportedClassLayout Layout advertised to callers, which can carry the overriding wire format.
  */
 class OverrideCodec<T : Any>(
     val delegateCodec: ClassValueCodec<T>,

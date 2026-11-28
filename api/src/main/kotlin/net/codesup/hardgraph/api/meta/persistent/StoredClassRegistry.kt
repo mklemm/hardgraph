@@ -11,7 +11,11 @@ import net.codesup.hardgraph.api.meta.TypeBound
 import net.codesup.hardgraph.api.meta.TypeRefTarget
 import net.codesup.hardgraph.api.store.VersionId
 
-/** An immutable snapshot of the committed layout descriptors. Contains no domain-class bindings. */
+/**
+ * An immutable snapshot of the committed layout descriptors. Contains no domain-class bindings.
+ *
+ * @param classLayouts Layout revisions to snapshot together with their predecessor chains.
+ */
 class StoredClassRegistry(classLayouts: List<StoredClassLayout>) {
     private val byId = buildMap<VersionId, StoredClassLayout> {
         fun snapshot(layout: StoredClassLayout): StoredClassLayout = get(layout.id) ?: run {
@@ -28,6 +32,7 @@ class StoredClassRegistry(classLayouts: List<StoredClassLayout>) {
         }
         classLayouts.forEach(::snapshot)
     }
+    /** All exact layout revisions in the snapshot, including reachable predecessors. */
     val classLayouts: List<StoredClassLayout> = java.util.List.copyOf(byId.values)
     private val histories = this.classLayouts.groupBy { it.id.objectId }.mapValues { (_, versions) ->
         java.util.List.copyOf(versions.sortedBy { it.id })

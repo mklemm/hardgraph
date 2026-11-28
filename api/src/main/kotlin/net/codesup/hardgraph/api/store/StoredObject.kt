@@ -8,6 +8,12 @@ package net.codesup.hardgraph.api.store
 /**
  * Contains the record header’s type information, the encoded payload bytes, and the revision’s
  * root-pin status, incoming hard-reference count and outgoing hard-reference occurrences.
+ *
+ * @property type Layout revision and generic arguments used to encode this record.
+ * @property bytes Encoded payload, excluding the storage header.
+ * @property pinned Whether the revision is retained as a root independently of incoming references.
+ * @property incomingReferences Number of incoming hard-reference occurrences targeting this exact revision.
+ * @property hardReferences Outgoing target revision IDs, one entry per hard-reference occurrence in the payload.
  */
 data class StoredObject(
     val type: StoredType,

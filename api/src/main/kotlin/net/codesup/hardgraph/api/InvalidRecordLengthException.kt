@@ -5,5 +5,9 @@
 
 package net.codesup.hardgraph.api
 
-/** A wire length or count is inconsistent with the record framing. */
+/**
+ * A wire length or count is inconsistent with the record framing.
+ *
+ * @param message Explanation of the invalid length or unexpected payload boundary.
+ */
 class InvalidRecordLengthException(message: String) : IllegalArgumentException(message)

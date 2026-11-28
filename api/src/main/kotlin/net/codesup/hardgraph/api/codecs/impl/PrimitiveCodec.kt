@@ -16,6 +16,13 @@ import kotlin.reflect.KClass
 /**
  * Pairs a scalar type’s fixed ID with its binary read and write operations, including the
  * nullable representation.
+ *
+ * @property typeId Fixed layout revision identifying this built-in wire type.
+ * @property type Kotlin class corresponding to the primitive wire type.
+ * @property writer Writes a present primitive value to a sink.
+ * @property nullableWriter Writes the presence marker and the primitive value when present.
+ * @property reader Reads a present primitive value from a source.
+ * @property nullableReader Reads the presence marker and returns null for an absent value.
  */
 class PrimitiveCodec<T : Any> internal constructor(
     val typeId: VersionId,

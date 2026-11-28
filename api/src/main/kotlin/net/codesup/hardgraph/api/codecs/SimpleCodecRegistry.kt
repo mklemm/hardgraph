@@ -18,6 +18,7 @@ import kotlin.reflect.KClass
  * format independently of the current writer.
  */
 class SimpleCodecRegistry() {
+    /** Current scalar codec for each registered runtime class. */
     val codecs: MutableMap<KClass<*>, SimpleCodec<*>> = mutableMapOf()
 
     internal val formats = mutableMapOf<PayloadEncoding.Codec, SimpleCodec<*>>()
@@ -60,8 +61,18 @@ class SimpleCodecRegistry() {
     typealias SimpleEncoder<V> = DataSink.(v: V) -> Unit
     typealias SimpleDecoder<V> = DataSource.() -> V
 
+    /**
+     * @property type Runtime class served by this scalar format.
+     * @property encoding Persisted description used to identify or inspect the payload.
+     * @property put Writes one scalar payload to the receiving sink.
+     * @property get Reads one scalar payload from the receiving source.
+     */
     data class SimpleCodec<T : Any>(val type: KClass<T>, val encoding: PayloadEncoding, val put: SimpleEncoder<T>, val get: SimpleDecoder<T>)
 
+    /**
+     * @property type Runtime class for which the scalar codec is being configured.
+     * @property format Format name and version used to identify this codec on reopen.
+     */
     inner class SimpleCodecBuilder<T : Any>(val type: KClass<T>, val format: PayloadEncoding.Codec) {
         private lateinit var putFunc: SimpleEncoder<T>
         private lateinit var getFunc: SimpleDecoder<T>

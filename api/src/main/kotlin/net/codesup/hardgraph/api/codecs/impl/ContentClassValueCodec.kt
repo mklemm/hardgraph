@@ -25,6 +25,8 @@ import net.codesup.hardgraph.api.meta.ClassLayout
 /**
  * Decodes the layout's content tree, delivering each outer occurrence to the builder.
  * Subclasses write the same bound structure from their domain values.
+ *
+ * @property supportedClassLayout Layout whose content descriptor supplies the slot bindings and nesting.
  */
 abstract class ContentClassValueCodec<C : Any>(
     final override val supportedClassLayout: ClassLayout<C>,

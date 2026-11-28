@@ -19,9 +19,12 @@ import kotlin.reflect.full.primaryConstructor
 /**
  * Matches persistent fields to primary-constructor parameters and validates that the stored
  * fields can construct the target class.
+ *
+ * @param kClass Class whose primary constructor supplies the reconstruction contract.
  */
 class ValueConstructorObjectBuilderFactory<T : Any>(private val kClass: KClass<T>) : ObjectBuilderFactory<T> {
     override val providerId: ProviderId? get() = null
+    /** Primary constructor used to bind decoded fields. Access fails if the class has none. */
     val constructor: KFunction<T> by lazy {
         requireNotNull(kClass.primaryConstructor) {
             "Class ${kClass.qualifiedName} must have a primary constructor."

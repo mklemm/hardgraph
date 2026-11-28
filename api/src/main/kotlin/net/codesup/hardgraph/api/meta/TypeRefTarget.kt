@@ -15,9 +15,19 @@ import net.codesup.hardgraph.api.store.VersionId
  * or a star projection.
  */
 sealed interface TypeRefTarget {
+    /**
+     * @property id Exact schema revision, or the fixed layout ID of a primitive.
+     */
     data class Layout(val id: VersionId) : TypeRefTarget
-    /** Stable identity of the *class* of a hard or soft reference. */
+    /**
+     * Stable identity of the *class* of a hard or soft reference.
+     *
+     * @property objectId History ID of the referenced class layout, shared across its schema revisions.
+     */
     data class History(val objectId: UUID) : TypeRefTarget
+    /**
+     * @property index Zero-based position in the enclosing type's parameter bindings.
+     */
     data class Parameter(val index: Int) : TypeRefTarget {
         init {
             require(index >= 0) { "Negative type-parameter index: $index" }

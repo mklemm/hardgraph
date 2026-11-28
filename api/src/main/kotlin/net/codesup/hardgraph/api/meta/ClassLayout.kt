@@ -27,6 +27,21 @@ import kotlin.reflect.full.memberProperties
  *
  * @author Mirko Klemm 2026-11-20
  *
+ * @property versionId Exact schema revision bound to this runtime class.
+ * @property kClass JVM class used to read or write instances through this binding.
+ * @property kind Default storage rule for uses of this class in the model.
+ * @property payloadEncoding Descriptor for the bytes making up the non-null payload.
+ * @property inlineTypeTag Whether an inline occurrence includes the runtime layout revision.
+ * @property propertyLayouts Persistent properties declared by this layout. Inherited declarations belong to their own layouts.
+ * @property codecFactory Builds the codec for this exact schema revision and runtime binding.
+ * @property objectBuilderFactory Selects persistent properties and supplies builders for reconstruction.
+ * @property identityManager Obtains revision IDs for writes and associates decoded instances with their IDs.
+ * @property updatedVersion Descriptor awaiting publication for a new or changed layout, or null when none is needed.
+ * @property fixedCollectionArguments Concrete codec bindings inferred from a collection or array class with fixed element types.
+ * @property typeParameters Generic parameter declarations in the order used by parameter targets.
+ * @property supertypes Direct persistent supertype declarations with their generic arguments.
+ * @property classKind Declaration category, such as class, interface or Kotlin object.
+ * @property modality Declared final, open, abstract or sealed status, independent of the inline encoding policy.
  */
 class ClassLayout<T : Any>(
     val versionId: VersionId,
@@ -45,6 +60,7 @@ class ClassLayout<T : Any>(
     val classKind: ClassKind = kClass.declarationKind(),
     val modality: ClassModality = kClass.declarationModality(),
 ) {
+    /** Alias for [versionId], the exact schema revision of this binding. */
     val id: VersionId get() = versionId
 
     // Fixed-argument collections also carry their codec bindings in record headers. A historical

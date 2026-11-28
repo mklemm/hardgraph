@@ -10,8 +10,17 @@ import net.codesup.hardgraph.api.codecs.impl.readSequence
 
 /** Ordered payload structure. Each Repeat has its own count prefix, including when nested. */
 sealed interface Content<out S : Any> {
+    /**
+     * @property type Type descriptor or resolved binding for this leaf.
+     */
     data class Slot<S : Any>(val type: S) : Content<S>
+    /**
+     * @property members Child descriptors in wire order. A group preserves their boundary within the enclosing payload.
+     */
     data class Group<S : Any>(val members: List<Content<S>>) : Content<S>
+    /**
+     * @property item Descriptor applied once to each occurrence following the repeat count.
+     */
     data class Repeat<S : Any>(val item: Content<S>) : Content<S>
 }
 

@@ -13,6 +13,8 @@ import java.util.UUID
  * Writes the same format as a big-endian ByteBuffer data sink.
  *
  * @author Mirko Klemm 2026-11-20
+ *
+ * @property dataOutput Destination receiving primitive values and payload bytes.
  */
 class DataOutputDataSink(val dataOutput: DataOutput) : DataSink {
     override fun putBoolean(value: Boolean) = apply { dataOutput.writeBoolean(value) }

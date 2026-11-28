@@ -5,7 +5,13 @@
 
 package net.codesup.hardgraph.api.store
 
-/** Maintains exact-revision edge multiplicities within one partition of a storage transaction. */
+/**
+ * Maintains exact-revision edge multiplicities within one partition of a storage transaction.
+ *
+ * @param lock Locks an exact revision in this transaction and returns its current record, or null if absent.
+ * @param update Persists an updated record under the supplied revision ID in the same transaction.
+ * @param remove Removes the specified revision and its index memberships from this transaction's partition.
+ */
 class ReferenceGraph(
     private val lock: (VersionId) -> StoredObject?,
     private val update: (VersionId, StoredObject) -> Unit,

@@ -10,7 +10,12 @@ import net.codesup.hardgraph.api.DataSink
 import net.codesup.hardgraph.api.DataSource
 import net.codesup.hardgraph.api.meta.ClassLayout
 
-/** Exposes a registered scalar reader and writer as a codec bound to a class layout. */
+/**
+ * Exposes a registered scalar reader and writer as a codec bound to a class layout.
+ *
+ * @property simpleCodec Scalar reader and writer used for the payload.
+ * @property supportedClassLayout Layout binding that exposes the scalar codec as a class codec.
+ */
 class SimpleCodecAdapter<T : Any>(
     val simpleCodec: SimpleCodecRegistry.SimpleCodec<T>,
     override val supportedClassLayout: ClassLayout<T>,

@@ -29,6 +29,8 @@ import kotlin.reflect.full.isSubclassOf
 /**
  * Resolves JVM classes to current write layouts and exact stored revision IDs to read layouts,
  * including historical replacement classes.
+ *
+ * @property classes Layouts supplied for the current model. Historical read bindings are resolved separately.
  */
 class ClassRegistry internal constructor(
     val classes: List<ClassLayout<*>>,

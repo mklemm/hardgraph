@@ -18,6 +18,9 @@ import kotlin.reflect.KClass
 /**
  * Provides the current partition and codec bindings during encoding and decoding. Nested reads
  * and writes participate in the calling session, which owns commit, rollback and close.
+ *
+ * @property classRegistry Runtime model used to resolve layouts while processing this graph.
+ * @property partition Partition used for nested object reads and writes in this context.
  */
 class CodecContext internal constructor(
     val classRegistry: ClassRegistry,

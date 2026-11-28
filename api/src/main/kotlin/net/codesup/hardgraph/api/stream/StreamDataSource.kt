@@ -15,6 +15,7 @@ import java.io.InputStream
  *
  * @author Mirko Klemm 2026-11-21
  *
+ * @property input Source stream closed when this source is closed.
  */
 class StreamDataSource(val input: InputStream) : AutoCloseable, DataSource by DataInputDataSource(DataInputStream(input)) {
     /** Closes the underlying input stream. */

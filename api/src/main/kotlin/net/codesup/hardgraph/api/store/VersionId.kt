@@ -12,7 +12,12 @@ import kotlin.uuid.Uuid
 import kotlin.uuid.toJavaUuid
 import kotlin.time.Instant
 
-/** Immutable object-history key. Both UUIDs are encoded most-significant byte first. */
+/**
+ * Immutable object-history key. Both UUIDs are encoded most-significant byte first.
+ *
+ * @property objectId Stable UUID shared by every revision of the same object or metadata history.
+ * @property revisionId UUIDv7 identifying this exact revision within its history.
+ */
 @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
 data class VersionId(val objectId: UUID, val revisionId: UUID = Uuid.generateV7().toJavaUuid()) : Comparable<VersionId> {
     init {

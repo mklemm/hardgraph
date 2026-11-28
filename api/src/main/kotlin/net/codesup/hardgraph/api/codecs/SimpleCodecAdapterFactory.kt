@@ -10,7 +10,11 @@ import net.codesup.hardgraph.api.meta.ProviderId
 import kotlin.reflect.KClass
 import net.codesup.hardgraph.api.meta.ClassLayout
 
-/** Binds a simple codec to a layout after checking that their payload encodings agree. */
+/**
+ * Binds a simple codec to a layout after checking that their payload encodings agree.
+ *
+ * @property simpleCodec Scalar implementation to bind to compatible class layouts.
+ */
 class SimpleCodecAdapterFactory<T : Any>(val simpleCodec: SimpleCodecRegistry.SimpleCodec<T>) : CodecFactory<T> {
     override val acceptsUnboundStarProjections: Boolean get() = true
     override val includesBuilderProperties: Boolean get() = false

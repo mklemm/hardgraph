@@ -12,6 +12,8 @@ import kotlin.reflect.KClass
 /**
  * Binds a field or element type to the enclosing codec’s generic arguments when a value is read
  * or written.
+ *
+ * @property type Wire type of the slot, including nullability, storage kind and nested arguments.
  */
 class TypeRefLayout<P : Any, T : Any>(val type: TypeRef<T>) {
     internal fun bind(context: CodecContext, arguments: List<CodecArgument<*>>, expectedClass: KClass<*>): CodecArgument<T> =

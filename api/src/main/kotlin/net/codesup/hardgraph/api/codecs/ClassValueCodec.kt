@@ -11,6 +11,7 @@ import kotlin.reflect.KClass
 
 /** A value codec registered for a concrete class layout version. */
 interface ClassValueCodec<T : Any> : ValueCodec<T> {
+    /** Exact layout revision and runtime binding this codec handles. */
     val supportedClassLayout: ClassLayout<T>
     override val valueClass: KClass<T> get() = supportedClassLayout.kClass
 

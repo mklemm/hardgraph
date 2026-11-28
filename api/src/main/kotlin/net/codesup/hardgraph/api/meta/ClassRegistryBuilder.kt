@@ -38,6 +38,8 @@ import net.codesup.hardgraph.api.store.IndexProvider
 /**
  * Collects class registrations and provider bindings, then builds the runtime registry against
  * an optional stored schema.
+ *
+ * @property history Stored schema snapshot used for evolution and historical binding, or null to build a fresh model.
  */
 class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
 

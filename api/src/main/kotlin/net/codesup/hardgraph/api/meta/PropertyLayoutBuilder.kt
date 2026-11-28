@@ -15,6 +15,8 @@ import net.codesup.hardgraph.api.meta.persistent.toTypeRef
 /**
  * Configures a property’s storage kind and overrides for nested generic arguments, including
  * hard and soft object references.
+ *
+ * @property property Reflected declaration whose wire binding and rename history this builder configures.
  */
 class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
     private val classRegistryBuilder: ClassRegistryBuilder,
@@ -37,6 +39,7 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
     /** Applies [configure] to the property's wire type and its nested type arguments. */
     fun type(configure: TypeRefLayoutBuilder.() -> Unit) = edge.configure()
 
+    /** Storage-kind override for the property itself, or null to keep its inferred or stored rule. */
     var typeKind: TypeKind?
         get() = edge.typeKind
         set(value) { edge.typeKind = value }

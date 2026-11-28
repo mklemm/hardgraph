@@ -16,6 +16,11 @@ import kotlin.reflect.KClass
 /**
  * Combines a delegate factory with optional encoder and decoder overrides and checks the
  * selected format against the layout being bound.
+ *
+ * @property delegateCodecFactory Factory supplying the underlying class codec.
+ * @property encoder Custom writer to install, or null to retain the delegate writer.
+ * @property decoder Custom reader to install, or null to retain the delegate reader.
+ * @property format Wire format required when either direction is overridden.
  */
 class OverrideCodecFactory<T : Any>(
     val delegateCodecFactory: CodecFactory<T>,

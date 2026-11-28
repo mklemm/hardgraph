@@ -16,6 +16,20 @@ import net.codesup.hardgraph.api.meta.TypeParameter
 /**
  * Describes one schema revision independently of its JVM binding, including declared fields and
  * supertypes, payload encoding, and provider selections.
+ *
+ * @property className Stored JVM binary class name used for model lookup and historical binding.
+ * @property propertyLayouts Persistent properties declared by this class. Inherited fields are resolved through supertypes.
+ * @property kind Default storage rule for uses of the class.
+ * @property payloadEncoding Format of the non-null payload after any runtime layout tag.
+ * @property inlineTypeTag Tag policy for inline occurrences of this layout.
+ * @property codecProvider Selected codec factory identity, or null if no named provider was selected.
+ * @property builderProvider Selected object builder factory identity, or null if no named provider was selected.
+ * @property identityProvider Selected identity manager provider, or null if no named provider was selected.
+ * @property rawCodecOverride Whether this layout uses a custom payload encoder or decoder override.
+ * @property typeParameters Generic parameter declarations in positional binding order.
+ * @property supertypes Direct supertype layout references and their declared arguments.
+ * @property classKind Stored declaration category used to distinguish classes, interfaces and other kinds.
+ * @property modality Kotlin declaration modality recorded for this schema revision.
  */
 data class StoredClassLayoutStructure(
     val className: String,

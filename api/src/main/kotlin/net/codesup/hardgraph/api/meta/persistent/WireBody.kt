@@ -10,8 +10,20 @@ package net.codesup.hardgraph.api.meta.persistent
  * symbols, or a custom format.
  */
 sealed interface WireBody {
+    /**
+     * @property slots Physical field slots in stream order, including inherited fields.
+     */
     data class Fields(val slots: List<WireSlot>) : WireBody
+    /**
+     * @property root Content tree with each leaf reduced to its physical wire slot.
+     */
     data class Content(val root: net.codesup.hardgraph.api.meta.persistent.Content<WireSlot>) : WireBody
+    /**
+     * @property symbols Enum names accepted by this wire layout.
+     */
     data class EnumByName(val symbols: List<String>) : WireBody
+    /**
+     * @property format Named and versioned format whose codec interprets the payload.
+     */
     data class Codec(val format: PayloadEncoding.Codec) : WireBody
 }

@@ -12,7 +12,11 @@ import kotlin.reflect.full.memberProperties
 import net.codesup.hardgraph.api.codecs.ObjectBuilderFactory
 import net.codesup.hardgraph.api.meta.ClassLayout
 
-/** Selects properties with public getters and setters and constructs each record using a no-argument or all-optional constructor. */
+/**
+ * Selects properties with public getters and setters and constructs each record using a no-argument or all-optional constructor.
+ *
+ * @param kClass Class to instantiate and inspect for publicly writable properties.
+ */
 class PropertySetterObjectBuilderFactory<T : Any>(private val kClass: KClass<T>) : ObjectBuilderFactory<T> {
     override val providerId get() = PropertySetterObjectBuilderStrategy.providerId
 

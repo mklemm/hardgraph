@@ -25,6 +25,9 @@ import kotlin.reflect.jvm.jvmErasure
 /**
  * Writes properties in layout order and supplies decoded field values to the object builder,
  * including fields inherited from stored supertype layouts.
+ *
+ * @property supportedClassLayout Layout that binds persistent property slots to the runtime class.
+ * @param registry Registry used to resolve field layouts and inherited properties.
  */
 class DefaultClassValueCodec<T : Any>(
     override val supportedClassLayout: ClassLayout<T>,

@@ -13,6 +13,12 @@ import net.codesup.hardgraph.api.meta.TypeRefTarget
 /**
  * Describes a persisted field by name, codec type, declared Kotlin type, visibility, and
  * mutability.
+ *
+ * @property name Property name in this revision of its declaring class.
+ * @property type Wire slot type used by the codec for this field.
+ * @property declaredType Kotlin declaration tree, preserving nested projections independently of the wire type.
+ * @property visibility Recorded Kotlin visibility, or null when unavailable.
+ * @property isVar True for a declared `var`, false for a `val`.
  */
 data class StoredPropertyLayout(
     val name: String,

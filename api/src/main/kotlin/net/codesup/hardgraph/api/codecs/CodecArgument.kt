@@ -12,7 +12,13 @@ import net.codesup.hardgraph.api.store.StoredType
 import net.codesup.hardgraph.api.meta.TypeRef
 import net.codesup.hardgraph.api.meta.ClassLayout
 
-/** A value delegate and its type information for one codec call. */
+/**
+ * A value delegate and its type information for one codec call.
+ *
+ * @property type Wire type of this slot, including its storage rule and nullability.
+ * @property codec Delegate that reads and writes values of the bound type.
+ * @property arguments Bound delegates for the type's own generic arguments, in positional order.
+ */
 data class CodecArgument<T : Any>(
     val type: TypeRef<T>,
     val codec: ValueCodec<T>,

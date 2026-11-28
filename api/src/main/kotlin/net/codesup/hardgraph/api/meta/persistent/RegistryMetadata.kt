@@ -13,7 +13,9 @@ import net.codesup.hardgraph.api.meta.ClassRegistryBuilder
 import net.codesup.hardgraph.api.store.ByteStoreSession
 import net.codesup.hardgraph.api.store.StorePartition
 
+/** Stable layout history ID for the metadata records that describe class layouts. */
 val fixedClassRegistryMetaId = UUID.nameUUIDFromBytes("hardgraph.registry-metadata.v1".encodeToByteArray())!!
+/** Bootstrap layout revision used to encode and decode class layout metadata records. */
 val fixedClassRegistryVersionId = VersionId.bootstrap(fixedClassRegistryMetaId)
 
 /** The registry record must be readable before application codecs or layout IDs are known. */

@@ -24,6 +24,7 @@ fun <T : Any> loadClass(qualifiedName: String): KClass<T> = Class.forName(qualif
  * directly from the object.
  */
 interface Identifiable {
+    /** Exact object revision identity carried by this instance. */
     val id: VersionId
 }
 

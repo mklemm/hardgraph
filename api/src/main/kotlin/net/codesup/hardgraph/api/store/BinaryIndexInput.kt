@@ -8,7 +8,15 @@ package net.codesup.hardgraph.api.store
 import net.codesup.hardgraph.api.DataSource
 import net.codesup.hardgraph.api.meta.persistent.StoredClassLayoutStructure
 
-/** Immutable revision metadata and a fresh bounded payload cursor for a binary index extractor. */
+/**
+ * Immutable revision metadata and a fresh bounded payload cursor for a binary index extractor.
+ *
+ * @property id Exact object revision for which the extractor produces keys.
+ * @property type Stored layout revision and concrete generic arguments from the record header.
+ * @property layout Persistent class descriptor for interpreting this exact payload.
+ * @property hardReferences Outgoing exact-revision references listed in the record header, including repeated occurrences.
+ * @property payload Fresh cursor bounded to this record's payload bytes.
+ */
 class BinaryIndexInput internal constructor(
     val id: VersionId,
     val type: StoredType,

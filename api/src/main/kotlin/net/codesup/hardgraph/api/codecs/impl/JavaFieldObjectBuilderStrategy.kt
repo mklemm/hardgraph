@@ -16,6 +16,7 @@ class JavaFieldObjectBuilderStrategy : ObjectBuilderStrategy {
         SingletonObjectBuilderFactory.forClass(kClass) ?: JavaFieldObjectBuilderFactory(kClass)
 
     companion object {
+        /** Stable provider identity for reopening layouts that select field-based construction. */
         val providerId = ProviderId("hardgraph.java-field")
     }
 }

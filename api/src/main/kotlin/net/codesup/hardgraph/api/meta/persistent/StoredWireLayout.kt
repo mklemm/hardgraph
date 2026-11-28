@@ -9,7 +9,12 @@ import net.codesup.hardgraph.api.meta.TypeKind
 import net.codesup.hardgraph.api.meta.TypeRefTarget
 import net.codesup.hardgraph.api.store.VersionId
 
-/** Physical slots in stream order. Field names and runtime providers belong to the schema revision. */
+/**
+ * Physical slots in stream order. Field names and runtime providers belong to the schema revision.
+ *
+ * @property inlineTypeTag Runtime tag policy contributing to the physical wire format.
+ * @property body Physical slots or codec format used for the payload.
+ */
 data class StoredWireLayout(val inlineTypeTag: InlineTypeTag, val body: WireBody)
 
 private fun StoredTypeRef.wireSlot(wireId: (VersionId) -> VersionId): WireSlot {

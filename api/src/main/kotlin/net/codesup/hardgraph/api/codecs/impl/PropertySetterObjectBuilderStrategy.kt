@@ -16,6 +16,7 @@ class PropertySetterObjectBuilderStrategy : ObjectBuilderStrategy {
         SingletonObjectBuilderFactory.forClass(kClass) ?: PropertySetterObjectBuilderFactory(kClass)
 
     companion object {
+        /** Stable provider identity for reopening layouts that select setter-based construction. */
         val providerId = ProviderId("hardgraph.property-setter")
     }
 }

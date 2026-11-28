@@ -15,7 +15,11 @@ import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
 import kotlin.reflect.full.primaryConstructor
 
-/** Builds a map from decoded entries using the bound key type even for an empty map. */
+/**
+ * Builds a map from decoded entries using the bound key type even for an empty map.
+ *
+ * @param kClass Map class to instantiate when assembling the decoded entries.
+ */
 class InlineMapObjectBuilder<T : Any>(private val kClass: KClass<T>) : ObjectBuilder<T> {
     private val entries: MutableMap<Any?, Any?> =
         if (kClass == IdentityHashMap::class) IdentityHashMap() else DecodedMapEntries()

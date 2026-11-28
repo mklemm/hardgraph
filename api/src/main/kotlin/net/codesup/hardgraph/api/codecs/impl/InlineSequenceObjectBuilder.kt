@@ -14,7 +14,11 @@ import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
 import kotlin.reflect.full.primaryConstructor
 
-/** Accumulates decoded elements and builds the array or sequence requested by the layout. */
+/**
+ * Accumulates decoded elements and builds the array or sequence requested by the layout.
+ *
+ * @param kClass Collection or array class to instantiate from decoded elements.
+ */
 class InlineSequenceObjectBuilder<T : Any>(private val kClass: KClass<T>) : ObjectBuilder<T> {
     private val elements = DecodedSequenceElements()
 

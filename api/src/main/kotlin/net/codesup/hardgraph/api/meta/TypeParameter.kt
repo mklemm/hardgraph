@@ -13,13 +13,21 @@ import kotlin.reflect.full.createType
 import kotlin.reflect.full.isSubtypeOf
 import kotlin.reflect.typeOf
 
-/** A declaration owned by one specific layout revision. Bound parameter targets refer back to this list. */
+/**
+ * A declaration owned by one specific layout revision. Bound parameter targets refer back to this list.
+ *
+ * @property name Name of the parameter in the declaring layout.
+ * @property target Positional target used to reference this parameter from a type tree.
+ * @property variance Declaration-site variance of this parameter.
+ * @property upperBounds Declared upper bounds, including any nested type arguments and parameter references.
+ */
 data class TypeParameter(
     val name: String,
     val target: TypeRefTarget.Parameter,
     val variance: KVariance,
     val upperBounds: List<TypeBound>,
 ) {
+    /** Zero-based position in the enclosing layout's parameter list. */
     val index: Int get() = target.index
 
     init { require(name.isNotBlank()) }

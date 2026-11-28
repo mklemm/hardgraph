@@ -21,6 +21,8 @@ import kotlin.reflect.KClass
 /**
  * Selects the built-in property, sequence, or map codec according to the layout’s payload
  * encoding. Supply [encoding] to override the default inferred from the Kotlin class.
+ *
+ * @param encoding Explicit payload descriptor, or null to infer one from the target class.
  */
 class DefaultClassValueCodecFactory<T : Any>(private val encoding: PayloadEncoding? = null) : CodecFactory<T> {
     override val usesPropertyBuilder: Boolean get() = true

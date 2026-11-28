@@ -11,6 +11,7 @@ import net.codesup.hardgraph.api.InvalidRecordLengthException
 /** Retains the first failure requiring rollback for the lifetime of a byte-store transaction. */
 class RollbackOnly {
     private var cause: Throwable? = null
+    /** Whether a failure has made commit impossible for this transaction. */
     val isMarked: Boolean get() = cause != null
 
     internal fun mark(failure: Throwable) {

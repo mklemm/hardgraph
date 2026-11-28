@@ -11,7 +11,11 @@ import kotlin.reflect.KMutableProperty1
 import kotlin.reflect.KProperty1
 import kotlin.reflect.KVisibility
 
-/** Populates a single early instance through public Kotlin setters, allowing references back to it during decoding. */
+/**
+ * Populates a single early instance through public Kotlin setters, allowing references back to it during decoding.
+ *
+ * @property instanceUnderConstruction Instance populated through Kotlin setters and returned by build.
+ */
 class PropertySetterObjectBuilder<T : Any>(override val instanceUnderConstruction: T) : ObjectBuilder<T> {
     override fun accept(value: BuilderValue<T>) {
         require(value is BuilderValue.Property<T, *>) { "PropertySetter builders require property values" }

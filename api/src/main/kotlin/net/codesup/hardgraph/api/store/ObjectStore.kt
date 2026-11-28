@@ -16,6 +16,10 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Opens typed sessions over a byte store and can explicitly publish the registered model before
  * any domain objects are written.
+ *
+ * @property byteStore Underlying storage backend owned and closed by this object store.
+ * @property classRegistry Bound runtime model used by typed sessions.
+ * @property codecRegistry Layout-specific codecs used to encode and decode objects in this store.
  */
 class ObjectStore internal constructor(
     val byteStore: ByteStore,

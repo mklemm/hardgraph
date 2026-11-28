@@ -10,6 +10,10 @@ import net.codesup.hardgraph.api.store.VersionId
 
 /**
  * The layout version is both the metadata record key and a constructor field.
+ *
+ * @property id Exact revision ID of this metadata record.
+ * @property layout Persistent declaration and encoding choices for this revision.
+ * @property previousVersion Predecessor in the same class history, or null for its first revision.
  */
 data class StoredClassLayout(
     override val id: VersionId,
