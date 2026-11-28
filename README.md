@@ -6,11 +6,27 @@ Hardgraph is an embedded object store written in Kotlin for the JVM. Application
 Why should anyone need another NoSQL database system?
 
 Most existing NoSQL databases are pure key-value stores with few
-relations to the features of the programming language they are written in.
+relations to object orientedness.
 In most cases, they support storing an entire serialized object graph,
 but this will end up in a blob, which causes all objects to lose their identity. There won't be a way to query them individually, nor will nodes in the graph be able to evolve independently.
 
-Hardgraph changes that by storing and versioning the edges of the graph as well as the nodes. References are preserved, instances can be shared among parent, and delet
+Hardgraph changes that by storing and versioning the edges of the graph as well as the nodes. References are preserved, instances can be shared among parent, and deletion keeps track of object usage by reference
+counting and garbage collection.
+
+Mapping an object model to a persistent data storage has always been challenging.
+Solutions like ORM have emerged, but they always needed lots of metadata ro be supplied
+and there was the "impedance mismatch" between the way programmers
+work with objects and databases deal wirh table-oriented data.
+
+Hardgraph strives to bring these worlds closer togehter by combining what users would expect from a database - transactions, indexes, queries
+with the way objects are treated in memory: References, Lifecycle, Value Types, Model Evolution etc.
+Plus, it is targeted specifically at areas where ORM is outdated: Hardgraphs default programming
+model is ideal for Kotlin development: It is based on immutable classes with
+an initializing primary constructor. It supports an append-only approach to data management with versioning both
+the schema and live data. And it tries to mnimize the amount of user-supplied metadata, for which it
+provides a builde DSL rather than annotations or mapping files.
+
+
 
 ## Modules
 
