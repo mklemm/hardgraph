@@ -101,7 +101,7 @@ class ObjectStore internal constructor(
     /** Commits the explicitly registered write layouts and their dependencies in one transaction. */
     fun publishSchema() {
         byteStore.session().use { tx ->
-            val context = CodecContext(classRegistry, codecRegistry, tx)
+            val context = CodecContext(classRegistry, codecRegistry, tx, includeSealedSubtypes = true)
             modelLayouts.forEach(context::storeClassLayout)
             val written = publishPendingLayouts(context, tx)
             if (publishedSchema != null) expectHeads(tx, context.schemaChanges.layoutIds)

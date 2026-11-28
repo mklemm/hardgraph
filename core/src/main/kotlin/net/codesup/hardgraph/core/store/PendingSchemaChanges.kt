@@ -7,6 +7,8 @@ package net.codesup.hardgraph.core.store
 
 import net.codesup.hardgraph.core.meta.persistent.slots
 import net.codesup.hardgraph.core.codecs.impl.PrimitiveCodecs
+import net.codesup.hardgraph.core.meta.ClassModality
+import net.codesup.hardgraph.core.meta.directSealedSubtypes
 import net.codesup.hardgraph.core.meta.ClassLayout
 import net.codesup.hardgraph.core.meta.ClassRegistry
 import net.codesup.hardgraph.core.meta.TypeBound
@@ -22,6 +24,7 @@ internal class PendingSchemaChanges(
     private val classRegistry: ClassRegistry,
     private val partition: StorePartition,
     private val published: PublishedSchema? = null,
+    private val includeSealedSubtypes: Boolean = false,
 ) {
     private val visited = mutableSetOf<VersionId>()
     val layoutIds: Set<VersionId> get() = visited
@@ -49,6 +52,11 @@ internal class PendingSchemaChanges(
             collectBound(property.declaredType)
         }
         layout.fixedCollectionArguments.forEach(::collectType)
+        if (includeSealedSubtypes && layout.modality == ClassModality.Sealed) {
+            layout.kClass.directSealedSubtypes().filter(classRegistry::hasLayoutFor).forEach {
+                collect(classRegistry.layoutFor(it))
+            }
+        }
     }
 
     private fun collectBound(bound: TypeBound) {

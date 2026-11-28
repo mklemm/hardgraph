@@ -14,13 +14,43 @@ import java.util.UUID
 import kotlin.test.*
 import net.codesup.hardgraph.core.store.StorePartition
 import net.codesup.hardgraph.mvstore.MVStoreByteStore
-import net.codesup.hardgraph.timebill.model.Workspace
+import net.codesup.hardgraph.core.store.SchemaPublicationMode
+import net.codesup.hardgraph.core.store.VersionId
+import net.codesup.hardgraph.core.store.readSchema
+import net.codesup.hardgraph.timebill.model.*
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.io.TempDir
 
 /** Exercises the standalone JPA unit, conversion and reopened Hardgraph model on public synthetic data. */
 class TimebillMigrationTest {
     @TempDir lateinit var directory: Path
+
+    @Test
+    fun publishesAllEntitiesFromThreeRootsBeforeTheFirstWrite() {
+        val path = directory.resolve("published.mv")
+        val role = Role(VersionId(UUID.randomUUID()), "reviewer")
+        val entities = listOf(Workspace::class, MailCertificate::class, InvoiceMailJob::class, Customer::class,
+            InvoiceBuyer::class, InvoiceSeller::class, Project::class, Role::class, Task::class,
+            Timesheet::class, TimesheetApproval::class, TimesheetBaseline::class, User::class)
+        MVStoreByteStore(path).use { bytes ->
+            val store = bytes.timebillStore(SchemaPublicationMode.Explicit)
+            assertTrue(bytes.readSchema().classLayouts.isEmpty())
+            store.publishSchema()
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val schema = bytes.readSchema()
+            for (type in entities) assertNotNull(schema.latest(type.java.name), type.java.name)
+            bytes.timebillStore(SchemaPublicationMode.Explicit).session().use { session ->
+                assertEquals(role.id, session.put(role))
+                session.commit()
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            bytes.timebillStore().session().use { session ->
+                assertEquals(role, session.get(role.id, Role::class))
+            }
+        }
+    }
 
     private fun seedWorkspace(shared: UUID) {
         val db = directory.resolve("tables")

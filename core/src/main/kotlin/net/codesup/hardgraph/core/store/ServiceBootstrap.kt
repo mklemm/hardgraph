@@ -25,7 +25,7 @@ import java.util.Date
 import java.util.UUID
 import kotlin.reflect.KClass
 
-/** Registers standard value types and the metamodel before applying application overrides. */
+/** Selects intrinsic IDs with weak reference identity as fallback and registers standard types before applying application overrides. */
 fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Unit): ClassRegistryBuilder {
     registerBootstrap { register -> register() }
     configure()
@@ -36,6 +36,7 @@ fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Uni
 private inline fun <T> ClassRegistryBuilder.registerBootstrap(
     registerValueTypes: (ClassRegistryBuilder.() -> Unit) -> T,
 ): T {
+    identityManagerFactory(IdentifiableIdentityManagerFactory())
     val defaults = registerValueTypes(ClassRegistryBuilder::registerDefaultValueTypes)
     metaConfig()
     return defaults

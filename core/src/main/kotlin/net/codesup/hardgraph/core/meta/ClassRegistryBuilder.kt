@@ -325,6 +325,10 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
                 builder.buildWriteLayout { parentId ->
                     val parent = classes.values.first { it.id == parentId }
                     (buildLayout(parent).updatedVersion ?: requireNotNull(parent.storedVersion)).layout
+                }.also { layout ->
+                    if (layout.modality == ClassModality.Sealed) {
+                        layout.kClass.directSealedSubtypes().filter { it.java.name !in unavailable }.forEach { classLayoutBuilder(it) }
+                    }
                 }
             }
             var processed = 0

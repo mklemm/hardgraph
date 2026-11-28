@@ -14,6 +14,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import net.codesup.hardgraph.core.meta.persistent.readPayload
 import net.codesup.hardgraph.core.store.ByteStore
 import net.codesup.hardgraph.core.store.ByteStoreSession
 import net.codesup.hardgraph.core.store.StorePartition
@@ -21,6 +22,7 @@ import net.codesup.hardgraph.core.store.StoredObject
 import net.codesup.hardgraph.core.store.StoredType
 import net.codesup.hardgraph.core.store.VersionId
 import net.codesup.hardgraph.core.store.objectStore
+import net.codesup.hardgraph.core.store.readSchema
 import net.codesup.hardgraph.mvstore.MVStoreByteStoreTest.GraphBranch
 import net.codesup.hardgraph.mvstore.MVStoreByteStoreTest.GraphRoot
 import net.codesup.hardgraph.mvstore.MVStoreByteStoreTest.Message
@@ -31,6 +33,39 @@ import org.junit.jupiter.api.io.TempDir
 class VersionedReferenceTest {
     @TempDir
     lateinit var directory: Path
+
+    interface Node
+    data class PlainNode(val label: String) : Node
+    data class NodeLinks(val abstraction: Node, val concrete: PlainNode)
+
+    @Test
+    fun interfaceAndConcreteHardReferencesShareARevisionAndAReopenedInstance() {
+        val path = directory.resolve("interface-and-concrete.mv")
+        val (linksId, nodeId) = MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore { referenceClass<NodeLinks>() }
+            val node = PlainNode("shared")
+            val linksId = store.session().use { session ->
+                session.put(NodeLinks(node, node)).also { session.commit() }
+            }
+            // A separate writer obtains the concrete node's ID without the graph writer's cache.
+            val nodeId = store.session().use { session ->
+                session.put(node, topLevel = false).also { session.commit() }
+            }
+            linksId to nodeId
+        }
+
+        MVStoreByteStore(path).use { bytes ->
+            val schema = bytes.readSchema()
+            val record = bytes.session().use { it.load(linksId) }
+            assertEquals(mapOf("abstraction" to nodeId, "concrete" to nodeId), schema.readPayload(record))
+
+            bytes.objectStore().session().use { session ->
+                val links = session.get(linksId, NodeLinks::class)
+                assertSame(links.abstraction, links.concrete)
+                assertSame(links.concrete, session.get(nodeId, PlainNode::class))
+            }
+        }
+    }
 
     @Test
     fun resolvesHardAndSoftReferencesAcrossUnsignedUuidOrderAndReopen() {

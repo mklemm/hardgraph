@@ -43,6 +43,40 @@ class SupertypeSchemaTest {
     @JvmInline value class Key(val value: Int)
     @JvmRecord data class Entry(val value: String)
 
+    sealed interface Notice
+    sealed class Update : Notice
+    data class Changed(val text: String) : Update()
+    open class Extension : Notice
+    class ExternalExtension : Extension()
+    data class Inbox(val notice: Notice, val javaNotice: JavaNotice? = null)
+
+    @Test
+    fun publishesNestedSealedFamiliesAndRetainsDecodedRootIdentity() {
+        val path = directory.resolve("sealed.mv")
+        fun open(bytes: MVStoreByteStore) = bytes.objectStore(SchemaPublicationMode.Explicit) {
+            referenceClass<Inbox>()
+        }
+        MVStoreByteStore(path).use { bytes -> open(bytes).publishSchema() }
+        val original = Inbox(Changed("updated"))
+        val id = MVStoreByteStore(path).use { bytes ->
+            val schema = bytes.readSchema()
+            for (type in listOf(Notice::class, Update::class, Changed::class, Extension::class, JavaNotice.Received::class))
+                assertNotNull(schema.latest(type.java.name), type.java.name)
+            assertNull(schema.latest(ExternalExtension::class.java.name))
+            open(bytes).session().use { session -> session.put(original).also { session.commit() } }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val store = open(bytes)
+            val decoded = store.session().use { it.get(id, Inbox::class) }
+            assertEquals(original, decoded)
+            store.session().use { session ->
+                assertEquals(id, session.put(decoded))
+                assertNotEquals(id, session.put(original.copy()))
+                session.commit()
+            }
+        }
+    }
+
     @Test
     fun classifiesDeclarationsAndDirectParentsFromAReopenedSchema() {
         val path = directory.resolve("declarations.mv")

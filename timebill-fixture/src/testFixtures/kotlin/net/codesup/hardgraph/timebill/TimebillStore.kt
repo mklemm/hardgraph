@@ -22,7 +22,7 @@ fun ByteStore.timebillStore(publicationMode: SchemaPublicationMode, configure: C
 
 /** Registers the immutable Timebill entities, inline values and their codecs. */
 fun ClassRegistryBuilder.registerTimebillModel() {
-    identityManagerFactory(IdentifiableIdentityManagerFactory())
+    referenceClasses(Workspace::class, MailCertificate::class, InvoiceMailJob::class)
     simpleValueClasses {
         codec<URI>({ putString(it.toString()) }, { URI(getString()) })
         codec<BinaryValue>({ putByteArray(it.bytes()) }, { BinaryValue(getByteArray()) })

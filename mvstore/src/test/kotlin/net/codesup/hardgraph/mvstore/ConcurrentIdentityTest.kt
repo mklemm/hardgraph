@@ -54,6 +54,36 @@ class ConcurrentIdentityTest {
     }
 
     @Test
+    fun reopeningStartsANewHistoryForTheRetainedInstanceAndRestoresTheDecodedRevisionId() {
+        val path = directory.resolve("reopen.mv")
+        val retained = Item("retained")
+        val original = MVStoreByteStore(path).use { bytes ->
+            bytes.objectStore { referenceClass<Item>() }.session().use { session ->
+                session.put(retained).also { session.commit() }
+            }
+        }
+
+        MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore()
+            val decoded = store.session().use { it.get(original, Item::class) }
+            assertEquals(retained, decoded)
+            assertNotSame(retained, decoded)
+
+            val newId = store.session().use { session ->
+                val id = session.put(retained)
+                assertNotEquals(original.objectId, id.objectId)
+                assertEquals(original, session.put(decoded))
+                session.commit()
+                id
+            }
+            store.session().use { session ->
+                assertEquals(original, session.latestId(original.objectId))
+                assertEquals(newId, session.latestId(newId.objectId))
+            }
+        }
+    }
+
+    @Test
     fun liveInstanceKeepsItsImplicitAndExplicitIdsAcrossRollback() {
         MVStoreByteStore(directory.resolve("rollback.mv")).use { bytes ->
             val store = bytes.objectStore { referenceClass<Item>() }

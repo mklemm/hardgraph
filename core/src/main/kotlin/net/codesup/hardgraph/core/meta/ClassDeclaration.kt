@@ -26,6 +26,9 @@ internal fun KClass<*>.declarationModality(): ClassModality = when {
     else -> ClassModality.Open
 }
 
+internal fun KClass<*>.directSealedSubtypes(): List<KClass<*>> =
+    if (java.isSealed) java.permittedSubclasses.map { it.kotlin } else sealedSubclasses
+
 internal fun <T : Any> KClass<T>.singletonInstance(): T? = try {
     objectInstance
 } catch (e: IllegalAccessException) {
