@@ -5,7 +5,7 @@
 
 package net.codesup.hardgraph.mvstore
 
-import net.codesup.hardgraph.api.store.ObjectStoreBootstrap
+import net.codesup.hardgraph.core.store.ObjectStoreBootstrap
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path

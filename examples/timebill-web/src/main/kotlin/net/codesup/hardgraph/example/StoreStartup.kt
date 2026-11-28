@@ -11,11 +11,11 @@ import jakarta.annotation.Resource
 import jakarta.ejb.*
 import jakarta.transaction.TransactionManager
 import jakarta.transaction.TransactionSynchronizationRegistry
-import net.codesup.hardgraph.api.meta.ProviderId
-import net.codesup.hardgraph.api.meta.TypeRef
-import net.codesup.hardgraph.api.meta.TypeRefTarget
-import net.codesup.hardgraph.api.meta.persistent.PayloadEncoding
-import net.codesup.hardgraph.api.store.*
+import net.codesup.hardgraph.core.meta.ProviderId
+import net.codesup.hardgraph.core.meta.TypeRef
+import net.codesup.hardgraph.core.meta.TypeRefTarget
+import net.codesup.hardgraph.core.meta.persistent.PayloadEncoding
+import net.codesup.hardgraph.core.store.*
 import net.codesup.hardgraph.jta.*
 import net.codesup.hardgraph.maintenance.ClassLayoutDiagram
 import net.codesup.hardgraph.timebill.registerTimebillModel

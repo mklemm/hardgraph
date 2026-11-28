@@ -13,9 +13,9 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import net.codesup.hardgraph.api.store.StoredType
-import net.codesup.hardgraph.api.store.VersionId
-import net.codesup.hardgraph.api.store.objectStore
+import net.codesup.hardgraph.core.store.StoredType
+import net.codesup.hardgraph.core.store.VersionId
+import net.codesup.hardgraph.core.store.objectStore
 import net.codesup.hardgraph.mvstore.MVStoreByteStoreTest.GraphBranch
 import net.codesup.hardgraph.mvstore.MVStoreByteStoreTest.GraphRoot
 import net.codesup.hardgraph.mvstore.MVStoreByteStoreTest.Message

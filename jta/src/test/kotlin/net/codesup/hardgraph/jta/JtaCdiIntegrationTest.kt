@@ -5,7 +5,7 @@
 
 package net.codesup.hardgraph.jta
 
-import net.codesup.hardgraph.api.store.VersionId
+import net.codesup.hardgraph.core.store.VersionId
 import com.arjuna.ats.jta.cdi.TransactionExtension
 import jakarta.enterprise.context.Dependent
 import jakarta.enterprise.event.Observes
@@ -16,8 +16,8 @@ import jakarta.inject.Inject
 import jakarta.transaction.TransactionManager
 import jakarta.transaction.TransactionSynchronizationRegistry
 import jakarta.transaction.Transactional
-import net.codesup.hardgraph.api.store.ObjectStore
-import net.codesup.hardgraph.api.store.objectStore
+import net.codesup.hardgraph.core.store.ObjectStore
+import net.codesup.hardgraph.core.store.objectStore
 import net.codesup.hardgraph.mvstore.MVStoreByteStore
 import org.jboss.weld.environment.se.Weld
 import org.junit.jupiter.api.io.TempDir

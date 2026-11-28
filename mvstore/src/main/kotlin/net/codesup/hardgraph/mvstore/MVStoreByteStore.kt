@@ -6,13 +6,13 @@
 package net.codesup.hardgraph.mvstore
 
 import net.codesup.hardgraph.mvstore.MVStoreOptions.Companion.DEFAULT_PAGE_SPLIT_SIZE
-import net.codesup.hardgraph.api.store.IndexDefinition
-import net.codesup.hardgraph.api.store.IndexKey
-import net.codesup.hardgraph.api.store.VersionId
-import net.codesup.hardgraph.api.store.IndexBuild
-import net.codesup.hardgraph.api.store.StoreMaintenance
-import net.codesup.hardgraph.api.store.ByteStore
-import net.codesup.hardgraph.api.store.StoredObject
+import net.codesup.hardgraph.core.store.IndexDefinition
+import net.codesup.hardgraph.core.store.IndexKey
+import net.codesup.hardgraph.core.store.VersionId
+import net.codesup.hardgraph.core.store.IndexBuild
+import net.codesup.hardgraph.core.store.StoreMaintenance
+import net.codesup.hardgraph.core.store.ByteStore
+import net.codesup.hardgraph.core.store.StoredObject
 import org.h2.engine.IsolationLevel
 import org.h2.mvstore.MVStore
 import org.h2.mvstore.tx.Transaction

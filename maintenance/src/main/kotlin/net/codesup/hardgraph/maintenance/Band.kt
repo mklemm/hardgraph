@@ -5,15 +5,15 @@
 
 package net.codesup.hardgraph.maintenance
 
-import net.codesup.hardgraph.api.codecs.CodecFactory
-import net.codesup.hardgraph.api.codecs.OverrideCodecFactory
-import net.codesup.hardgraph.api.codecs.SimpleCodecAdapterFactory
-import net.codesup.hardgraph.api.meta.persistent.PayloadEncoding
-import net.codesup.hardgraph.api.meta.persistent.StoredTypeRef
+import net.codesup.hardgraph.core.codecs.CodecFactory
+import net.codesup.hardgraph.core.codecs.OverrideCodecFactory
+import net.codesup.hardgraph.core.codecs.SimpleCodecAdapterFactory
+import net.codesup.hardgraph.core.meta.persistent.PayloadEncoding
+import net.codesup.hardgraph.core.meta.persistent.StoredTypeRef
 import net.codesup.hardgraph.maintenance.Band.Frame
 import net.codesup.hardgraph.maintenance.Band.Cell
-import net.codesup.hardgraph.api.meta.TypeRef
-import net.codesup.hardgraph.api.meta.TypeRefTarget
+import net.codesup.hardgraph.core.meta.TypeRef
+import net.codesup.hardgraph.core.meta.TypeRefTarget
 import java.util.UUID
 import kotlin.reflect.KClass
 

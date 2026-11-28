@@ -14,7 +14,7 @@ plugins {
 
 // Keys are local Gradle project names. Values are the artifactIds published to Maven.
 val artifactIds = mapOf(
-    "api" to "hardgraph-core",
+    "core" to "hardgraph-core",
     "mvstore-api" to "hardgraph-mvstore-api",
     "jta" to "hardgraph-jta",
     "mvstore" to "hardgraph-mvstore",
@@ -49,7 +49,7 @@ configure(artifactIds.keys.map { project(":$it") }) {
             pom {
                 name.set("Hardgraph $publishedId")
                 description.set(when (project.name) {
-                    "api" -> "Hardgraph object store API, codecs and persistent schema model"
+                    "core" -> "Hardgraph object store API, codecs and persistent schema model"
                     "mvstore-api" -> "Typed settings for the Hardgraph MVStore backend"
                     "mvstore" -> "Hardgraph storage provider for H2 MVStore"
                     "jta" -> "Hardgraph integration with Jakarta Transactions"

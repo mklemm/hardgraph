@@ -5,7 +5,7 @@
 
 package net.codesup.hardgraph.example
 
-import net.codesup.hardgraph.api.store.VersionId
+import net.codesup.hardgraph.core.store.VersionId
 import net.codesup.hardgraph.timebill.model.*
 import java.math.BigDecimal
 import java.net.URI

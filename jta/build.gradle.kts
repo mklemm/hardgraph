@@ -9,7 +9,7 @@ plugins {
 }
 
 dependencies {
-    api(project(":api"))
+    api(project(":core"))
     api(libs.jakartaTransaction)
 
     testImplementation(project(":mvstore"))

@@ -5,7 +5,7 @@
 
 package net.codesup.hardgraph.mvstore
 
-import net.codesup.hardgraph.api.store.VersionId
+import net.codesup.hardgraph.core.store.VersionId
 import org.h2.mvstore.WriteBuffer
 import org.h2.mvstore.type.BasicDataType
 import java.nio.ByteBuffer

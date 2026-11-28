@@ -5,7 +5,7 @@
 
 package net.codesup.hardgraph.maintenance
 
-import net.codesup.hardgraph.api.meta.TypeRef
+import net.codesup.hardgraph.core.meta.TypeRef
 import net.codesup.hardgraph.mvstore.mvRecordHeader
 import net.codesup.hardgraph.mvstore.MVStoreByteStore
 import net.codesup.hardgraph.timebill.model.Day

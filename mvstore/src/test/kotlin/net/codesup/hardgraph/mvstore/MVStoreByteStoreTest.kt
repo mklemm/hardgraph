@@ -21,10 +21,10 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
-import net.codesup.hardgraph.api.store.StorePartition
-import net.codesup.hardgraph.api.store.StoredType
-import net.codesup.hardgraph.api.store.VersionId
-import net.codesup.hardgraph.api.store.readSchema
+import net.codesup.hardgraph.core.store.StorePartition
+import net.codesup.hardgraph.core.store.StoredType
+import net.codesup.hardgraph.core.store.VersionId
+import net.codesup.hardgraph.core.store.readSchema
 import org.h2.mvstore.MVStore
 import org.h2.mvstore.tx.TransactionStore
 import org.h2.mvstore.type.ByteArrayDataType

@@ -10,12 +10,12 @@ plugins {
 javaPlatform.allowDependencies()
 
 dependencies {
+    api(project(":core"))
     // A direct POM dependency brings in the local stack; importing the BOM manages its versions.
-    api(project(":api"))
     api(project(":mvstore-api"))
     runtime(project(":mvstore"))
     constraints {
-        api(project(":api"))
+        api(project(":core"))
         api(project(":mvstore-api"))
         api(project(":mvstore"))
     }

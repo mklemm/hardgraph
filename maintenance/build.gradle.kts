@@ -9,7 +9,7 @@ plugins {
 }
 
 dependencies {
-    api(project(":api"))
+    api(project(":core"))
     implementation(project(":mvstore"))
     implementation("org.jetbrains.kotlinx:kotlinx-html-jvm:0.12.0")
     implementation("org.jetbrains.kotlin-wrappers:kotlin-css:2026.11.1")

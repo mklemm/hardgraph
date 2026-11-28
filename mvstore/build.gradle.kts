@@ -13,6 +13,6 @@ plugins {
 dependencies {
     api(project(":mvstore-api"))
     implementation(libs.h2)
-    testImplementation(testFixtures(project(":api")))
+    testImplementation(testFixtures(project(":core")))
     testImplementation(kotlin("test"))
 }

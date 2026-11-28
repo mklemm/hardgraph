@@ -5,9 +5,9 @@
 
 package net.codesup.hardgraph.mvstore
 
-import net.codesup.hardgraph.api.store.ByteStoreOptions
-import net.codesup.hardgraph.api.store.ObjectStoreBootstrap
-import net.codesup.hardgraph.api.store.SchemaPublicationMode
+import net.codesup.hardgraph.core.store.ByteStoreOptions
+import net.codesup.hardgraph.core.store.ObjectStoreBootstrap
+import net.codesup.hardgraph.core.store.SchemaPublicationMode
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path

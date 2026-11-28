@@ -5,8 +5,8 @@
 
 package net.codesup.hardgraph.jta
 
-import net.codesup.hardgraph.api.store.ByteStore
-import net.codesup.hardgraph.api.store.ServerSession
+import net.codesup.hardgraph.core.store.ByteStore
+import net.codesup.hardgraph.core.store.ServerSession
 import javax.transaction.xa.XAException
 import javax.transaction.xa.XAResource
 import javax.transaction.xa.Xid

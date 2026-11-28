@@ -5,10 +5,10 @@
 
 package net.codesup.hardgraph.mvstore
 
-import net.codesup.hardgraph.api.codecs.ObjectBuilderFactory
-import net.codesup.hardgraph.api.codecs.impl.ValueConstructorObjectBuilderStrategy
-import net.codesup.hardgraph.api.store.objectStore
-import net.codesup.hardgraph.api.store.readSchema
+import net.codesup.hardgraph.core.codecs.ObjectBuilderFactory
+import net.codesup.hardgraph.core.codecs.impl.ValueConstructorObjectBuilderStrategy
+import net.codesup.hardgraph.core.store.objectStore
+import net.codesup.hardgraph.core.store.readSchema
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.reflect.KVisibility

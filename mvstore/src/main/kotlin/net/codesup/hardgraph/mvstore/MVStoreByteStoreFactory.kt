@@ -5,7 +5,7 @@
 
 package net.codesup.hardgraph.mvstore
 
-import net.codesup.hardgraph.api.store.TypedByteStoreFactory
+import net.codesup.hardgraph.core.store.TypedByteStoreFactory
 import java.nio.file.Path
 
 /** Opens an MVStore file with optional page-split and commit durability settings. */

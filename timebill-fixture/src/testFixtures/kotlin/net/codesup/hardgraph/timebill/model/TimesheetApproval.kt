@@ -7,8 +7,8 @@ package net.codesup.hardgraph.timebill.model
 
 import java.time.OffsetDateTime
 import java.util.UUID
-import net.codesup.hardgraph.api.store.VersionId
-import net.codesup.hardgraph.api.meta.Identifiable
+import net.codesup.hardgraph.core.store.VersionId
+import net.codesup.hardgraph.core.meta.Identifiable
 
 /** Immutable Timebill record for TimesheetApproval. */
 data class TimesheetApproval(

@@ -5,10 +5,10 @@
 
 package net.codesup.hardgraph.mvstore
 
-import net.codesup.hardgraph.api.store.ByteStore
-import net.codesup.hardgraph.api.store.ByteStoreFactory
-import net.codesup.hardgraph.api.store.ByteStoreOptions
-import net.codesup.hardgraph.api.store.TypedByteStoreFactory
+import net.codesup.hardgraph.core.store.ByteStore
+import net.codesup.hardgraph.core.store.ByteStoreFactory
+import net.codesup.hardgraph.core.store.ByteStoreOptions
+import net.codesup.hardgraph.core.store.TypedByteStoreFactory
 import java.nio.file.Path
 import java.util.ServiceLoader
 

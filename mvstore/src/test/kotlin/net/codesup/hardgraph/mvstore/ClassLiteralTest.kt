@@ -8,8 +8,8 @@ package net.codesup.hardgraph.mvstore
 import java.nio.file.Path
 import kotlin.reflect.KClass
 import kotlin.test.*
-import net.codesup.hardgraph.api.meta.persistent.readPayload
-import net.codesup.hardgraph.api.store.*
+import net.codesup.hardgraph.core.meta.persistent.readPayload
+import net.codesup.hardgraph.core.store.*
 import org.junit.jupiter.api.io.TempDir
 
 /** Verifies class literals against their JVM identity and their structural wire representation. */

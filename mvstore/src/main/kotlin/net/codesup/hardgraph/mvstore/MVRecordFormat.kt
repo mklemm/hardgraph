@@ -6,17 +6,17 @@
 package net.codesup.hardgraph.mvstore
 
 import java.io.ByteArrayOutputStream
-import net.codesup.hardgraph.api.DataSink
-import net.codesup.hardgraph.api.InvalidRecordLengthException
-import net.codesup.hardgraph.api.buffer.ByteBufferDataSource
-import net.codesup.hardgraph.api.meta.persistent.getStoredTypeRefs
-import net.codesup.hardgraph.api.meta.persistent.putStoredTypeRefs
-import net.codesup.hardgraph.api.store.StoredObject
-import net.codesup.hardgraph.api.store.StoredType
-import net.codesup.hardgraph.api.store.VersionId
-import net.codesup.hardgraph.api.store.getVersionId
-import net.codesup.hardgraph.api.store.putVersionId
-import net.codesup.hardgraph.api.stream.StreamDataSink
+import net.codesup.hardgraph.core.DataSink
+import net.codesup.hardgraph.core.InvalidRecordLengthException
+import net.codesup.hardgraph.core.buffer.ByteBufferDataSource
+import net.codesup.hardgraph.core.meta.persistent.getStoredTypeRefs
+import net.codesup.hardgraph.core.meta.persistent.putStoredTypeRefs
+import net.codesup.hardgraph.core.store.StoredObject
+import net.codesup.hardgraph.core.store.StoredType
+import net.codesup.hardgraph.core.store.VersionId
+import net.codesup.hardgraph.core.store.getVersionId
+import net.codesup.hardgraph.core.store.putVersionId
+import net.codesup.hardgraph.core.stream.StreamDataSink
 
 /** Binary layout shared by the MVStore object and metadata partitions. */
 internal object MVRecordFormat {

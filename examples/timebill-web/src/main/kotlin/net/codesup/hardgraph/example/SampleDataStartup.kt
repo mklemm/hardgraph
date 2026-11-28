@@ -12,7 +12,7 @@ import jakarta.ejb.Startup
 import jakarta.ejb.TransactionAttribute
 import jakarta.ejb.TransactionAttributeType
 import jakarta.inject.Inject
-import net.codesup.hardgraph.api.store.IndexKey
+import net.codesup.hardgraph.core.store.IndexKey
 import net.codesup.hardgraph.jta.JtaSession
 
 /** Seeds an empty workspace index in one container-owned transaction after the store is ready. */

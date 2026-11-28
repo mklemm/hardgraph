@@ -5,7 +5,7 @@
 
 package net.codesup.hardgraph.mvstore
 
-import net.codesup.hardgraph.api.store.ByteStoreOptions
+import net.codesup.hardgraph.core.store.ByteStoreOptions
 
 /** File settings for the MVStore provider. Disabling [forceOnCommit] can lose recent commits after a power failure. */
 data class MVStoreOptions(

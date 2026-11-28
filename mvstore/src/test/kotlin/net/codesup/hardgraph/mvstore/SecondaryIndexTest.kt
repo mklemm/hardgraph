@@ -13,11 +13,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.nio.file.Path
 import java.util.UUID
 import kotlin.test.*
-import net.codesup.hardgraph.api.codecs.impl.PropertySetterObjectBuilderStrategy
-import net.codesup.hardgraph.api.meta.persistent.PayloadEncoding
-import net.codesup.hardgraph.api.meta.ProviderId
-import net.codesup.hardgraph.api.meta.ClassRegistryBuilder
-import net.codesup.hardgraph.api.store.*
+import net.codesup.hardgraph.core.codecs.impl.PropertySetterObjectBuilderStrategy
+import net.codesup.hardgraph.core.meta.persistent.PayloadEncoding
+import net.codesup.hardgraph.core.meta.ProviderId
+import net.codesup.hardgraph.core.meta.ClassRegistryBuilder
+import net.codesup.hardgraph.core.store.*
 import org.junit.jupiter.api.io.TempDir
 
 /** Checks persisted equality postings against immutable object histories and transactional graph changes. */

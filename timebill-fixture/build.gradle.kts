@@ -10,7 +10,7 @@ plugins {
 
 dependencies {
     testFixturesApi(project(":mvstore"))
-    testFixturesApi(project(":api"))
+    "testFixturesApi"(project(":core"))
     testFixturesApi("jakarta.persistence:jakarta.persistence-api:3.2.0")
     testFixturesRuntimeOnly("org.eclipse.persistence:org.eclipse.persistence.jpa:5.0.0")
     testFixturesRuntimeOnly(libs.h2)

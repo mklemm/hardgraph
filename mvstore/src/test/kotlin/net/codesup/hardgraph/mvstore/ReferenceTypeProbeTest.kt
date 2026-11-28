@@ -8,11 +8,11 @@ package net.codesup.hardgraph.mvstore
 import java.nio.file.Path
 import java.util.UUID
 import kotlin.test.*
-import net.codesup.hardgraph.api.meta.Identifiable
-import net.codesup.hardgraph.api.meta.IdentifiableIdentityManager
-import net.codesup.hardgraph.api.meta.TypeKind
-import net.codesup.hardgraph.api.meta.persistent.StoredTypeRef
-import net.codesup.hardgraph.api.store.*
+import net.codesup.hardgraph.core.meta.Identifiable
+import net.codesup.hardgraph.core.meta.IdentifiableIdentityManager
+import net.codesup.hardgraph.core.meta.TypeKind
+import net.codesup.hardgraph.core.meta.persistent.StoredTypeRef
+import net.codesup.hardgraph.core.store.*
 import org.junit.jupiter.api.io.TempDir
 
 /** Verifies transactional type probes and the reference writer's handling of their results. */

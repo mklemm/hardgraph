@@ -12,13 +12,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
-import net.codesup.hardgraph.api.DataSink
-import net.codesup.hardgraph.api.codecs.*
-import net.codesup.hardgraph.api.codecs.impl.ContentClassValueCodec
-import net.codesup.hardgraph.api.meta.*
-import net.codesup.hardgraph.api.meta.persistent.*
-import net.codesup.hardgraph.api.store.objectStore
-import net.codesup.hardgraph.api.store.readSchema
+import net.codesup.hardgraph.core.DataSink
+import net.codesup.hardgraph.core.codecs.*
+import net.codesup.hardgraph.core.codecs.impl.ContentClassValueCodec
+import net.codesup.hardgraph.core.meta.*
+import net.codesup.hardgraph.core.meta.persistent.*
+import net.codesup.hardgraph.core.store.objectStore
+import net.codesup.hardgraph.core.store.readSchema
 import org.junit.jupiter.api.io.TempDir
 
 /** Exercises independent wire policies for two occurrences of the same generic argument. */

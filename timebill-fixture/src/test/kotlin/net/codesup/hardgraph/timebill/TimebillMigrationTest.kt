@@ -12,7 +12,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 import kotlin.test.*
-import net.codesup.hardgraph.api.store.StorePartition
+import net.codesup.hardgraph.core.store.StorePartition
 import net.codesup.hardgraph.mvstore.MVStoreByteStore
 import net.codesup.hardgraph.timebill.model.Workspace
 import org.junit.jupiter.api.Assumptions.assumeTrue

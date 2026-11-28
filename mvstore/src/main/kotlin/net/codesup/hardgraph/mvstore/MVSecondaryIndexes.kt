@@ -9,10 +9,10 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.util.UUID
 import java.util.HexFormat
-import net.codesup.hardgraph.api.buffer.ByteBufferDataSource
-import net.codesup.hardgraph.api.meta.ProviderId
-import net.codesup.hardgraph.api.store.*
-import net.codesup.hardgraph.api.stream.StreamDataSink
+import net.codesup.hardgraph.core.buffer.ByteBufferDataSource
+import net.codesup.hardgraph.core.meta.ProviderId
+import net.codesup.hardgraph.core.store.*
+import net.codesup.hardgraph.core.stream.StreamDataSink
 import org.h2.mvstore.tx.Transaction
 import org.h2.mvstore.tx.TransactionMap
 import org.h2.mvstore.type.ByteArrayDataType

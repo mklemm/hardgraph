@@ -7,10 +7,10 @@ package net.codesup.hardgraph.mvstore
 
 import java.nio.file.Path
 import kotlin.test.*
-import net.codesup.hardgraph.api.get
-import net.codesup.hardgraph.api.meta.persistent.readPayload
-import net.codesup.hardgraph.api.codecs.impl.*
-import net.codesup.hardgraph.api.store.*
+import net.codesup.hardgraph.core.get
+import net.codesup.hardgraph.core.meta.persistent.readPayload
+import net.codesup.hardgraph.core.codecs.impl.*
+import net.codesup.hardgraph.core.store.*
 import org.junit.jupiter.api.io.TempDir
 
 /** Exercises the built-in mutable builders against independently reopened immutable revisions. */

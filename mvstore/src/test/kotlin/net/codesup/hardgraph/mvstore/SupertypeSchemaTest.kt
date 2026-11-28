@@ -5,12 +5,12 @@
 
 package net.codesup.hardgraph.mvstore
 
-import net.codesup.hardgraph.api.meta.persistent.StoredClassLayout
-import net.codesup.hardgraph.api.meta.persistent.StoredClassLayoutStructure
-import net.codesup.hardgraph.api.meta.persistent.readPayload
-import net.codesup.hardgraph.api.codecs.impl.PrimitiveCodecs
-import net.codesup.hardgraph.api.meta.*
-import net.codesup.hardgraph.api.store.*
+import net.codesup.hardgraph.core.meta.persistent.StoredClassLayout
+import net.codesup.hardgraph.core.meta.persistent.StoredClassLayoutStructure
+import net.codesup.hardgraph.core.meta.persistent.readPayload
+import net.codesup.hardgraph.core.codecs.impl.PrimitiveCodecs
+import net.codesup.hardgraph.core.meta.*
+import net.codesup.hardgraph.core.store.*
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.test.*

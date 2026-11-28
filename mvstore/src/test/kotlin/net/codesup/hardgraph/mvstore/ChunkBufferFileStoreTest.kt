@@ -5,11 +5,11 @@
 
 package net.codesup.hardgraph.mvstore
 
-import net.codesup.hardgraph.api.buffer.ByteBufferDataSource
-import net.codesup.hardgraph.api.meta.persistent.getStoredTypeRefs
-import net.codesup.hardgraph.api.store.StoredType
-import net.codesup.hardgraph.api.store.VersionId
-import net.codesup.hardgraph.api.store.getVersionId
+import net.codesup.hardgraph.core.buffer.ByteBufferDataSource
+import net.codesup.hardgraph.core.meta.persistent.getStoredTypeRefs
+import net.codesup.hardgraph.core.store.StoredType
+import net.codesup.hardgraph.core.store.VersionId
+import net.codesup.hardgraph.core.store.getVersionId
 import org.h2.mvstore.MVStore
 import org.h2.mvstore.WriteBuffer
 import org.h2.mvstore.tx.TransactionStore

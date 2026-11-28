@@ -12,7 +12,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlin.test.*
-import net.codesup.hardgraph.api.store.*
+import net.codesup.hardgraph.core.store.*
 import org.junit.jupiter.api.io.TempDir
 
 /** Exercises reachability, edge accounting and exclusive maintenance against a persistent store. */

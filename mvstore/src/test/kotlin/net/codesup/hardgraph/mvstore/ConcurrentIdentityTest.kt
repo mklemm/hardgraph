@@ -10,8 +10,8 @@ import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.*
-import net.codesup.hardgraph.api.store.VersionId
-import net.codesup.hardgraph.api.store.objectStore
+import net.codesup.hardgraph.core.store.VersionId
+import net.codesup.hardgraph.core.store.objectStore
 import org.junit.jupiter.api.io.TempDir
 
 /** Exercises the shared default identity manager through independent MVStore transactions. */

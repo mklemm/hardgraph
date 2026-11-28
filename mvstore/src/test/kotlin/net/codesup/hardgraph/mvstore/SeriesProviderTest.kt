@@ -5,19 +5,19 @@
 
 package net.codesup.hardgraph.mvstore
 
-import net.codesup.hardgraph.api.meta.persistent.Content
-import net.codesup.hardgraph.api.DataSink
-import net.codesup.hardgraph.api.DataSource
-import net.codesup.hardgraph.api.Session
-import net.codesup.hardgraph.api.codecs.impl.PrimitiveCodecs
-import net.codesup.hardgraph.api.codecs.*
-import net.codesup.hardgraph.api.meta.*
-import net.codesup.hardgraph.api.meta.persistent.PayloadEncoding
-import net.codesup.hardgraph.api.meta.persistent.StoredTypeRef
-import net.codesup.hardgraph.api.meta.persistent.readPayload
-import net.codesup.hardgraph.api.store.VersionId
-import net.codesup.hardgraph.api.store.objectStore
-import net.codesup.hardgraph.api.store.readSchema
+import net.codesup.hardgraph.core.meta.persistent.Content
+import net.codesup.hardgraph.core.DataSink
+import net.codesup.hardgraph.core.DataSource
+import net.codesup.hardgraph.core.Session
+import net.codesup.hardgraph.core.codecs.impl.PrimitiveCodecs
+import net.codesup.hardgraph.core.codecs.*
+import net.codesup.hardgraph.core.meta.*
+import net.codesup.hardgraph.core.meta.persistent.PayloadEncoding
+import net.codesup.hardgraph.core.meta.persistent.StoredTypeRef
+import net.codesup.hardgraph.core.meta.persistent.readPayload
+import net.codesup.hardgraph.core.store.VersionId
+import net.codesup.hardgraph.core.store.objectStore
+import net.codesup.hardgraph.core.store.readSchema
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.reflect.KClass

@@ -9,10 +9,10 @@ import java.nio.file.Path
 import java.util.UUID
 import kotlin.reflect.KProperty1
 import kotlin.test.*
-import net.codesup.hardgraph.api.get
-import net.codesup.hardgraph.api.codecs.*
-import net.codesup.hardgraph.api.meta.*
-import net.codesup.hardgraph.api.store.*
+import net.codesup.hardgraph.core.get
+import net.codesup.hardgraph.core.codecs.*
+import net.codesup.hardgraph.core.meta.*
+import net.codesup.hardgraph.core.store.*
 import org.junit.jupiter.api.io.TempDir
 
 /** Verifies revision identity, construction failures and edge accounting for cyclic records. */

@@ -5,14 +5,14 @@
 
 package net.codesup.hardgraph.mvstore
 
-import net.codesup.hardgraph.api.meta.persistent.PayloadEncoding
-import net.codesup.hardgraph.api.meta.persistent.readPayload
-import net.codesup.hardgraph.api.codecs.*
-import net.codesup.hardgraph.api.codecs.impl.DefaultClassValueCodecFactory
-import net.codesup.hardgraph.api.codecs.impl.ReferenceTableIdentityManager
-import net.codesup.hardgraph.api.codecs.impl.ValueConstructorObjectBuilderStrategy
-import net.codesup.hardgraph.api.meta.*
-import net.codesup.hardgraph.api.store.*
+import net.codesup.hardgraph.core.meta.persistent.PayloadEncoding
+import net.codesup.hardgraph.core.meta.persistent.readPayload
+import net.codesup.hardgraph.core.codecs.*
+import net.codesup.hardgraph.core.codecs.impl.DefaultClassValueCodecFactory
+import net.codesup.hardgraph.core.codecs.impl.ReferenceTableIdentityManager
+import net.codesup.hardgraph.core.codecs.impl.ValueConstructorObjectBuilderStrategy
+import net.codesup.hardgraph.core.meta.*
+import net.codesup.hardgraph.core.store.*
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import kotlin.reflect.KClass
@@ -37,7 +37,7 @@ class LayoutProviderTest {
 
     @Test
     fun providerContextExposesNoTransactionCompletionHandle() {
-        val handles = listOf(ByteStoreSession::class.java, net.codesup.hardgraph.api.Session::class.java)
+        val handles = listOf(ByteStoreSession::class.java, net.codesup.hardgraph.core.Session::class.java)
         val exposed = CodecContext::class.java.methods.filter { method ->
             method.name in setOf("commit", "rollback", "close") ||
                 handles.any { it.isAssignableFrom(method.returnType) }

@@ -235,7 +235,7 @@ In this mode, `put()` rejects an unpublished layout anywhere in the graph and ma
 
 ### Inspecting and binding a stored schema
 
-For explicit snapshot binding, the examples below use `bytes`, an open `ByteStore` available as `store.byteStore` within the bootstrap’s `use` block. Typed views created with `bytes.objectStore(...)` share that backing store and its lifetime. The stored schema, layout descriptors, and wire-format types live in `net.codesup.hardgraph.api.meta.persistent`.
+For explicit snapshot binding, the examples below use `bytes`, an open `ByteStore` available as `store.byteStore` within the bootstrap’s `use` block. Typed views created with `bytes.objectStore(...)` share that backing store and its lifetime. The stored schema, layout descriptors, and wire-format types live in `core`.
 
 ```kotlin
 val schema = bytes.readSchema()

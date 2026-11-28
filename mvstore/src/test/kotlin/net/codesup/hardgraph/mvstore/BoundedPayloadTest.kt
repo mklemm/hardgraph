@@ -12,10 +12,10 @@ import java.nio.file.Path
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.test.*
-import net.codesup.hardgraph.api.InvalidRecordLengthException
-import net.codesup.hardgraph.api.Session
-import net.codesup.hardgraph.api.meta.persistent.readPayload
-import net.codesup.hardgraph.api.store.*
+import net.codesup.hardgraph.core.InvalidRecordLengthException
+import net.codesup.hardgraph.core.Session
+import net.codesup.hardgraph.core.meta.persistent.readPayload
+import net.codesup.hardgraph.core.store.*
 import org.junit.jupiter.api.io.TempDir
 
 /** Checks length-prefixed string and binary scalars through typed and schema-only record readers. */

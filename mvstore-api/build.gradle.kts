@@ -9,7 +9,7 @@ plugins {
 }
 
 dependencies {
-    api(project(":api"))
+    api(project(":core"))
     testImplementation(kotlin("test"))
     testRuntimeOnly(project(":mvstore"))
 }

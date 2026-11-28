@@ -10,13 +10,13 @@ import jakarta.transaction.Synchronization
 import jakarta.transaction.Transaction
 import jakarta.transaction.TransactionManager
 import jakarta.transaction.TransactionSynchronizationRegistry
-import net.codesup.hardgraph.api.store.ByteStore
-import net.codesup.hardgraph.api.store.ObjectStore
-import net.codesup.hardgraph.api.store.ServerSession
+import net.codesup.hardgraph.core.store.ByteStore
+import net.codesup.hardgraph.core.store.ObjectStore
+import net.codesup.hardgraph.core.store.ServerSession
 import java.util.UUID
-import net.codesup.hardgraph.api.store.IndexKey
-import net.codesup.hardgraph.api.meta.TypeRef
-import net.codesup.hardgraph.api.store.VersionId
+import net.codesup.hardgraph.core.store.IndexKey
+import net.codesup.hardgraph.core.meta.TypeRef
+import net.codesup.hardgraph.core.store.VersionId
 import kotlin.reflect.KClass
 
 /**

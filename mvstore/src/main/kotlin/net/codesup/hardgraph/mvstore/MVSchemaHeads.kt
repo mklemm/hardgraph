@@ -6,7 +6,7 @@
 package net.codesup.hardgraph.mvstore
 
 import java.util.UUID
-import net.codesup.hardgraph.api.store.VersionId
+import net.codesup.hardgraph.core.store.VersionId
 import org.h2.mvstore.DataUtils
 import org.h2.mvstore.MVStoreException
 import org.h2.mvstore.tx.Transaction

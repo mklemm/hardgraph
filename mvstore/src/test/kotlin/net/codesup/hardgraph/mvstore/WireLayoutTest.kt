@@ -13,16 +13,16 @@ import kotlin.reflect.KClass
 import kotlin.reflect.KMutableProperty1
 import kotlin.reflect.KProperty1
 import kotlin.test.*
-import net.codesup.hardgraph.api.codecs.*
-import net.codesup.hardgraph.api.codecs.impl.ValueConstructorObjectBuilderFactory
-import net.codesup.hardgraph.api.meta.*
-import net.codesup.hardgraph.api.meta.persistent.InlineTypeTag
-import net.codesup.hardgraph.api.codecs.impl.PrimitiveCodecs
-import net.codesup.hardgraph.api.meta.persistent.Content
-import net.codesup.hardgraph.api.meta.persistent.StoredTypeRef
-import net.codesup.hardgraph.api.meta.persistent.readStructuralPayload
-import net.codesup.hardgraph.api.meta.persistent.readPayload
-import net.codesup.hardgraph.api.store.*
+import net.codesup.hardgraph.core.codecs.*
+import net.codesup.hardgraph.core.codecs.impl.ValueConstructorObjectBuilderFactory
+import net.codesup.hardgraph.core.meta.*
+import net.codesup.hardgraph.core.meta.persistent.InlineTypeTag
+import net.codesup.hardgraph.core.codecs.impl.PrimitiveCodecs
+import net.codesup.hardgraph.core.meta.persistent.Content
+import net.codesup.hardgraph.core.meta.persistent.StoredTypeRef
+import net.codesup.hardgraph.core.meta.persistent.readStructuralPayload
+import net.codesup.hardgraph.core.meta.persistent.readPayload
+import net.codesup.hardgraph.core.store.*
 import org.junit.jupiter.api.io.TempDir
 
 /**

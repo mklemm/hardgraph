@@ -6,9 +6,9 @@
 package net.codesup.hardgraph.jta
 
 import java.util.UUID
-import net.codesup.hardgraph.api.store.IndexKey
-import net.codesup.hardgraph.api.meta.TypeRef
-import net.codesup.hardgraph.api.store.VersionId
+import net.codesup.hardgraph.core.store.IndexKey
+import net.codesup.hardgraph.core.meta.TypeRef
+import net.codesup.hardgraph.core.store.VersionId
 import kotlin.reflect.KClass
 
 /** Object access within the owning JTA transaction. The coordinator owns session completion. */
