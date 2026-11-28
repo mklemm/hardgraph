@@ -19,12 +19,12 @@ and there was the "impedance mismatch" between the way programmers
 work with objects and databases deal wirh table-oriented data.
 
 Hardgraph strives to bring these worlds closer togehter by combining what users would expect from a database - transactions, indexes, queries
-with the way objects are treated in memory: References, Lifecycle, Value Types, Model Evolution etc.
+with the way objects are treated in memory: References, object identity and lifecycle, Value Types, Model Evolution etc.
 Plus, it is targeted specifically at areas where ORM is outdated: Hardgraphs default programming
 model is ideal for Kotlin development: It is based on immutable classes with
 an initializing primary constructor. It supports an append-only approach to data management with versioning both
 the schema and live data. And it tries to mnimize the amount of user-supplied metadata, for which it
-provides a builde DSL rather than annotations or mapping files.
+provides a builder DSL rather than annotations or mapping files.
 
 ## Modules
 
