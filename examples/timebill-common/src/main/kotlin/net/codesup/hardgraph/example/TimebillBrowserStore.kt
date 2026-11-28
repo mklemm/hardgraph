@@ -13,7 +13,7 @@ import net.codesup.hardgraph.core.store.*
 import net.codesup.hardgraph.maintenance.ClassLayoutDiagram
 import net.codesup.hardgraph.timebill.registerTimebillModel
 import net.codesup.hardgraph.timebill.model.Workspace
-import net.codesup.hardgraph.timebill.model.BinaryValue
+import net.codesup.hardgraph.core.codecs.BinaryValue
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path

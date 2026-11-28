@@ -324,16 +324,24 @@ For historical scalar encodings use `simpleCodecProviders { ... }`; multiple wir
 
 ### Reading historical classes
 
-Register a compatibility class by the stored JVM binary name and, for a multi-version layout history, an inclusive range of zero-based positions along the stored predecessor chain, oldest first.
+When one current class can read every layout revision under a former JVM binary name, add `type<NewClass> { readAlias("old.package.OldClass") }` to bind existing revisions for reads while keeping the current class writable. Fresh stores can use the same configuration. If the old class name was also its SimpleCodec format ID and the wire format is compatible, use `readAlias("old.package.OldClass", simpleCodecFormatVersion = 1u)` to register both aliases. Register the current codec first. For a different historical format ID, use `simpleCodecFormatAlias<NewClass>(formatId, formatVersion)` separately.
+
+Use `historicName` for a dedicated, read-only migration class. For example, suppose the first stored layout of `example.Receipt` contained a number and the second added a note. Bind each layout to a class matching its fields, and register the current model separately for writes.
 
 ```kotlin
+data class LegacyReceiptV1(val number: Int)
+data class LegacyReceiptV2(val number: Int, val note: String)
+
 val objects = bytes.objectStore {
-    referenceClass<OldReceipt> { historicName("example.Receipt", versions = 0u..2u) }
-    referenceClass<Receipt>()
+    referenceClass<LegacyReceiptV1> { historicName("example.Receipt", versions = 0u..0u) }
+    referenceClass<LegacyReceiptV2> { historicName("example.Receipt", versions = 1u..1u) }
+    referenceClass<CurrentReceipt>()
 }
 ```
 
-Use `session.get(oldId, OldReceipt::class)` to read the old revision, then `session.put(oldId.next(), migratedReceipt)` to write the converted value in the same object history. The compatibility registration is read-only. Stored fields are read in their historical order and matched by name. The ordinary constructor builder accepts additional optional parameters. Supply the original decoder for custom wire encodings. Omit `versions` for a single-layout history. If the original JVM class is unavailable, register a binding for each revision the application needs to materialize.
+The inclusive ranges count **schema revisions** from zero, oldest first. Each selected layout must have a single reader. Omit `versions` when the stored name has exactly one layout revision. A historical registration requires a matching stored revision, so it belongs in the configuration used to open the store being migrated.
+
+Read a record written with the second layout using `session.get(oldId, LegacyReceiptV2::class)`. After converting it to a `CurrentReceipt`, use `session.put(oldId.next(), migratedReceipt)` to continue the same object history. Stored fields are read in their historical order and matched by name. The ordinary constructor builder accepts additional optional parameters. Supply the original decoder for custom wire encodings.
 
 ## Implementation delta
 

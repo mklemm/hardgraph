@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.core.store
 
+import net.codesup.hardgraph.core.codecs.BinaryValue
 import net.codesup.hardgraph.core.meta.persistent.StoredTypeRef
 import net.codesup.hardgraph.core.meta.persistent.Content
 import net.codesup.hardgraph.core.meta.persistent.RegistryMetadata
@@ -19,6 +20,7 @@ import net.codesup.hardgraph.core.meta.*
 import net.codesup.hardgraph.core.codecs.impl.PrimitiveCodecs
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.net.URI
 import java.sql.Timestamp
 import java.time.*
 import java.util.Date
@@ -62,9 +64,10 @@ private fun ClassRegistryBuilder.registerDefaultValueTypes() {
     }
 }
 
+fun primitive(type: KClass<*>) = Content.Slot(StoredTypeRef(requireNotNull(PrimitiveCodecs.idFor(type)), false, TypeKind.Primitive))
+fun group(vararg types: KClass<*>) = Content.Group(types.map(::primitive))
+
 internal fun SimpleCodecRegistry.registerStandardScalars() {
-    fun primitive(type: KClass<*>) = Content.Slot(StoredTypeRef(requireNotNull(PrimitiveCodecs.idFor(type)), false, TypeKind.Primitive))
-    fun group(vararg types: KClass<*>) = Content.Group(types.map(::primitive))
     val secondsAndNanos = group(Long::class, Int::class)
     val zoneIdText = primitive(String::class)
     val integerBytes = Content.Repeat(primitive(Byte::class))
@@ -183,6 +186,8 @@ internal fun SimpleCodecRegistry.registerStandardScalars() {
         },
         formatVersion = 2u,
     )
+    codec<URI>({ putString(it.toString()) }, { URI(getString()) }, content = primitive(String::class))
+    codec<BinaryValue>({ putByteArray(it.bytes()) }, { BinaryValue(getByteArray()) }, content = Content.Repeat(primitive(Byte::class)))
 }
 
 // Class.forName accepts binary names and array descriptors, but primitive names need a lookup.

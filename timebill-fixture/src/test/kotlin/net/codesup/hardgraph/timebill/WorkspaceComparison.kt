@@ -16,7 +16,7 @@ import net.codesup.hardgraph.core.Session
 import net.codesup.hardgraph.core.meta.Identifiable
 import net.codesup.hardgraph.core.store.VersionId
 import net.codesup.hardgraph.mvstore.MVStoreByteStore
-import net.codesup.hardgraph.timebill.model.BinaryValue
+import net.codesup.hardgraph.core.codecs.BinaryValue
 import net.codesup.hardgraph.timebill.model.Workspace
 
 internal fun compareWorkspaceGraphs(source: Path, destination: Path) {

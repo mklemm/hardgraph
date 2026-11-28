@@ -9,6 +9,7 @@ import com.kscs.timebill.persistence.entities.*
 import com.kscs.timebill.persistence.entities.DayBaseline as JpaDayBaseline
 import net.codesup.hardgraph.timebill.model.DayBaseline
 import jakarta.persistence.EntityManager
+import net.codesup.hardgraph.core.codecs.BinaryValue
 import net.codesup.hardgraph.core.meta.Identifiable
 import net.codesup.hardgraph.core.store.VersionId
 import net.codesup.hardgraph.timebill.model.*

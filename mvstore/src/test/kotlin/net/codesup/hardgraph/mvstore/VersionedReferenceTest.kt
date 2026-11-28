@@ -11,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -37,6 +38,42 @@ class VersionedReferenceTest {
     interface Node
     data class PlainNode(val label: String) : Node
     data class NodeLinks(val abstraction: Node, val concrete: PlainNode)
+    data class InterfaceLink(val node: Node)
+    data class ConcreteLink(val node: PlainNode)
+
+    @Test
+    fun separateWritersShareTheTargetRevisionAcrossInterfaceAndConcreteProperties() {
+        val path = directory.resolve("separate-reference-writers.mv")
+        val (interfaceId, concreteId) = MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore { referenceClasses(InterfaceLink::class, ConcreteLink::class) }
+            val shared = PlainNode("shared")
+            val interfaceId = store.session().use { session ->
+                session.put(InterfaceLink(shared)).also { session.commit() }
+            }
+            val concreteId = store.session().use { session ->
+                session.put(ConcreteLink(shared)).also { session.commit() }
+            }
+            interfaceId to concreteId
+        }
+
+        MVStoreByteStore(path).use { bytes ->
+            val schema = bytes.readSchema()
+            val targetId = bytes.session().use { records ->
+                fun storedTarget(parent: VersionId): VersionId {
+                    val fields = assertIs<Map<*, *>>(schema.readPayload(records.load(parent)))
+                    return assertIs<VersionId>(fields["node"])
+                }
+                val targetId = storedTarget(interfaceId)
+                assertEquals(targetId, storedTarget(concreteId))
+                targetId
+            }
+            bytes.objectStore().session().use { reader ->
+                val target = reader.get(targetId, PlainNode::class)
+                assertSame(target, reader.get(interfaceId, InterfaceLink::class).node)
+                assertSame(target, reader.get(concreteId, ConcreteLink::class).node)
+            }
+        }
+    }
 
     @Test
     fun interfaceAndConcreteHardReferencesShareARevisionAndAReopenedInstance() {

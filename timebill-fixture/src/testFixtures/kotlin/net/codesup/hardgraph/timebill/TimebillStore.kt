@@ -9,7 +9,7 @@ import net.codesup.hardgraph.core.meta.*
 import net.codesup.hardgraph.core.store.*
 import net.codesup.hardgraph.timebill.model.*
 import com.kscs.timebill.model.InvoiceMailState
-import java.net.URI
+import net.codesup.hardgraph.core.codecs.BinaryValue
 
 /** Opens the Timebill model with constructor-built entities and inline JPA value types. */
 fun ByteStore.timebillStore(configure: ClassRegistryBuilder.() -> Unit = {}): ObjectStore =
@@ -23,9 +23,6 @@ fun ByteStore.timebillStore(publicationMode: SchemaPublicationMode, configure: C
 /** Registers the immutable Timebill entities, inline values and their codecs. */
 fun ClassRegistryBuilder.registerTimebillModel() {
     referenceClasses(Workspace::class, MailCertificate::class, InvoiceMailJob::class)
-    simpleValueClasses {
-        codec<URI>({ putString(it.toString()) }, { URI(getString()) })
-        codec<BinaryValue>({ putByteArray(it.bytes()) }, { BinaryValue(getByteArray()) })
-    }
     valueClasses(Address::class, Day::class, DayBaseline::class, InvoiceMailState::class)
+    type<BinaryValue> { readAlias("net.codesup.hardgraph.timebill.model.BinaryValue", simpleCodecFormatVersion = 1u) }
 }

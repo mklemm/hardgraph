@@ -253,6 +253,24 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         SimpleCodecRegistry.build(block).formats.values.forEach { registerSimpleProvider(it) }
     }
 
+    private val currentSimpleCodecs = mutableMapOf<KClass<*>, SimpleCodecRegistry.SimpleCodec<*>>()
+
+    /**
+     * Registers [formatId] and [formatVersion] for historical reads using the SimpleCodec already
+     * registered for [type]. The caller guarantees identical wire formats. The alias selects no
+     * write layout and can be combined with [ClassLayoutBuilder.readAlias] after a class rename.
+     */
+    fun simpleCodecFormatAlias(type: KClass<*>, formatId: String, formatVersion: UInt = 1u) {
+        val current = requireNotNull(currentSimpleCodecs[type]) { "No current SimpleCodec registered for ${type.java.name}" }
+        val format = PayloadEncoding.Codec(formatId, formatVersion)
+        val encoding = (current.encoding as? PayloadEncoding.DescribedCodec)?.copy(format = format) ?: format
+        registerSimpleProvider(current.copy(encoding = encoding))
+    }
+
+    /** Registers a wire-compatible historical format for the current SimpleCodec of [T]. */
+    inline fun <reified T : Any> simpleCodecFormatAlias(formatId: String, formatVersion: UInt = 1u) =
+        simpleCodecFormatAlias(T::class, formatId, formatVersion)
+
     private fun <T : Any> registerSimpleProvider(codec: SimpleCodecRegistry.SimpleCodec<T>) =
         codecProvider(requireNotNull(codec.encoding.scalarFormat).providerKey, codec.type) { SimpleCodecAdapterFactory(codec) }
 
@@ -271,6 +289,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
     }
 
     private fun <T : Any> registerSimpleCodec(codec: SimpleCodecRegistry.SimpleCodec<T>, kind: TypeKind) {
+        currentSimpleCodecs[codec.type] = codec
         classLayoutBuilder(codec.type, null)
             .kind(kind)
             .setCodecFactory(SimpleCodecAdapterFactory(codec))
@@ -299,7 +318,17 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         classes.values.forEach { it.registerRawProvider() }
         val bindings = mutableMapOf<VersionId, Lazy<ClassLayout<*>>>()
         val bindingClasses = mutableMapOf<VersionId, KClass<*>>()
+        fun bind(builder: ClassLayoutBuilder<*>, version: StoredClassLayout) {
+            val previous = bindingClasses.put(version.id, builder.kClass)
+            require(previous == null) {
+                "Layout ${version.id} claimed by ${previous?.java?.name} and ${builder.kClass.java.name}"
+            }
+            bindings[version.id] = lazy { builder.bindStored(version) }
+        }
         for (builder in classes.values.toList()) {
+            for (alias in builder.readAliases) {
+                generateSequence(heads[alias]) { it.previousVersion }.forEach { bind(builder, it) }
+            }
             val name = builder.historicClassName ?: continue
             val versions = generateSequence(heads[name]) { it.previousVersion }.toList()
             val range = builder.historicVersions
@@ -308,13 +337,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
             }
             val matches = versions.asReversed().filterIndexed { ordinal, _ -> range == null || ordinal.toUInt() in range }
             require(matches.isNotEmpty()) { "No stored layout matches $name for ${builder.kClass.java.name}" }
-            for (version in matches) {
-                val previous = bindingClasses.put(version.id, builder.kClass)
-                require(previous == null) {
-                    "Layout ${version.id} claimed by ${previous?.java?.name} and ${builder.kClass.java.name}"
-                }
-                bindings[version.id] = lazy { builder.bindStored(version) }
-            }
+            matches.forEach { bind(builder, it) }
         }
         val unavailable = unavailableImplicitLayouts()
         classes.keys.removeAll { it.java.name in unavailable }

@@ -29,11 +29,110 @@ class LayoutProviderTest {
     data class Envelope(val invoice: Invoice)
     data class Unrelated(val message: String)
     data class LegacyInvoice(val number: Int)
+    data class LegacyEnvelope(val invoice: LegacyInvoice)
 
     open class Box<T>(val item: T)
     class PrivateBox<T>(item: T) : Box<T>(item)
     class TaggedBox<T>(item: T, val tag: String) : Box<T>(item)
     data class Boxes(val inline: Box<String>, val reference: Box<String>, val tagged: Box<String>)
+
+    @Test
+    fun readAliasDecodesHistoricalInlineScalarsAndKeepsCurrentLayoutsWritable() {
+        val path = directory.resolve("scalar-read-alias.mv")
+        val oldFormat = LegacyInvoice::class.java.name
+        val oldId = MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore {
+                simpleValueClasses { codec<LegacyInvoice>({ putInt(it.number) }, { LegacyInvoice(getInt()) }) }
+                referenceClass<LegacyEnvelope>()
+            }
+            store.session().use { session ->
+                session.put(LegacyEnvelope(LegacyInvoice(17))).also { session.commit() }
+            }
+        }
+
+        fun open(bytes: MVStoreByteStore) = bytes.objectStore {
+            simpleValueClasses { codec<Invoice>({ putString(it.number.toString()) }, { Invoice(getString().toInt()) }) }
+            simpleCodecProviders { codec<Invoice>({ putInt(it.number) }, { Invoice(getInt()) }, formatId = oldFormat) }
+            type<Invoice> { readAlias(oldFormat) }
+            referenceClass<Envelope> { readAlias(LegacyEnvelope::class.java.name) }
+        }
+        val newId = MVStoreByteStore(path).use { bytes ->
+            open(bytes).session().use { session ->
+                assertEquals(Envelope(Invoice(17)), session.get(oldId, Envelope::class))
+                session.put(Envelope(Invoice(42))).also { session.commit() }
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            open(bytes).session().use { session ->
+                assertEquals(Envelope(Invoice(17)), session.get(oldId, Envelope::class))
+                assertEquals(Envelope(Invoice(42)), session.get(newId, Envelope::class))
+            }
+        }
+    }
+
+    @Test
+    fun movedScalarReadsTheFormerClassNameAsAFormatAtTheRequestedVersion() {
+        val path = directory.resolve("moved-scalar.mv")
+        val formerName = LegacyInvoice::class.java.name
+        val oldId = MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore {
+                simpleValueClasses { codec<LegacyInvoice>({ putInt(it.number) }, { LegacyInvoice(getInt()) }, formatVersion = 4u) }
+            }
+            store.session().use { session -> session.put(LegacyInvoice(17)).also { session.commit() } }
+        }
+        fun open(bytes: MVStoreByteStore) = bytes.objectStore {
+            simpleValueClasses { codec<Invoice>({ putInt(it.number) }, { Invoice(getInt()) }) }
+            type<Invoice> { readAlias(formerName, simpleCodecFormatVersion = 4u) }
+        }
+        val newId = MVStoreByteStore(path).use { bytes ->
+            open(bytes).session().use { session ->
+                assertEquals(Invoice(17), session.get(oldId, Invoice::class))
+                session.put(Invoice(42)).also { session.commit() }
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val head = assertNotNull(bytes.readSchema().latest(Invoice::class.java.name))
+            assertEquals(PayloadEncoding.Codec(Invoice::class.java.name, 1u), head.layout.payloadEncoding)
+            open(bytes).session().use { session ->
+                assertEquals(Invoice(17), session.get(oldId, Invoice::class))
+                assertEquals(Invoice(42), session.get(newId, Invoice::class))
+            }
+        }
+    }
+
+    @Test
+    fun historicalFormatAliasUsesCurrentCodecAndPreservesTheWriteFormat() {
+        val path = directory.resolve("scalar-format-alias.mv")
+        val legacy = PayloadEncoding.Codec("invoice.old-int", 3u)
+        val current = PayloadEncoding.Codec("invoice.int", 1u)
+        fun open(bytes: MVStoreByteStore, format: PayloadEncoding.Codec) = bytes.objectStore {
+            simpleValueClasses {
+                codec<Invoice>({ putInt(it.number) }, { Invoice(getInt()) }, format.formatId, format.formatVersion)
+            }
+            if (format == current) simpleCodecFormatAlias<Invoice>(legacy.formatId, legacy.formatVersion)
+            referenceClass<Envelope>()
+        }
+        val oldId = MVStoreByteStore(path).use { bytes ->
+            open(bytes, legacy).session().use { session ->
+                session.put(Envelope(Invoice(17))).also { session.commit() }
+            }
+        }
+        val newId = MVStoreByteStore(path).use { bytes ->
+            open(bytes, current).session().use { session ->
+                assertEquals(Envelope(Invoice(17)), session.get(oldId, Envelope::class))
+                session.put(Envelope(Invoice(42))).also { session.commit() }
+            }
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val head = assertNotNull(bytes.readSchema().latest(Invoice::class.java.name))
+            assertEquals(current, head.layout.payloadEncoding)
+            assertEquals(legacy, head.previousVersion?.layout?.payloadEncoding)
+            open(bytes, current).session().use { session ->
+                assertEquals(Envelope(Invoice(17)), session.get(oldId, Envelope::class))
+                assertEquals(Envelope(Invoice(42)), session.get(newId, Envelope::class))
+            }
+        }
+    }
 
     @Test
     fun providerContextExposesNoTransactionCompletionHandle() {

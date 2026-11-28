@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-package net.codesup.hardgraph.timebill.model
+package net.codesup.hardgraph.core.codecs
 
 /** Immutable binary column with content equality, including digests and signed documents. */
 class BinaryValue(bytes: ByteArray) {

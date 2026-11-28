@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.timebill.model
 
+import net.codesup.hardgraph.core.codecs.BinaryValue
 import java.util.UUID
 import net.codesup.hardgraph.core.store.VersionId
 import net.codesup.hardgraph.core.meta.Identifiable

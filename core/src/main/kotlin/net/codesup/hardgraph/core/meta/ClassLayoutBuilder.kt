@@ -77,10 +77,46 @@ class ClassLayoutBuilder<T : Any> internal constructor(
     internal var historicVersions: UIntRange? = null
         private set
 
-    /** Select layouts by zero-based position along their predecessor chain, starting with the oldest. */
+    internal val readAliases = mutableSetOf<String>()
+
+    /**
+     * Binds every stored revision named [name] to this runtime type for reads. An absent name
+     * is ignored on fresh stores. New writes use the current class layout. Register any older
+     * codec formats required by those revisions separately. Use [historicName] when a dedicated
+     * migration class should read only selected layout revisions.
+     */
+    fun readAlias(name: String) = readAlias(name, simpleCodecFormatVersion = null)
+
+    /**
+     * Use after a rename when this writable class can read every layout revision under [name].
+     * For revision-specific, read-only migration classes, see [historicName]. Supplying [simpleCodecFormatVersion] also
+     * registers [name] as a historical format ID at that version for the already registered
+     * SimpleCodec. Use this option when the historical bytes match the current codec.
+     */
+    fun readAlias(name: String, simpleCodecFormatVersion: UInt?) {
+        require(name.isNotBlank() && name != kClass.java.name) { "Expected a former class name for ${kClass.java.name}" }
+        require(historicClassName == null) { "A read alias requires a current write registration" }
+        if (simpleCodecFormatVersion != null) registryBuilder.simpleCodecFormatAlias(kClass, name, simpleCodecFormatVersion)
+        readAliases.add(name)
+    }
+
+    /**
+     * Makes this type a read-only migration class for layouts stored under the JVM binary [name].
+     * Use [readAlias] when a single current, writable class can read all revisions under a former name.
+     *
+     * [versions] selects an inclusive range of schema revisions, numbered from zero in predecessor
+     * order, oldest first. A matching stored revision is required. Omit the range for a single-layout
+     * history. To read two shapes of the same stored class, register disjoint ranges in the model DSL:
+     *
+     * ```kotlin
+     * referenceClass<LegacyReceiptV1> { historicName("example.Receipt", versions = 0u..0u) }
+     * referenceClass<LegacyReceiptV2> { historicName("example.Receipt", versions = 1u..1u) }
+     * ```
+     */
     fun historicName(name: String, versions: UIntRange? = null) {
         require(name.isNotBlank() && versions?.isEmpty() != true)
         require(historicClassName == null) { "A historic name is already registered for ${kClass.java.name}" }
+        require(readAliases.isEmpty()) { "A read alias requires a current write registration" }
         historicClassName = name
         historicVersions = versions
     }
