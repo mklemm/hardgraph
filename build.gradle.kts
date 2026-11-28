@@ -24,16 +24,15 @@ val artifactIds = mapOf(
 }
 require(artifactIds.values.distinct().size == artifactIds.size) { "Published Maven artifactIds must be unique" }
 val bom = "hardgraph-mvstore-se-bom"
-val releaseVersion = providers.gradleProperty("releaseVersion").getOrElse("0.1.0-SNAPSHOT")
+val releaseVersion = providers.gradleProperty("releaseVersion").get()
 val repositoryUrl = "https://github.com/mklemm/hardgraph"
 val stagingPath = "build/staging-deploy/$releaseVersion"
 
-group = "net.codesup.util.hardgraph"
-version = releaseVersion
+group = "net.codesup.hardgraph"
+allprojects { version = releaseVersion }
 
 configure(artifactIds.keys.map { project(":$it") }) {
     group = rootProject.group
-    version = releaseVersion
     apply(plugin = "maven-publish")
     val publishedId = artifactIds.getValue(name)
     val isPlatform = name == bom
