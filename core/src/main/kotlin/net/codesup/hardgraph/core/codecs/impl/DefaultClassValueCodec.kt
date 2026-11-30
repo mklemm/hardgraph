@@ -14,6 +14,7 @@ import net.codesup.hardgraph.core.codecs.BuilderInput
 import net.codesup.hardgraph.core.codecs.BuilderValue
 import net.codesup.hardgraph.core.codecs.ObjectBuilder
 import net.codesup.hardgraph.core.codecs.CodecArgument
+import net.codesup.hardgraph.core.codecs.DecodedValue
 import net.codesup.hardgraph.core.meta.ClassLayout
 import net.codesup.hardgraph.core.meta.PropertyLayout
 import net.codesup.hardgraph.core.meta.persistent.TransientDefault
@@ -21,6 +22,8 @@ import net.codesup.hardgraph.core.meta.persistent.orderedFields
 import net.codesup.hardgraph.core.meta.ClassRegistry
 import kotlin.reflect.KProperty1
 import kotlin.reflect.full.memberProperties
+import net.codesup.hardgraph.core.meta.TypeKind
+import net.codesup.hardgraph.core.meta.isReferenceKind
 import kotlin.reflect.jvm.jvmErasure
 
 /**
@@ -34,6 +37,7 @@ class DefaultClassValueCodec<T : Any>(
     override val supportedClassLayout: ClassLayout<T>,
     registry: ClassRegistry? = null,
 ) : ClassValueCodec<T> {
+    private val hydration by lazy { LazyHydration.forClass(supportedClassLayout.kClass) }
     private val fields = registry?.let { lazy { supportedClassLayout.resolvePropertyFields(it) } }
 
     private fun readFields(registry: ClassRegistry): List<PropertyLayout<T, *>> {
@@ -74,7 +78,10 @@ class DefaultClassValueCodec<T : Any>(
         context: CodecContext, property: PropertyLayout<T, V>, value: T, sink: DataSink, arguments: List<CodecArgument<*>>,
     ) {
         val argument = property.typeLayout.bind(context, arguments, property.prop.returnType.jvmErasure)
-        context.typeRefCodec(argument).encodeChecked(context, argument, supportedClassLayout.objectBuilderFactory.readProperty(value, property.prop), sink)
+        val codec = context.typeRefCodec(argument)
+        val slot = hydration?.readSlot(value, property.prop.name)
+        if (slot != null && codec.writeDeferred(context, argument, slot, sink)) return
+        codec.encodeChecked(context, argument, supportedClassLayout.objectBuilderFactory.readProperty(value, property.prop), sink)
     }
 
     private fun <Child : T, V : Any> decodeProperty(
@@ -86,7 +93,24 @@ class DefaultClassValueCodec<T : Any>(
             return
         }
         val argument = property.typeLayout.bind(context, arguments, property.prop.returnType.jvmErasure)
-        builder.accept(BuilderValue.Property(property, context.typeRefCodec(argument).decodeSlot(context, argument, source)))
+        val codec = context.typeRefCodec(argument)
+        val lazy = context.supportsDeferredReferences && context.classRegistry.isLazyProperty(supportedClassLayout, property)
+        if (lazy && builder is ValueConstructorObjectBuilder<*> && argument.type.typeKind.isReferenceKind() &&
+            builder.supportsDeferred(property.prop.name)) {
+            val slot = codec.decodeDeferred(context, argument, source)
+            if (slot != null) {
+                @Suppress("UNCHECKED_CAST")
+                (builder as ValueConstructorObjectBuilder<Child>).defer(property.prop, slot)
+            } else {
+                builder.accept(BuilderValue.Property(property, DecodedValue(argument, null)))
+            }
+            return
+        }
+        val decoded = if (lazy && argument.type.typeKind == TypeKind.ValueType &&
+            (argument.codec.valueClass == List::class || argument.codec.valueClass == Set::class) &&
+            argument.arguments.singleOrNull()?.type?.typeKind.isReferenceKind()
+        ) codec.decodeLazySequence(context, argument, source) else codec.decodeSlot(context, argument, source)
+        builder.accept(BuilderValue.Property(property, decoded))
     }
 }
 

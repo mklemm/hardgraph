@@ -8,6 +8,8 @@ plugins {
     `java-test-fixtures`
 }
 
+enhanceTimebill(sourceSets["testFixtures"], "compileTestFixturesKotlin")
+
 dependencies {
     testFixturesApi(project(":mvstore"))
     "testFixturesApi"(project(":core"))
@@ -15,6 +17,8 @@ dependencies {
     testFixturesRuntimeOnly("org.eclipse.persistence:org.eclipse.persistence.jpa:5.0.0")
     testFixturesRuntimeOnly(libs.h2)
     testImplementation(kotlin("test"))
+    testImplementation(kotlin("reflect"))
+
     testImplementation(project(":jta"))
     testImplementation(libs.narayanaJta)
 }

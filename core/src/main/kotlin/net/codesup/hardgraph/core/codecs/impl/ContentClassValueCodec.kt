@@ -36,7 +36,7 @@ abstract class ContentClassValueCodec<C : Any>(
     /** Checks the enclosing class's generic [arguments] before binding content slots for either encoding or decoding. */
     protected open fun validateArguments(arguments: List<CodecArgument<*>>) {}
 
-    private fun bind(context: CodecContext, arguments: List<CodecArgument<*>>): Content<CodecArgument<*>> {
+    internal fun bind(context: CodecContext, arguments: List<CodecArgument<*>>): Content<CodecArgument<*>> {
         validateArguments(arguments)
         return root.mapSlots { context.bindArgument(it, arguments) }
     }

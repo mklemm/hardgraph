@@ -85,6 +85,7 @@ class ClassLayout<T : Any>(
         version: StoredClassLayout,
         bindingNames: Map<UUID, String> = propertyLayouts.associate { it.localId to it.prop.name },
         supplierFor: (ProviderId) -> (() -> Any?),
+        lazyProperties: Set<String> = emptySet(),
     ): ClassLayout<T> {
         val members = if (kClass.java.name == version.layout.className) kClass.declaredMemberProperties else kClass.memberProperties
         val properties = members.associateBy { it.name }
@@ -94,7 +95,7 @@ class ClassLayout<T : Any>(
             val property = requireNotNull(properties[name]) {
                 "Layout ${version.id} refers to missing property ${version.layout.className}.${stored.name}"
             }
-            PropertyLayout(property, stored, stored.defaultSupplierId?.let(supplierFor))
+            PropertyLayout(property, stored, stored.defaultSupplierId?.let(supplierFor), property.name in lazyProperties)
         }
         return ClassLayout(
             version.id, kClass, version.layout.kind, version.layout.payloadEncoding, version.layout.inlineTypeTag, historicalProperties,

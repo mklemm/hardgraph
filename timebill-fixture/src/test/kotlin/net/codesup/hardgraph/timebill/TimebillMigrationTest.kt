@@ -12,6 +12,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 import kotlin.test.*
+import net.codesup.hardgraph.core.codecs.BinaryValue
+import net.codesup.hardgraph.core.store.ByteStore
+import net.codesup.hardgraph.core.store.ByteStoreSession
 import net.codesup.hardgraph.core.store.StorePartition
 import net.codesup.hardgraph.mvstore.MVStoreByteStore
 import net.codesup.hardgraph.core.store.SchemaPublicationMode
@@ -48,6 +51,29 @@ class TimebillMigrationTest {
         MVStoreByteStore(path).use { bytes ->
             bytes.timebillStore().session().use { session ->
                 assertEquals(role, session.get(role.id, Role::class))
+            }
+        }
+    }
+
+    @Test
+    fun defersRoleSetUntilTraversed() {
+        val id = VersionId(UUID.randomUUID())
+        val roles = setOf(Role(VersionId(UUID.randomUUID()), "owner"), Role(VersionId(UUID.randomUUID()), "reviewer"))
+        val binary = BinaryValue(byteArrayOf())
+        val user = User(id, id.objectId, id, "Example", "user@example.invalid", 1, roles, binary, binary)
+        MVStoreByteStore(directory.resolve("roles.mv")).use { bytes ->
+            val store = bytes.timebillStore()
+            store.session().use { session ->
+                session.put(user)
+                session.commit()
+            }
+            val detached = store.session().use { it.get(id, User::class) }
+            assertEquals(user.name, detached.name)
+            assertFailsWith<IllegalStateException> { detached.roles.first() }
+            store.session().use { session ->
+                val loaded = session.get(id, User::class)
+                assertEquals(id, session.put(loaded))
+                assertEquals(roles, loaded.roles)
             }
         }
     }
@@ -146,19 +172,42 @@ class TimebillMigrationTest {
         assertEquals(6, migrateTimebill(source, destination))
         assertFailsWith<IllegalArgumentException> { migrateTimebill(source, destination) }
         MVStoreByteStore(destination).use { bytes ->
-            val store = bytes.timebillStore()
+            val reads = mutableListOf<VersionId>()
+            val counting = object : ByteStore by bytes {
+                override fun session(): ByteStoreSession {
+                    val delegate = bytes.session()
+                    return object : ByteStoreSession by delegate {
+                        override fun load(id: VersionId, partition: StorePartition) =
+                            delegate.load(id, partition).also { if (partition == StorePartition.Objects) reads += id }
+                    }
+                }
+            }
+            val store = counting.timebillStore()
             val layoutId = store.classRegistry.layoutFor(Workspace::class).id
             store.session().use { session ->
                 val workspace = session.findAllByLayout<Workspace>(layoutId).single().second
+                assertTrue(reads.isEmpty(), "Unexpected reads before traversal: $reads")
+                assertEquals(1, workspace.tasks.size)
+                assertTrue(reads.isEmpty(), "Unexpected reads before traversal: $reads")
+                assertEquals(workspace.id, session.put(workspace))
+                assertTrue(reads.all { it == workspace.id }, "Unexpected reads while saving: $reads")
+                reads.clear()
                 val task = workspace.tasks.single()
+                assertEquals(listOf(task.id), reads)
                 assertEquals(shared, workspace.sourceId)
                 assertEquals(workspace.sourceId, workspace.invoiceSeller.sourceId)
                 assertNotEquals(workspace.id.objectId, workspace.invoiceSeller.id.objectId)
+                assertEquals(listOf(task.id, workspace.invoiceSeller.id), reads)
                 assertEquals(shared, task.sourceId)
                 assertNotEquals(workspace.id.objectId, task.id.objectId)
                 assertEquals(workspace.id, task.workspaceId)
-                val project = workspace.customers.single().projects.single()
-                val day = project.timesheets.single().days.single()
+                val customer = workspace.customers.single()
+                assertEquals(customer.id, reads.last())
+                val project = customer.projects.single()
+                assertEquals(project.id, reads.last())
+                val timesheet = project.timesheets.single()
+                assertEquals(listOf(task.id, workspace.invoiceSeller.id, customer.id, project.id, timesheet.id), reads)
+                val day = timesheet.days.single()
                 assertSame(task, project.defaultTask)
                 assertSame(task, day.task)
                 assertEquals(75, day.totalMinutes)

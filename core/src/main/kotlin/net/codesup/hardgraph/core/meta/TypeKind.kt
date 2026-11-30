@@ -17,3 +17,6 @@ enum class TypeKind {
     /** Reference to the latest visible version of an object history. */
     SoftReferenceType
 }
+
+internal fun TypeKind?.isReferenceKind(): Boolean =
+    this == TypeKind.ReferenceType || this == TypeKind.SoftReferenceType

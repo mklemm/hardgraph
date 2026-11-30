@@ -16,6 +16,8 @@ import net.codesup.hardgraph.core.store.SchemaPublicationMode
 import net.codesup.hardgraph.core.store.ObjectStore
 import net.codesup.hardgraph.core.store.IndexKey
 import net.codesup.hardgraph.core.store.VersionId
+import net.codesup.hardgraph.core.store.objectStore
+
 import net.codesup.hardgraph.mvstore.MVStoreByteStore
 import net.codesup.hardgraph.timebill.model.Timesheet
 import org.junit.jupiter.api.DynamicTest.dynamicTest
@@ -290,6 +292,89 @@ class TimebillBenchmark {
         }
     }
 
+    @Test
+    fun lazyLoadingComparison() {
+        val file = directory.resolve("lazy-comparison.mv")
+        val ids = ArrayList<VersionId>(querySize)
+        fun open() = MVStoreByteStore(file, pageSplitSizeBytes = 16 * 1024)
+        open().use { bytes ->
+            insertGraphs(indexedTimebill(bytes), querySize, "Hardgraph-shared-seed", ids)
+        }
+        val keys = months.associateWith { IndexKey.text(it.toString()) }
+        repeat(6) { pair ->
+            val order = if (pair % 2 == 0) listOf(false, true) else listOf(true, false)
+            for (lazyReferences in order) open().use { bytes ->
+                val store = benchmarkStore(bytes, lazyReferences = lazyReferences)
+                val mode = if (lazyReferences) "lazy" else "eager"
+                queries("Hardgraph-$mode-pair${pair + 1}", ids, null,
+                    monthPass = { months -> store.session().use { session ->
+                        months.map { session.lookupIndex("month", keys.getValue(it)) }
+                    } },
+                    primaryPass = { revisions -> store.session().use { session ->
+                        revisions.map { id ->
+                            val sheet = session.get(id, Timesheet::class)
+                            sheet.number to sheet.days.sumOf { it.totalMinutes }
+                        }
+                    } })
+            }
+        }
+    }
+
+    @Test
+    fun lazyLoadingMaterializedMonthComparison() {
+        val file = directory.resolve("materialized-month.mv")
+        fun open() = MVStoreByteStore(file, pageSplitSizeBytes = 16 * 1024)
+        open().use { bytes ->
+            insertGraphs(indexedTimebill(bytes), querySize, "Hardgraph-shared-seed", null)
+        }
+        val order = months.shuffled(Random(54321))
+        val keys = order.map { IndexKey.text(it.toString()) }
+        val counts = (0 until querySize).groupingBy { months[it % months.size] }.eachCount()
+        val expected = order.map { month -> counts.getValue(month).let { it to it * 246 } }
+        repeat(6) { pair ->
+            val modes = if (pair % 2 == 0) listOf(false, true) else listOf(true, false)
+            for (lazyReferences in modes) open().use { bytes ->
+                val store = benchmarkStore(bytes, lazyReferences = lazyReferences)
+                var elapsed = 0L
+                repeat(4) { pass ->
+                    val (totals, time) = measureTimedValue {
+                        store.session().use { session ->
+                            keys.map { key ->
+                                val revisions = session.lookupIndex("month", key)
+                                revisions.size to revisions.sumOf { id ->
+                                    session.get(id, Timesheet::class).days.sumOf { it.totalMinutes }
+                                }
+                            }
+                        }
+                    }
+                    assertEquals(expected, totals)
+                    if (pass > 0) elapsed += time.inWholeNanoseconds
+                }
+                val mode = if (lazyReferences) "lazy" else "eager"
+                report("Hardgraph-$mode-pair${pair + 1}", querySize, "materialized-month", 3 * keys.size, elapsed)
+            }
+        }
+    }
+
+    @Test
+    fun lazyLoadingInsertComparison() {
+        repeat(5) { pair ->
+            val order = if (pair % 2 == 0) listOf(false, true) else listOf(true, false)
+            for (lazyReferences in order) {
+                val mode = if (lazyReferences) "lazy" else "eager"
+                val file = directory.resolve("insert-$mode-${pair + 1}.mv")
+                MVStoreByteStore(file, pageSplitSizeBytes = 16 * 1024).use { bytes ->
+                    val store = indexedTimebill(bytes, lazyReferences = lazyReferences)
+                    insertGraphs(store, querySize, "Hardgraph-$mode-pair${pair + 1}", null)
+                    store.session().use { session ->
+                        assertEquals(querySize, months.sumOf { session.lookupIndex("month", IndexKey.text(it.toString())).size })
+                    }
+                }
+                Files.delete(file)
+            }
+        }
+    }
+
     /** Counts forces on the database file during insertion, excluding schema setup and close. */
     private fun verifyForces(file: Path, expectedForcesPerBatch: Int?, count: Int, insert: () -> Unit) {
         if (expectedForcesPerBatch == null) return insert()
@@ -331,15 +416,25 @@ class TimebillBenchmark {
         for (policy in policies.asReversed()) compare(100_000, policy, jpaFirst = true)
     }
 
-    private fun indexedTimebill(bytes: MVStoreByteStore, publishSchema: Boolean = true, mode: SchemaPublicationMode? = null): ObjectStore {
-        val provider = ProviderId("timebill.benchmark.month")
-        val store = bytes.timebillStore(mode ?: SchemaPublicationMode.Automatic) {
-            indexProvider(provider, Timesheet::class, ProviderId("yyyy-MM")) {
-                listOf(IndexKey.text(YearMonth.of(it.year, it.monthInYear).toString()))
-            }
+    private val monthProvider = ProviderId("timebill.benchmark.month")
+
+    private fun benchmarkStore(
+        bytes: MVStoreByteStore, mode: SchemaPublicationMode = SchemaPublicationMode.Automatic,
+        lazyReferences: Boolean = true,
+    ): ObjectStore = bytes.objectStore(mode) {
+        registerTimebillModel(lazyReferences = lazyReferences)
+        indexProvider(monthProvider, Timesheet::class, ProviderId("yyyy-MM")) {
+            listOf(IndexKey.text(YearMonth.of(it.year, it.monthInYear).toString()))
         }
+    }
+
+    private fun indexedTimebill(
+        bytes: MVStoreByteStore, publishSchema: Boolean = true, mode: SchemaPublicationMode? = null,
+        lazyReferences: Boolean = true,
+    ): ObjectStore {
+        val store = benchmarkStore(bytes, mode ?: SchemaPublicationMode.Automatic, lazyReferences)
         if (publishSchema) store.publishSchema()
-        store.createIndex("month", provider)
+        store.createIndex("month", monthProvider)
         return store
     }
 

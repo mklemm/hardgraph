@@ -68,7 +68,8 @@ class JtaObjectStore @JvmOverloads constructor(
             return enlisted.session
         }
 
-        val resource = EnlistedResource(service.byteStore, service.session())
+        val serverSession = service.session()
+        val resource = EnlistedResource(service.byteStore, serverSession)
         val managed = object : ForwardingSession() {
             private fun checkOwner() {
                 check(transactionRegistry.transactionKey == transactionKey) { "The owning JTA transaction must be active" }
@@ -116,7 +117,10 @@ class JtaObjectStore @JvmOverloads constructor(
 
         try {
             transactionRegistry.registerInterposedSynchronization(object : Synchronization {
-                override fun beforeCompletion() = Unit
+                override fun beforeCompletion() {
+                    // A lazy getter can fail after the session call that returned its owner.
+                    if (serverSession.isRollbackOnly) transaction.setRollbackOnly()
+                }
                 override fun afterCompletion(status: Int) = resource.close()
             })
             check(transaction.enlistResource(wrapResource?.invoke(resource) ?: resource)) { "JTA transaction refused the Hardgraph resource" }

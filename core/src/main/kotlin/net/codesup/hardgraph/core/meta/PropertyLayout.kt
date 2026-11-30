@@ -49,6 +49,8 @@ class PropertyLayout<P : Any, T : Any>(
     /** Versioned supplier contract selected by this exact property declaration. */
     val defaultSupplierId: ProviderId? = null,
 ) {
+    internal var lazyRead: Boolean = false
+
     /**
      * Builds a property layout from its reflected declaration and resolved wire [type].
      *
@@ -62,9 +64,13 @@ class PropertyLayout<P : Any, T : Any>(
                 localId: UUID = UUID.randomUUID(), previousName: String? = null) :
         this(prop, TypeRefLayout(type), declaredType, localId = localId, previousName = previousName)
 
-    internal constructor(prop: KProperty1<P, T?>, stored: StoredPropertyLayout, supplier: (() -> Any?)? = null) :
+    internal constructor(
+        prop: KProperty1<P, T?>, stored: StoredPropertyLayout, supplier: (() -> Any?)? = null, lazyRead: Boolean = false,
+    ) :
         this(prop, TypeRefLayout(stored.type.toTypeRef()), stored.declaredType, stored.visibility, stored.isVar, stored.localId, stored.previousName, stored.name,
-            stored.hasDeclaredDefault, stored.transientDefault, supplier, stored.defaultSupplierId)
+            stored.hasDeclaredDefault, stored.transientDefault, supplier, stored.defaultSupplierId) {
+        this.lazyRead = lazyRead
+    }
 
     init {
         require((transientDefault == TransientDefault.Supplied) == (defaultSupplierId != null) &&

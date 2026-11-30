@@ -121,6 +121,7 @@ class ObjectStore internal constructor(
             partition,
             cacheSessionReads = true,
             publishedSchema = publishedSchema,
+            storeIdentity = byteStore,
         )
         return ServerSession(this, codecContext, storeSession)
     }

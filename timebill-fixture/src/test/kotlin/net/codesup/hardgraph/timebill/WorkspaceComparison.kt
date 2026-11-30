@@ -12,6 +12,7 @@ import java.lang.reflect.Field
 import java.nio.file.Path
 import java.util.IdentityHashMap
 import kotlin.test.*
+import kotlin.reflect.full.memberProperties
 import net.codesup.hardgraph.core.Session
 import net.codesup.hardgraph.core.meta.Identifiable
 import net.codesup.hardgraph.core.store.VersionId
@@ -56,18 +57,16 @@ private class MappedProperties(private val em: EntityManager, private val sessio
                 return
             }
         }
+        val properties = actual::class.memberProperties.associateBy { it.name }
+
         for (attribute in type.attributes) {
             val name = attribute.name
             val field = attribute.javaMember as Field
             field.trySetAccessible()
             val value = field.get(expected)
-            val modelField = when {
-                name == "id" -> actual.javaClass.getDeclaredField("sourceId")
-                else -> actual.javaClass.declaredFields.singleOrNull { it.name == name }
-                    ?: actual.javaClass.getDeclaredField(name + "Id")
-            }
-            modelField.trySetAccessible()
-            val stored = modelField.get(actual)
+            val property = if (name == "id") properties.getValue("sourceId")
+                else properties[name] ?: properties.getValue(name + "Id")
+            val stored = property.getter.call(actual)
             val location = "$path.$name"
             if (attribute is PluralAttribute<*, *, *>) {
                 compareCollection(attribute, value as Collection<*>, assertIs<Collection<*>>(stored, location), location)

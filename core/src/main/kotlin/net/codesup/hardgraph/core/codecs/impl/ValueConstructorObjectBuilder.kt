@@ -24,14 +24,27 @@ class ValueConstructorObjectBuilder<P : Any>(
 ) : PropertyObjectBuilder<P>() {
     private val propertyValues = mutableMapOf<KParameter, Any?>()
 
-    override fun populate(property: KProperty1<in P, *>, value: Any?) {
-        val name = property.name
-        val parameter = requireNotNull(constructor.parameters.find { it.name == name }) {
-            "No constructor parameter for property $name on ${classLayout.kClass.qualifiedName}"
-        }
-        propertyValues[parameter] = value
+    private val deferred = mutableMapOf<KParameter, DeferredReference<*>>()
+    private val hydration by lazy { LazyHydration.forClass(classLayout.kClass) }
+
+    internal fun supportsDeferred(name: String) = hydration?.supports(name) == true
+
+    internal fun defer(property: KProperty1<in P, *>, slot: DeferredReference<*>) {
+        deferred[parameter(property)] = slot
     }
 
-    override fun build(): P = constructor.callBy(propertyValues)
+    private fun parameter(property: KProperty1<in P, *>): KParameter {
+        val name = property.name
+        return requireNotNull(constructor.parameters.find { it.name == name }) {
+            "No constructor parameter for property $name on ${classLayout.kClass.qualifiedName}"
+        }
+    }
+
+    override fun populate(property: KProperty1<in P, *>, value: Any?) {
+        propertyValues[parameter(property)] = value
+    }
+
+    override fun build(): P = if (deferred.isEmpty()) constructor.callBy(propertyValues)
+        else checkNotNull(hydration).construct(constructor, propertyValues, deferred)
 
 }

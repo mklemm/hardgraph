@@ -17,6 +17,8 @@ dependencies {
 }
 
 // Reuse the immutable fixture model without deploying its JPA persistence unit.
+enhanceTimebill(sourceSets.main.get(), "compileKotlin")
+
 kotlin.sourceSets.main {
     kotlin.srcDir("../timebill-common/src/main/kotlin")
     kotlin.srcDir(project(":timebill-fixture").file("src/testFixtures/kotlin"))

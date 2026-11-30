@@ -85,7 +85,30 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
         set(value) { edge.typeKind = value }
 
     /** Stores the target's history ID and resolves it to the latest visible revision when reading. */
-    fun softReference() = edge.softReference()
+    fun softReference() = softReference(false)
+    /** Selects the latest visible revision during owner decoding. Optionally defers fetching it. */
+    fun softReference(lazy: Boolean) {
+        edge.softReference()
+        lazyRead = lazy
+    }
+
+    /** Stores and retains the exact target revision. Optionally defers fetching it. */
+    fun hardReference(lazy: Boolean = false) {
+        edge.hardReference()
+        lazyRead = lazy
+    }
+
+    /** Stores the payload inline and decodes it with the owner. */
+    fun inlineValue() {
+        edge.inlineValue()
+        lazyRead = false
+    }
+
+    internal var lazyRead = false
+        private set
+
+    /** Defer a reference, or the reference elements of an inline List or Set, without changing its wire kind. */
+    fun lazyResolution() { lazyRead = true }
 
     /** Shorthand for configuring a kind at a nested argument path. */
     fun kind(kind: TypeKind, vararg path: Int) = edge.kind(kind, *path)
@@ -134,6 +157,7 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
         return PropertyLayout(property, TypeRefLayout(ref), declaration, localId = stored?.localId ?: newLocalId,
             previousName = previousName ?: stored?.previousName, hasDeclaredDefault = hasDefault,
             transientDefault = policy, defaultSupplierId = provider, defaultSupplier = provider?.let(classRegistryBuilder::resolveTransientDefault))
+            .also { it.lazyRead = lazyRead }
     }
 }
 

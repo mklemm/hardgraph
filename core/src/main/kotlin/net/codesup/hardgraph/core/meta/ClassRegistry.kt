@@ -20,12 +20,15 @@ import net.codesup.hardgraph.core.store.VersionId
 import net.codesup.hardgraph.core.codecs.CodecRegistry
 import net.codesup.hardgraph.core.codecs.CodecRegistryBuilder
 import net.codesup.hardgraph.core.codecs.impl.resolvePropertyFields
+import net.codesup.hardgraph.core.codecs.impl.ValueConstructorObjectBuilderFactory
+import net.codesup.hardgraph.core.codecs.impl.LazyHydration
 import net.codesup.hardgraph.core.codecs.impl.PrimitiveCodecs
 import kotlin.reflect.KType
 import kotlin.reflect.KVariance
 import kotlin.reflect.KTypeParameter
 import kotlin.reflect.KClass
 import kotlin.reflect.full.isSubclassOf
+import kotlin.reflect.jvm.jvmErasure
 
 /**
  * Resolves JVM classes to current write layouts and exact stored revision IDs to read layouts,
@@ -120,7 +123,29 @@ class ClassRegistry internal constructor(
         lazy { deferred.value.also(::validateReadFields) }
     }
 
+    private val lazyProperties = classes.flatMap { layout ->
+        layout.propertyLayouts.filter { it.lazyRead }.map { PropertyId(layout.id.objectId, it.localId) }
+    }.toSet()
+
+    internal fun isLazyProperty(layout: ClassLayout<*>, property: PropertyLayout<*, *>): Boolean =
+        property.lazyRead || lazyProperties.isNotEmpty() &&
+            (PropertyId(layout.id.objectId, property.localId) in lazyProperties ||
+                descriptor(layout.id).propertyOrder.any { it.localId == property.localId && it in lazyProperties })
+
     init {
+        for (layout in classes) for (property in layout.propertyLayouts.filter { it.lazyRead }) {
+            val direct = property.type.typeKind.isReferenceKind() &&
+                layout.objectBuilderFactory is ValueConstructorObjectBuilderFactory<*> &&
+                LazyHydration.forClass(layout.kClass)?.supports(property.prop.name) == true
+            val elements = property.type.typeKind == TypeKind.ValueType &&
+                property.prop.returnType.jvmErasure in setOf(List::class, Set::class) &&
+                property.type.arguments.singleOrNull()?.typeKind.isReferenceKind()
+            require(property.transientDefault == null && !property.isVar &&
+                layout.payloadEncoding == PayloadEncoding.OrderedProperties &&
+                layout.codecFactory.usesPropertyBuilder && (direct || elements)) {
+                "Cannot lazily hydrate ${layout.kClass.java.name}.${property.prop.name}: expected an enhanced reference or a List/Set of references"
+            }
+        }
         val transientIds = classes.flatMap { layout ->
             layout.propertyLayouts.filter { it.transientDefault != null }.map { PropertyId(layout.id.objectId, it.localId) }
         }.toSet()

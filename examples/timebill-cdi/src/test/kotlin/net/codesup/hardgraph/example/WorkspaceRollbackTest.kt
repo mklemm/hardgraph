@@ -50,6 +50,9 @@ class WorkspaceRollbackTest {
                     Thread.sleep(250)
                 }
 
+                val lazy = request("rollback-test/lazy")
+                assertEquals(200, lazy.statusCode(), log.readText().takeLast(8000))
+                assertEquals("tasks=3 tasksDeferred=true sellerDeferred=true", lazy.body())
                 val failure = request("rollback-test", post = true)
                 assertEquals(409, failure.statusCode(), log.readText().takeLast(8000))
                 val verification = request("rollback-test/${failure.body()}")

@@ -390,7 +390,8 @@ class ClassLayoutBuilder<T : Any> internal constructor(
         return ClassLayout(
             historical.id, kClass, historical.layout.kind, historical.layout.payloadEncoding, historical.layout.inlineTypeTag, emptyList(),
             configuredCodec, builderFactory, manager, null, classKind = stored.classKind, modality = stored.modality,
-        ).historicalLayout(historical, bindingNames, registryBuilder::resolveTransientDefault)
+        ).historicalLayout(historical, bindingNames, registryBuilder::resolveTransientDefault,
+            properties.filterValues { it.lazyRead }.keys.mapTo(mutableSetOf()) { it.name })
     }
 
     private fun writeCodecFactory(): CodecFactory<T> {

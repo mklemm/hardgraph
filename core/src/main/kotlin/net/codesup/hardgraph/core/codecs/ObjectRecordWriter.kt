@@ -153,6 +153,18 @@ internal class ObjectRecordWriter(
         return StoredObject(type, bytes.toByteArray(), hardReferences = references)
     }
 
+    internal fun <T : Any> validateReference(id: VersionId, binding: CodecArgument<T>): Boolean {
+        val type = cyclicRecords?.get(id)?.type ?: storeSession.probeType(id, partition) ?: return false
+        require(type.matchesReference(resolver.forRuntimeId(binding, type.typeId).storedType())) {
+            "Object $id is already stored with incompatible type metadata"
+        }
+        if (schemaChanges.explicit) {
+            schemaChanges.collect(binding.classLayout())
+            binding.type.arguments.forEach(schemaChanges::collectType)
+        }
+        return true
+    }
+
     internal fun <T : Any> storeOrReferenceChecked(context: CodecContext, value: Any, binding: CodecArgument<T>): VersionId {
         activeReference(value, binding.storedType())?.let { return it }
         // Layout versions are immutable and their record IDs are known across sessions.
@@ -161,13 +173,6 @@ internal class ObjectRecordWriter(
         } else {
             writtenObjectIds[value] ?: binding.classLayout().identityManager.obtainId(binding.codec.valueClass.cast(value))
         }
-        val type = cyclicRecords?.get(id)?.type ?: storeSession.probeType(id, partition)
-            ?: return storeChecked(context, value, binding)
-        require(type.matchesReference(resolver.forRuntimeId(binding, type.typeId).storedType())) { "Object $id is already stored with incompatible type metadata" }
-        if (schemaChanges.explicit) {
-            schemaChanges.collect(binding.classLayout())
-            binding.type.arguments.forEach(schemaChanges::collectType)
-        }
-        return id
+        return if (validateReference(id, binding)) id else storeChecked(context, value, binding)
     }
 }

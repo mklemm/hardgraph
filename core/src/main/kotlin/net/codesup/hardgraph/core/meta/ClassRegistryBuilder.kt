@@ -434,7 +434,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         }
     }
 
-    private fun availableClass(name: String): KClass<*>? = try {
+    private fun availableClass(name: String): KClass<*>? = classes.keys.firstOrNull { it.java.name == name } ?: try {
         Class.forName(name, false, javaClass.classLoader).kotlin
     } catch (_: ClassNotFoundException) {
         null

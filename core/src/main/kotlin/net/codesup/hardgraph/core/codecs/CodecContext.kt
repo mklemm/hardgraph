@@ -30,12 +30,26 @@ class CodecContext internal constructor(
     cacheSessionReads: Boolean = false,
     publishedSchema: PublishedSchema? = null,
     includeSealedSubtypes: Boolean = false,
+    internal val storeIdentity: Any = storeSession,
 ) {
 
     internal fun <T> withInlineValue(value: Any, encode: () -> T): T = writer.withInlineValue(value, encode)
 
     internal val schemaChanges = PendingSchemaChanges(classRegistry, partition, publishedSchema, includeSealedSubtypes)
 
+    internal var closed = false
+        private set
+
+    internal fun closeReads() {
+        closed = true
+        readCache.clear()
+    }
+
+    internal fun <T : Any> validateReference(id: VersionId, argument: CodecArgument<T>): Boolean =
+        writer.validateReference(id, argument)
+
+    // Internal read contexts such as index backfill can decode eagerly without retaining all scanned objects.
+    internal val supportsDeferredReferences = cacheSessionReads && partition == StorePartition.Objects
     internal val readCache = SessionReadCache(cacheSessionReads)
     private val resolver = CodecArgumentResolver(classRegistry, codecRegistry) { readCache.hasScope }
     private val reader = ObjectRecordReader(classRegistry, resolver, storeSession, partition, readCache)
@@ -126,6 +140,10 @@ class CodecContext internal constructor(
 
     internal fun <T : Any> loadReference(id: VersionId, declared: CodecArgument<T>): T =
         reader.loadReference(this, id, declared)
+
+    internal fun markReadFailure(failure: Throwable) {
+        storeSession.rollbackOnly.mark(failure)
+    }
 
     internal fun requireLatestId(objectId: UUID): VersionId = reader.requireLatestId(objectId)
 

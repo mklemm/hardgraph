@@ -66,10 +66,13 @@ class ServerSession internal constructor(
             runCatching { rollback() }.exceptionOrNull()?.let(failure::addSuppressed)
             throw failure
         }
-        storeSession.commit()
+        try {
+            storeSession.commit()
+        } finally {
+            codecContext.closeReads()
+        }
         service.rememberCommittedLayouts(published)
         codecContext.schemaChanges.clear()
-        codecContext.readCache.clear()
     }
 
     override fun lookupIndex(name: String, key: IndexKey): List<VersionId> {
@@ -96,7 +99,7 @@ class ServerSession internal constructor(
         try {
             storeSession.rollback()
         } finally {
-            codecContext.readCache.clear()
+            codecContext.closeReads()
             codecContext.schemaChanges.clear()
         }
     }
@@ -143,7 +146,7 @@ class ServerSession internal constructor(
             storeSession.close()
         } finally {
             codecContext.schemaChanges.clear()
-            codecContext.readCache.clear()
+            codecContext.closeReads()
         }
     }
 

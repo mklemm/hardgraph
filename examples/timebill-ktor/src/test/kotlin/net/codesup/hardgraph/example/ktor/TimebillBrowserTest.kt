@@ -54,6 +54,19 @@ class TimebillBrowserTest {
     }
 
     @Test
+    fun workspaceListCountsTasksWithoutLoadingThem(@TempDir directory: Path) {
+        LocalTimebillStore(directory.resolve("lazy.mv")).use { store ->
+            val workspace = store.transaction {
+                val id = lookupIndex("workspaces", IndexKey.text("all")).first()
+                get(id, Workspace::class)
+            }
+            assertEquals(3, workspace.tasks.size)
+            assertFailsWith<IllegalStateException> { workspace.tasks.first() }
+            assertFailsWith<IllegalStateException> { workspace.invoiceSeller }
+        }
+    }
+
+    @Test
     fun failedWriteRollsBackWorkspaceAndIndex(@TempDir directory: Path) {
         LocalTimebillStore(directory.resolve("browser.mv")).use { store ->
             val workspace = sampleWorkspace()
