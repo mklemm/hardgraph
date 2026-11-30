@@ -1,6 +1,30 @@
 # Hardgraph
 
-Hardgraph is an embedded object store written in Kotlin for the JVM. Applications register reference classes and inline value types, persist object graphs in an H2 MVStore file, and retrieve exact revisions by `VersionId` or the latest revision by history UUID in explicit transactions. The binary codec uses registered class layouts to interpret payloads. The broader design for graph updates, revision history, indexing, and distribution is described in the [English concept](CONCEPT.md) and the [German original](CONCEPT_de.md).
+A schema-aware, versioned object graph database for the JVM. Native persistence of typed domain objects, explicit reference semantics, compact binary storage and enterprise-grade transaction integration.
+
+## Motivation
+Why should anyone need another NoSQL database system?
+
+Most existing NoSQL databases are pure key-value stores with few
+relations to object orientedness.
+In most cases, they support storing an entire serialized object graph,
+but this will end up in a blob, which causes all objects to lose their identity. There won't be a way to query them individually, nor will nodes in the graph be able to evolve independently.
+
+Hardgraph changes that by storing and versioning the edges of the graph as well as the nodes. References are preserved, object identity is tracked beyond the store, instances can be shared, and deletion keeps track of object usage by reference
+counting and garbage collection.
+
+Mapping an object model to a persistent data store has always been challenging.
+Solutions like ORM have emerged, but they always needed lots of metadata ro be supplied
+and there was the "impedance mismatch" between the way programmers
+work with objects and databases deal wirh table-oriented data.
+
+Hardgraph strives to bring these worlds closer togehter by combining what users would expect from a database - transactions, indexes, queries
+with the way objects are treated in memory: References, object identity and lifecycle, Value Types, Model Evolution etc.
+Plus, it is targeted specifically at areas where ORM is outdated: Hardgraphs default programming
+model is ideal for Kotlin development: It is based on immutable classes with
+an initializing primary constructor. It supports an append-only approach to data management with versioning both
+the schema and live data. And it tries to mnimize the amount of user-supplied metadata, for which it
+provides a builder DSL rather than annotations or mapping files.
 
 ## Modules
 
