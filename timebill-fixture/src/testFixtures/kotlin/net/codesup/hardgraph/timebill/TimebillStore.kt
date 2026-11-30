@@ -23,26 +23,26 @@ fun ByteStore.timebillStore(publicationMode: SchemaPublicationMode, configure: C
 /** Registers the immutable Timebill entities, inline values and their codecs. */
 fun ClassRegistryBuilder.registerTimebillModel(lazyReferences: Boolean = true) {
     referenceClass<Workspace> {
-        property(Workspace::invoiceSeller) { if (lazyReferences) lazyResolution() }
-        property(Workspace::customers) { if (lazyReferences) lazyResolution() }
-        property(Workspace::tasks) { if (lazyReferences) lazyResolution() }
-        property(Workspace::users) { if (lazyReferences) lazyResolution() }
+        property(Workspace::invoiceSeller) { lazyResolution(lazyReferences) }
+        property(Workspace::customers) { lazyResolution(lazyReferences) }
+        property(Workspace::tasks) { lazyResolution(lazyReferences) }
+        property(Workspace::users) { lazyResolution(lazyReferences) }
     }
     referenceClass<Customer> {
-        property(Customer::invoiceBuyer) { if (lazyReferences) lazyResolution() }
-        property(Customer::projects) { if (lazyReferences) lazyResolution() }
+        property(Customer::invoiceBuyer) { lazyResolution(lazyReferences) }
+        property(Customer::projects) { lazyResolution(lazyReferences) }
     }
     referenceClass<Project> {
-        property(Project::defaultTask) { if (lazyReferences) lazyResolution() }
-        property(Project::timesheets) { if (lazyReferences) lazyResolution() }
+        property(Project::defaultTask) { lazyResolution(lazyReferences) }
+        property(Project::timesheets) { lazyResolution(lazyReferences) }
     }
-    referenceClass<Timesheet> { property(Timesheet::baselines) { if (lazyReferences) lazyResolution() } }
-    referenceClass<TimesheetBaseline> { property(TimesheetBaseline::approvals) { if (lazyReferences) lazyResolution() } }
-    referenceClass<TimesheetApproval> { property(TimesheetApproval::user) { if (lazyReferences) lazyResolution() } }
-    referenceClass<User> { property(User::roles) { if (lazyReferences) lazyResolution() } }
-    referenceClass<MailCertificate> { property(MailCertificate::workspace) { if (lazyReferences) lazyResolution() } }
+    referenceClass<Timesheet> { property(Timesheet::baselines) { lazyResolution(lazyReferences) } }
+    referenceClass<TimesheetBaseline> { property(TimesheetBaseline::approvals) { lazyResolution(lazyReferences) } }
+    referenceClass<TimesheetApproval> { property(TimesheetApproval::user) { lazyResolution(lazyReferences) } }
+    referenceClass<User> { property(User::roles) { lazyResolution(lazyReferences) } }
+    referenceClass<MailCertificate> { property(MailCertificate::workspace) { lazyResolution(lazyReferences) } }
     referenceClass<InvoiceMailJob>()
-    valueClass(Day::class) { property(Day::task) { if (lazyReferences) lazyResolution() } }
+    valueClass(Day::class) { property(Day::task) { lazyResolution(lazyReferences) } }
     valueClasses(Address::class, DayBaseline::class, InvoiceMailState::class)
     type<BinaryValue> { readAlias("net.codesup.hardgraph.timebill.model.BinaryValue", simpleCodecFormatVersion = 1u) }
 }

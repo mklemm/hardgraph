@@ -9,6 +9,7 @@ plugins {
 }
 
 dependencies {
+    implementation(libs.kotlinLogging)
     api(project(":core"))
     api(libs.jakartaTransaction)
 

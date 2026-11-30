@@ -12,6 +12,12 @@ Open **Store overview** to see committed counts across the whole store. It count
 
 Use `-PhttpPort=8081` for a different port and `-PstoreFile=/absolute/path/to/demo.mv` for a persistent file outside the build directory. The default file is `examples/timebill-web/build/demo/timebill.mv`. Gradle clean removes that default file. For deployment to an existing Payara Micro instance, build the WAR with `./gradlew :examples:timebill-web:war` and set the JVM property `hardgraph.file` to the desired database path.
 
+## Logging
+
+Hardgraph logs at INFO by default. Add `-PhardgraphLogLevel=DEBUG` or `-PhardgraphLogLevel=TRACE` to the Gradle launch command to enable session and metadata logs or individual record operations. These settings change only the Hardgraph logger category.
+
+For standalone launches, copy the [example JUL configuration](../timebill-common/logging.properties) and set `net.codesup.hardgraph.level` to `FINE` for DEBUG or `FINEST` for TRACE. Pass `--logProperties /path/to/logging.properties` when launching Payara Micro directly.
+
 ## Startup and transaction ownership
 
 - [StoreStartup](src/main/kotlin/net/codesup/hardgraph/example/StoreStartup.kt) is an eager singleton EJB. It calls `ObjectStoreBootstrap.open(path)` to discover the runtime-only MVStore provider, applies the shared `registerTimebillModel()` DSL, publishes the schema, and prepares the workspace index. It binds Hardgraph to Payara's transaction manager and synchronization registry and closes the store at undeployment.

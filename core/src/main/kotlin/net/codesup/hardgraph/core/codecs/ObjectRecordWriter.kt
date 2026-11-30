@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.core.codecs
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import net.codesup.hardgraph.core.meta.ClassRegistry
 import net.codesup.hardgraph.core.meta.storedObjectClass
 import net.codesup.hardgraph.core.meta.persistent.StoredClassLayout
@@ -13,6 +14,8 @@ import net.codesup.hardgraph.core.stream.StreamDataSink
 import java.io.ByteArrayOutputStream
 import java.util.IdentityHashMap
 import kotlin.reflect.full.cast
+
+private val logger = KotlinLogging.logger("net.codesup.hardgraph.records")
 
 internal class ObjectRecordWriter(
     private val classRegistry: ClassRegistry,
@@ -99,6 +102,7 @@ internal class ObjectRecordWriter(
                 return@graphWrite existing
             }
             val objectId = id ?: layout.identityManager.obtainId(value)
+            logger.trace { "Store record $objectId in $partition with layout ${type.typeId}" }
             val root = encoding.isEmpty()
             check(reservedIds.add(objectId)) { "Distinct in-progress objects claim revision $objectId" }
             encoding[value] = Reservation(objectId, type)

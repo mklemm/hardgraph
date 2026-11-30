@@ -1,0 +1,7 @@
+# Direct references need enhanced getters. Inline collections use lazy elements.
+net.codesup.hardgraph.timebill.model.Customer#invoiceBuyer
+net.codesup.hardgraph.timebill.model.Day#task
+net.codesup.hardgraph.timebill.model.MailCertificate#workspace
+net.codesup.hardgraph.timebill.model.Project#defaultTask
+net.codesup.hardgraph.timebill.model.TimesheetApproval#user
+net.codesup.hardgraph.timebill.model.Workspace#invoiceSeller

@@ -12,6 +12,7 @@ dependencies {
     implementation(project(":jta")) { exclude(group = "jakarta.transaction", module = "jakarta.transaction-api") }
     implementation(project(":maintenance"))
     runtimeOnly(project(":mvstore"))
+    runtimeOnly(libs.slf4jJul)
     compileOnly("jakarta.platform:jakarta.jakartaee-api:11.0.0")
     payaraMicro("fish.payara.extras:payara-micro:7.2026.10") { isTransitive = false }
 }
@@ -28,13 +29,17 @@ kotlin.sourceSets.main {
 
 tasks.war { webAppDirectory.set(file("../timebill-common/src/main/webapp")) }
 
+val loggingConfig = timebillLogging()
 tasks.register<Exec>("runPayara") {
+    val config = loggingConfig.flatMap { it.destinationFile }
+    inputs.file(config)
     group = "application"
     description = "Serves the Hardgraph schema browser with Payara Micro."
     dependsOn(tasks.war)
     // Launch as an executable JAR so the JVM honors Payara's manifest module-access options.
     val file = providers.gradleProperty("storeFile").getOrElse(layout.buildDirectory.file("demo/timebill.mv").get().asFile.absolutePath)
     commandLine(File(System.getProperty("java.home"), "bin/java"), "-Dhardgraph.file=$file", "-jar", payaraMicro.singleFile.absolutePath, "--nocluster", "--contextroot", "/",
+        "--logProperties", config.get().asFile.absolutePath,
         "--port", providers.gradleProperty("httpPort").getOrElse("8080"),
         "--deploy", tasks.war.get().archiveFile.get().asFile.absolutePath)
 }

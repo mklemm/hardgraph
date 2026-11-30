@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.jta
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import jakarta.transaction.Status
 import jakarta.transaction.Synchronization
 import jakarta.transaction.Transaction
@@ -20,6 +21,8 @@ import net.codesup.hardgraph.core.meta.TypeRef
 import net.codesup.hardgraph.core.store.VersionId
 import javax.transaction.xa.XAResource
 import kotlin.reflect.KClass
+
+private val logger = KotlinLogging.logger("net.codesup.hardgraph.jta")
 
 /**
  * Binds Hardgraph sessions to an ambient Jakarta transaction. Recoverable stores also support two-phase completion.
@@ -98,6 +101,7 @@ class JtaObjectStore @JvmOverloads constructor(
                 try {
                     return block()
                 } catch (failure: Throwable) {
+                    if (!serverSession.isRollbackOnly) logger.error(failure) { "JTA session block failed" }
                     runCatching { transaction.setRollbackOnly() }.exceptionOrNull()?.let(failure::addSuppressed)
                     throw failure
                 }
@@ -126,6 +130,7 @@ class JtaObjectStore @JvmOverloads constructor(
             check(transaction.enlistResource(wrapResource?.invoke(resource) ?: resource)) { "JTA transaction refused the Hardgraph resource" }
             transactionRegistry.putResource(sessionKey, EnlistedSession(service, managed))
         } catch (failure: Exception) {
+            logger.error(failure) { "Could not enlist Hardgraph in the JTA transaction" }
             runCatching { transaction.setRollbackOnly() }.exceptionOrNull()?.let(failure::addSuppressed)
             runCatching { resource.close() }.exceptionOrNull()?.let(failure::addSuppressed)
             throw failure

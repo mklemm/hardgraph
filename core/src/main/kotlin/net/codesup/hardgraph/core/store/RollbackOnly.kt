@@ -5,8 +5,11 @@
 
 package net.codesup.hardgraph.core.store
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import java.nio.BufferUnderflowException
 import net.codesup.hardgraph.core.InvalidRecordLengthException
+
+private val logger = KotlinLogging.logger("net.codesup.hardgraph.transaction")
 
 /** Tracks an application rollback request and retains the first failure requiring rollback. */
 class RollbackOnly {
@@ -24,7 +27,10 @@ class RollbackOnly {
     }
 
     internal fun mark(failure: Throwable) {
-        if (cause == null) cause = failure
+        if (cause == null) {
+            cause = failure
+            logger.error(failure) { "Transaction marked rollback-only after a failure" }
+        }
     }
 
     internal inline fun <T> graphWrite(action: () -> T): T {

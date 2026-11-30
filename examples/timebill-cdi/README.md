@@ -14,6 +14,12 @@ Open [the browser](http://localhost:8080/) to browse schema revisions, render st
 
 To deploy separately, build the WAR with `./gradlew :examples:timebill-cdi:war` and set the JVM property `hardgraph.file` on the target Payara instance.
 
+## Logging
+
+Hardgraph logs at INFO by default. Add `-PhardgraphLogLevel=DEBUG` or `-PhardgraphLogLevel=TRACE` to the Gradle launch command to enable session and metadata logs or individual record operations. These settings change only the Hardgraph logger category.
+
+For standalone launches, copy the [example JUL configuration](../timebill-common/logging.properties) and set `net.codesup.hardgraph.level` to `FINE` for DEBUG or `FINEST` for TRACE. Pass `--logProperties /path/to/logging.properties` when launching Payara Micro directly.
+
 ## Rollback integration test
 
 Run `./gradlew :examples:timebill-cdi:test` to deploy a test WAR on Payara Micro with a temporary store. A test-only REST resource writes a workspace, checks that its revision and index entry are visible, and throws a runtime exception. A second HTTP request checks both in a new transaction. The regular WAR excludes the test resource.

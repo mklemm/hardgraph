@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.core.store
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.UUID
 import net.codesup.hardgraph.core.Session
 import net.codesup.hardgraph.core.SessionAccess
@@ -14,6 +15,8 @@ import net.codesup.hardgraph.core.meta.TypeRef
 import net.codesup.hardgraph.core.meta.storedObjectClass
 import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
+
+private val logger = KotlinLogging.logger("net.codesup.hardgraph.transaction")
 
 /**
  * Reads and writes object revisions in one byte-store transaction and commits pending schema
@@ -37,6 +40,7 @@ class ServerSession internal constructor(
         val result = try {
             session.block()
         } catch (failure: Throwable) {
+            storeSession.rollbackOnly.mark(failure)
             runCatching { session.rollback() }.exceptionOrNull()?.let(failure::addSuppressed)
             throw failure
         }
@@ -54,7 +58,9 @@ class ServerSession internal constructor(
         return use {
             tx.rollbackOnly.checkCommit(::rollback)
             service.publishPendingLayouts(codecContext, tx)
-            tx.prepare(id)
+            tx.prepare(id).also { prepared ->
+                logger.debug { "Completed session prepare for branch $id (prepared=$prepared)" }
+            }
         }
     }
 
@@ -63,14 +69,19 @@ class ServerSession internal constructor(
         val published = try {
             service.publishPendingLayouts(codecContext, storeSession)
         } catch (failure: Throwable) {
+            storeSession.rollbackOnly.mark(failure)
             runCatching { rollback() }.exceptionOrNull()?.let(failure::addSuppressed)
             throw failure
         }
         try {
             storeSession.commit()
+        } catch (failure: Throwable) {
+            storeSession.rollbackOnly.mark(failure)
+            throw failure
         } finally {
             codecContext.closeReads()
         }
+        logger.debug { "Committed session ${System.identityHashCode(storeSession)}" }
         service.rememberCommittedLayouts(published)
         codecContext.schemaChanges.clear()
     }
@@ -98,6 +109,7 @@ class ServerSession internal constructor(
     override fun rollback() {
         try {
             storeSession.rollback()
+            logger.debug { "Rolled back session ${System.identityHashCode(storeSession)}" }
         } finally {
             codecContext.closeReads()
             codecContext.schemaChanges.clear()

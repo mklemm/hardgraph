@@ -12,6 +12,12 @@ The Ktor CIO server shares the browser UI, Timebill model, schema publication, w
 
 [LocalTimebillStore](src/main/kotlin/net/codesup/hardgraph/example/ktor/LocalTimebillStore.kt) opens the runtime-only MVStore provider through the shared bootstrap. Each workspace request uses a local Hardgraph session. A successful operation commits before Ktor sends the response. An exception escaping the scope rolls back the graph and its index entries before the session closes. The application closes the store on shutdown.
 
+## Logging
+
+Hardgraph logs at INFO by default. Add `-PhardgraphLogLevel=DEBUG` or `-PhardgraphLogLevel=TRACE` to the Gradle launch command to enable session and metadata logs or individual record operations. These settings change only the Hardgraph logger category.
+
+For standalone launches, copy the [example JUL configuration](../timebill-common/logging.properties) and set `net.codesup.hardgraph.level` to `FINE` for DEBUG or `FINEST` for TRACE. Pass `-Djava.util.logging.config.file=/path/to/logging.properties` through `JAVA_OPTS` when launching the installed distribution.
+
 ## Measuring startup
 
 Build the three deployables first, then supply the Payara Micro 7.2026.10 executable JAR used by the Gradle examples.

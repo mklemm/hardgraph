@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.core.codecs
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import net.codesup.hardgraph.core.InvalidRecordLengthException
 import net.codesup.hardgraph.core.buffer.ByteBufferDataSource
 import net.codesup.hardgraph.core.meta.*
@@ -14,6 +15,8 @@ import net.codesup.hardgraph.core.store.*
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
+
+private val logger = KotlinLogging.logger("net.codesup.hardgraph.records")
 
 internal class ObjectRecordReader(
     private val classRegistry: ClassRegistry,
@@ -105,16 +108,20 @@ internal class ObjectRecordReader(
             try { storeSession.load(id, partition) } catch (_: NoSuchElementException) { throw MissingRecord(id) }
         },
         codecFor: (StoredType) -> CodecArgument<out T>,
-    ): T = readCache.load(id, readRecord,
-        onHit = { type, instance -> checkedCodec(id, type, codecFor).codec.valueClass.cast(instance) },
-        decode = { record ->
-            try {
-                decodeStored(context, checkedCodec(id, record.type, codecFor), id, record.bytes)
-            } catch (missing: MissingRecord) {
-                throw NoSuchElementException("Dangling reference from $id to ${missing.id}", missing)
-            }
-        },
-    )
+    ): T {
+        logger.trace { "Load record $id from $partition" }
+        return readCache.load(
+            id, readRecord,
+            onHit = { type, instance -> checkedCodec(id, type, codecFor).codec.valueClass.cast(instance) },
+            decode = { record ->
+                try {
+                    decodeStored(context, checkedCodec(id, record.type, codecFor), id, record.bytes)
+                } catch (missing: MissingRecord) {
+                    throw NoSuchElementException("Dangling reference from $id to ${missing.id}", missing)
+                }
+            },
+        )
+    }
 
     private fun <T : Any> decodeStored(
         context: CodecContext, codec: CodecArgument<T>, id: VersionId, bytes: ByteArray,

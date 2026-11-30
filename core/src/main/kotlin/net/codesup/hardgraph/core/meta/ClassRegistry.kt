@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.core.meta
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import net.codesup.hardgraph.core.meta.persistent.scalarFormat
 import java.util.UUID
 import net.codesup.hardgraph.core.store.IndexProvider
@@ -29,6 +30,8 @@ import kotlin.reflect.KTypeParameter
 import kotlin.reflect.KClass
 import kotlin.reflect.full.isSubclassOf
 import kotlin.reflect.jvm.jvmErasure
+
+private val logger = KotlinLogging.logger("net.codesup.hardgraph.metadata")
 
 /**
  * Resolves JVM classes to current write layouts and exact stored revision IDs to read layouts,
@@ -140,11 +143,18 @@ class ClassRegistry internal constructor(
             val elements = property.type.typeKind == TypeKind.ValueType &&
                 property.prop.returnType.jvmErasure in setOf(List::class, Set::class) &&
                 property.type.arguments.singleOrNull()?.typeKind.isReferenceKind()
-            require(property.transientDefault == null && !property.isVar &&
-                layout.payloadEncoding == PayloadEncoding.OrderedProperties &&
-                layout.codecFactory.usesPropertyBuilder && (direct || elements)) {
-                "Cannot lazily hydrate ${layout.kClass.java.name}.${property.prop.name}: expected an enhanced reference or a List/Set of references"
+            if (property.transientDefault != null || property.isVar ||
+                layout.payloadEncoding != PayloadEncoding.OrderedProperties ||
+                !layout.codecFactory.usesPropertyBuilder || !(direct || elements)) {
+                val failure = IllegalArgumentException(
+                    "Cannot lazily hydrate ${layout.kClass.java.name}.${property.prop.name}: expected an enhanced reference or a List/Set of references"
+                )
+                logger.error { failure.message }
+                throw failure
             }
+        }
+        for (layout in classes) {
+            logger.debug { "Registered metadata layout ${layout.kClass.java.name} at ${layout.id}" }
         }
         val transientIds = classes.flatMap { layout ->
             layout.propertyLayouts.filter { it.transientDefault != null }.map { PropertyId(layout.id.objectId, it.localId) }

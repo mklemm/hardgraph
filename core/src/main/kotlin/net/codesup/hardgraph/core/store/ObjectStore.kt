@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.core.store
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import net.codesup.hardgraph.core.meta.persistent.RegistryMetadata
 import net.codesup.hardgraph.core.codecs.CodecContext
 import net.codesup.hardgraph.core.codecs.CodecRegistry
@@ -12,6 +13,8 @@ import net.codesup.hardgraph.core.meta.ProviderId
 import net.codesup.hardgraph.core.meta.ClassLayout
 import net.codesup.hardgraph.core.meta.ClassRegistry
 import java.util.concurrent.ConcurrentHashMap
+
+private val logger = KotlinLogging.logger("net.codesup.hardgraph.store")
 
 /**
  * Opens typed sessions over a byte store and can explicitly publish the registered model before
@@ -29,9 +32,16 @@ class ObjectStore internal constructor(
     publicationMode: SchemaPublicationMode = SchemaPublicationMode.Automatic,
 ) : AutoCloseable {
     /** Closes the underlying [byteStore], including any other typed views sharing it. */
-    override fun close() = byteStore.close()
+    override fun close() {
+        byteStore.close()
+        logger.info { "Closed object store ${System.identityHashCode(byteStore)}" }
+    }
 
     private val publishedSchema = if (publicationMode == SchemaPublicationMode.Explicit) PublishedSchema(classRegistry, byteStore) else null
+
+    init {
+        logger.info { "Opened object store ${System.identityHashCode(byteStore)} with ${classRegistry.classes.size} layouts" }
+    }
 
     // An exact revision is immutable once this store has committed it. A history head can still advance.
     private val committedLayouts = ConcurrentHashMap.newKeySet<VersionId>()
@@ -43,6 +53,7 @@ class ObjectStore internal constructor(
                 session.expectSchemaHead(version.id, version.layout.className)
             } else {
                 context.writeLayout(version)
+                logger.debug { "Wrote metadata layout ${version.layout.className} at ${version.id}" }
                 add(version.id)
             }
         }
@@ -123,6 +134,7 @@ class ObjectStore internal constructor(
             publishedSchema = publishedSchema,
             storeIdentity = byteStore,
         )
+        logger.debug { "Started session ${System.identityHashCode(storeSession)} for $partition" }
         return ServerSession(this, codecContext, storeSession)
     }
 }

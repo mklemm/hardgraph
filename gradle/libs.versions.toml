@@ -4,6 +4,8 @@
 
 [versions]
 h2 = "2.5.252"
+kotlinLogging = "7.0.13"
+slf4j = "2.0.20"
 kotlin = "2.4.21"
 ktor = "3.6.2"
 kotlinxDatetime = "0.8.0"
@@ -15,6 +17,9 @@ narayanaJta = "7.3.4.Final"
 weldSe = "6.0.3.Final"
 
 [libraries]
+kotlinLogging = { module = "io.github.oshai:kotlin-logging-jvm", version.ref = "kotlinLogging" }
+slf4jApi = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
+slf4jJul = { module = "org.slf4j:slf4j-jdk14", version.ref = "slf4j" }
 ktorServerCio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
 ktorServerTestHost = { module = "io.ktor:ktor-server-test-host", version.ref = "ktor" }
 weldSe = { module = "org.jboss.weld.se:weld-se-core", version.ref = "weldSe" }

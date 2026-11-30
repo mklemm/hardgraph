@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.mvstore
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import net.codesup.hardgraph.core.store.VersionId
 import net.codesup.hardgraph.core.store.PreparableByteStoreSession
 import net.codesup.hardgraph.core.store.PreparedBranchId
@@ -25,6 +26,8 @@ import net.codesup.hardgraph.core.store.IndexKey
 import net.codesup.hardgraph.core.store.StoreStatistics
 import net.codesup.hardgraph.core.store.isPublishedLayout
 import java.util.UUID
+
+private val logger = KotlinLogging.logger("net.codesup.hardgraph.mvstore.records")
 
 /** One transaction. Commit and rollback end the session, and closing an open session rolls it back. */
 class MVSession internal constructor(
@@ -143,6 +146,7 @@ class MVSession internal constructor(
 
     override fun insert(id: VersionId, type: StoredType, value: ByteArray, partition: StorePartition,
                         hardReferences: List<VersionId>, indexKeys: Map<IndexDefinition, Set<IndexKey>>): Boolean = atomic {
+        logger.trace { "Insert raw record $id in $partition with layout ${type.typeId}" }
         val records = partition(partition)
         val record = StoredObject(type, value, hardReferences = hardReferences)
         val inserted = records.putIfAbsent(VersionKeyType.encode(id), MVRecordFormat.encode(record)) == null
@@ -158,6 +162,7 @@ class MVSession internal constructor(
         val rows = partition(partition)
         val retain = mutableListOf<VersionId>()
         for ((id, record) in records) {
+            logger.trace { "Insert raw graph record $id in $partition with layout ${record.type.typeId}" }
             require(!record.pinned && record.incomingReferences == 0L)
             val previous = rows.putIfAbsent(VersionKeyType.encode(id), MVRecordFormat.encode(record))
             if (previous == null) {
@@ -219,6 +224,7 @@ class MVSession internal constructor(
     }
 
     override fun load(id: VersionId, partition: StorePartition): StoredObject {
+        logger.trace { "Load raw record $id from $partition" }
         val bytes = visibleBytes(id, partition) ?: throw NoSuchElementException("No stored object for ID $id")
         return decodeRecord(id, bytes)
     }
@@ -235,6 +241,7 @@ class MVSession internal constructor(
         checkOpen()
         return partition(partition).entries.mapNotNull { (key, bytes) ->
             val id = VersionKeyType.decode(key)
+            logger.trace { "Scan raw record $id in $partition" }
             val record = decodeRecord(id, bytes)
             if (predicate(record.type, id, record.bytes)) id to record else null
         }
@@ -288,6 +295,7 @@ class MVSession internal constructor(
             transaction.commit()
             database.commit()
             if (forceOnCommit) database.sync()
+            logger.debug { "Committed MVStore session ${System.identityHashCode(this)}" }
         }
     }
 

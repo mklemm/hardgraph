@@ -107,8 +107,9 @@ class PropertyLayoutBuilder<P : Any, T : Any> internal constructor(
     internal var lazyRead = false
         private set
 
-    /** Defer a reference, or the reference elements of an inline List or Set, without changing its wire kind. */
-    fun lazyResolution() { lazyRead = true }
+    /** Controls deferred resolution for a reference or inline List or Set of references without changing its wire kind. */
+    @JvmOverloads
+    fun lazyResolution(enabled: Boolean = true) { lazyRead = enabled }
 
     /** Shorthand for configuring a kind at a nested argument path. */
     fun kind(kind: TypeKind, vararg path: Int) = edge.kind(kind, *path)

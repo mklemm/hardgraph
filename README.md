@@ -10,21 +10,25 @@ relations to object orientedness.
 In most cases, they support storing an entire serialized object graph,
 but this will end up in a blob, which causes all objects to lose their identity. There won't be a way to query them individually, nor will nodes in the graph be able to evolve independently.
 
-Hardgraph changes that by storing and versioning the edges of the graph as well as the nodes. References are preserved, object identity is tracked beyond the store, instances can be shared, and deletion keeps track of object usage by reference
+Hardgraph changes that by storing and versioning the edges of the graph as well as the nodes. References are preserved,
+object identity is tracked beyond the store, instances can be shared, and deletion keeps track of object usage by reference
 counting and garbage collection.
 
 Mapping an object model to a persistent data store has always been challenging.
-Solutions like ORM have emerged, but they always needed lots of metadata ro be supplied
+Solutions like ORM have emerged, but they always needed lots of metadata being supplied,
 and there was the "impedance mismatch" between the way programmers
-work with objects and databases deal wirh table-oriented data.
+work with objects and databases deal with table-oriented data.
 
-Hardgraph strives to bring these worlds closer togehter by combining what users would expect from a database - transactions, indexes, queries
-with the way objects are treated in memory: References, object identity and lifecycle, Value Types, Model Evolution etc.
+Hardgraph is another approach to this challenge. It combines what users would expect from a database - transactions, indexes, queries
+with the way objects are treated in memory: References, object identity and lifecycle, value types, model evolution etc.
 Plus, it is targeted specifically at areas where ORM is outdated: Hardgraphs default programming
-model is ideal for Kotlin development: It is based on immutable classes with
-an initializing primary constructor. It supports an append-only approach to data management with versioning both
-the schema and live data. And it tries to mnimize the amount of user-supplied metadata, for which it
+model matches the way, classes and objects are used in Kotlin: It is based on immutable classes with
+an initializing primary constructor, it supports an append-only approach to data management with versioning both
+the schema and live data, it respects nullability, and it tries to minimize the amount of user-supplied metadata, for which it
 provides a builder DSL rather than annotations or mapping files.
+
+As a recent feature, lazy loading of references has been introduced. Because we want this to be working transparently in the background,
+a byte-code enhancement step has been integrated which poses some constraints on your class model. These constraints, and the features of the implementation are outlined in LAZY-LOADING.md
 
 ## Modules
 

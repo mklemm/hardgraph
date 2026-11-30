@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.core.store
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import net.codesup.hardgraph.core.codecs.BinaryValue
 import net.codesup.hardgraph.core.meta.persistent.StoredTypeRef
 import net.codesup.hardgraph.core.meta.persistent.Content
@@ -26,6 +27,8 @@ import java.time.*
 import java.util.Date
 import java.util.UUID
 import kotlin.reflect.KClass
+
+private val logger = KotlinLogging.logger("net.codesup.hardgraph.store")
 
 /** Selects intrinsic IDs with weak reference identity as fallback and registers standard types before applying application overrides. */
 fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Unit): ClassRegistryBuilder {
@@ -216,7 +219,7 @@ fun ByteStore.objectStore(schema: StoredSchema, block: ClassRegistryBuilder.() -
 
 /** Binds a schema snapshot with the selected write publication policy. */
 fun ByteStore.objectStore(schema: StoredSchema, publicationMode: SchemaPublicationMode, block: ClassRegistryBuilder.() -> Unit = {}): ObjectStore =
-    bindSchema(schema, false, publicationMode, block)
+    initializingStore { bindSchema(schema, false, publicationMode, block) }
 
 /** Retains automatic write registration of available stored classes for existing callers. */
 fun ByteStore.objectStore(block: ClassRegistryBuilder.() -> Unit = {}): ObjectStore =
@@ -224,7 +227,14 @@ fun ByteStore.objectStore(block: ClassRegistryBuilder.() -> Unit = {}): ObjectSt
 
 /** Opens the stored schema with the selected write publication policy. */
 fun ByteStore.objectStore(publicationMode: SchemaPublicationMode, block: ClassRegistryBuilder.() -> Unit = {}): ObjectStore =
-    bindSchema(readSchema(), true, publicationMode, block)
+    initializingStore { bindSchema(readSchema(), true, publicationMode, block) }
+
+private inline fun <T> initializingStore(open: () -> T): T = try {
+    open()
+} catch (failure: Throwable) {
+    logger.error(failure) { "Could not initialize object store" }
+    throw failure
+}
 
 private fun ByteStore.bindSchema(
     schema: StoredSchema,

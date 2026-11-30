@@ -11,6 +11,7 @@ plugins {
     `java-library`
 }
 dependencies {
+    implementation(libs.kotlinLogging)
     api(project(":mvstore-api"))
     implementation(libs.h2)
     testImplementation(testFixtures(project(":core")))

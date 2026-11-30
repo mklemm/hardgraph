@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.mvstore
 
+import io.github.oshai.kotlinlogging.KotlinLogging
 import net.codesup.hardgraph.mvstore.MVStoreOptions.Companion.DEFAULT_PAGE_SPLIT_SIZE
 import net.codesup.hardgraph.core.store.IndexDefinition
 import net.codesup.hardgraph.core.store.IndexKey
@@ -22,6 +23,8 @@ import org.h2.mvstore.tx.TransactionStore
 import org.h2.mvstore.type.ByteArrayDataType
 import java.nio.file.Path
 import java.util.*
+
+private val logger = KotlinLogging.logger("net.codesup.hardgraph.mvstore")
 
 /**
  * Owns the MVStore file at [path]. [pageSplitSizeBytes] is the target for splitting pages
@@ -41,10 +44,12 @@ class MVStoreByteStore @JvmOverloads constructor(
         require(pageSplitSizeBytes > 0) { "Page-split target must be positive" }
     }
 
-    private val database = MVStore.Builder()
-        .autoCommitDisabled()
-        .autoCommitBufferSize(0)
-        .openWithChunkBufferReuse(path, pageSplitSizeBytes)
+    private val database = try {
+        MVStore.Builder().autoCommitDisabled().autoCommitBufferSize(0).openWithChunkBufferReuse(path, pageSplitSizeBytes)
+    } catch (failure: Throwable) {
+        logger.error(failure) { "Could not open MVStore at $path" }
+        throw failure
+    }
 
     private val transactions = try {
         TransactionStore(database).also {
@@ -62,6 +67,7 @@ class MVStoreByteStore @JvmOverloads constructor(
             }
         }
     } catch (failure: Throwable) {
+        logger.error(failure) { "Could not initialize MVStore at $path" }
         database.closeImmediately()
         throw failure
     }
@@ -82,14 +88,25 @@ class MVStoreByteStore @JvmOverloads constructor(
                 maintain { it.indexes.discardPending() }
                 reclaimIndexMaps()
             } catch (failure: Throwable) {
+                logger.error(failure) { "Could not initialize MVStore indexes at $path" }
                 database.closeImmediately()
                 throw failure
             }
         }
     }
 
+    private val storePath = path
+
+    init {
+        logger.info { "Opened MVStore at $storePath" }
+    }
+
     override fun preparedBranches() = recovery { prepared.identifiers() }
-    override fun commitPrepared(id: PreparedBranchId) = recovery { prepared.resolve(id, commit = true) }
+    override fun commitPrepared(id: PreparedBranchId) = recovery {
+        prepared.resolve(id, commit = true).also { committed ->
+            if (committed) logger.debug { "Committed prepared MVStore branch $id at $storePath" }
+        }
+    }
     override fun rollbackPrepared(id: PreparedBranchId) = recovery { prepared.resolve(id, commit = false) }
 
     private fun <T> recovery(action: () -> T): T = synchronized(lifecycleLock) {
@@ -102,7 +119,7 @@ class MVStoreByteStore @JvmOverloads constructor(
             openSession { session ->
                 removeSession(session)
                 end()
-            }
+            }.also { session -> logger.debug { "Started MVStore session ${System.identityHashCode(session)} at $storePath" } }
         }
     }
 
@@ -243,7 +260,9 @@ class MVStoreByteStore @JvmOverloads constructor(
                 transactions.close()
                 database.close()
             }
+            logger.info { "Closed MVStore at $storePath" }
         } catch (failure: Throwable) {
+            logger.error(failure) { "Could not close MVStore at $storePath" }
             transactions.closeImmediately()
             database.closeImmediately()
             throw failure

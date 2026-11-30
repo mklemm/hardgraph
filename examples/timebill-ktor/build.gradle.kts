@@ -11,6 +11,7 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":maintenance"))
     runtimeOnly(project(":mvstore"))
+    runtimeOnly(libs.slf4jJul)
     implementation(libs.ktorServerCio)
     implementation(libs.kotlinxSerialization)
     testImplementation(kotlin("test"))
@@ -35,7 +36,11 @@ tasks.processResources {
 }
 
 application { mainClass.set("net.codesup.hardgraph.example.ktor.TimebillApplicationKt") }
+val loggingConfig = timebillLogging()
 tasks.run {
+    val config = loggingConfig.flatMap { it.destinationFile }
+    inputs.file(config)
+    jvmArgumentProviders.add { listOf("-Djava.util.logging.config.file=${config.get().asFile.absolutePath}") }
     systemProperty("hardgraph.file", providers.gradleProperty("storeFile")
         .getOrElse(layout.buildDirectory.file("demo/timebill.mv").get().asFile.absolutePath))
     systemProperty("http.port", providers.gradleProperty("httpPort").getOrElse("8080"))
