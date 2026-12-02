@@ -6,6 +6,8 @@
 package net.codesup.hardgraph.core
 
 import net.codesup.hardgraph.core.meta.TypeRef
+import net.codesup.hardgraph.core.meta.Identifiable
+import net.codesup.hardgraph.core.meta.RevisionIdentifiable
 import net.codesup.hardgraph.core.store.VersionId
 import java.util.UUID
 import net.codesup.hardgraph.core.store.IndexKey
@@ -34,6 +36,12 @@ interface SessionAccess {
     fun <T : Any> getLatest(objectId: UUID, kClass: KClass<T>): T =
         get(latestId(objectId) ?: throw NoSuchElementException("No stored versions for object $objectId"), kClass)
 
+    /** Reads the latest visible revision of the object history. */
+    fun <T : Any> get(id: UUID, kClass: KClass<T>): T = getLatest(id, kClass)
+
+    /** Finds the latest visible revision, or returns null for an empty history. */
+    fun <T : Any> find(id: UUID, kClass: KClass<T>): T? = latestId(id)?.let { find(it, kClass) }
+
     /** Loads the exact revision as [kClass], returning null if [id] is absent. */
     fun <T:Any> find(id: VersionId, kClass: KClass<T>): T?
     /** Loads the exact revision as [kClass]. Throws [NoSuchElementException] if a required record is missing. */
@@ -54,6 +62,15 @@ interface SessionAccess {
     fun <T : Any> put(value: T, type: TypeRef<T>, topLevel: Boolean = true): VersionId
     /** Writes [value] under the explicit revision [id]. Setting [topLevel] pins this revision as a root. */
     fun <T : Any> put(id: VersionId, value: T, topLevel: Boolean = true): VersionId
+
+    /** Appends after the latest visible revision, or starts a new object history. */
+    fun <T : Any> put(id: UUID, value: T, topLevel: Boolean = true): VersionId {
+        require(value !is RevisionIdentifiable) { "Use an exact VersionId when writing a RevisionIdentifiable value" }
+        return put(latestId(id)?.next() ?: VersionId(id), value, topLevel)
+    }
+
+    /** Appends a revision for an instance whose ID identifies its object history. */
+    fun put(value: Identifiable, topLevel: Boolean = true): VersionId = put(value.id, value, topLevel)
 
     /** Pins an existing revision. Returns whether its root status changed. */
     fun pin(id: VersionId): Boolean
@@ -76,3 +93,9 @@ interface SessionAccess {
 inline fun <reified T:Any> SessionAccess.find(id: VersionId): T? = find(id, T::class)
 /** Loads the exact revision as [T]. Throws [NoSuchElementException] if a required record is missing. */
 inline fun <reified T:Any> SessionAccess.get(id: VersionId): T = get(id, T::class)
+
+/** Reads the latest visible revision as [T]. */
+inline fun <reified T : Any> SessionAccess.get(id: UUID): T = get(id, T::class)
+
+/** Finds the latest visible revision as [T]. */
+inline fun <reified T : Any> SessionAccess.find(id: UUID): T? = find(id, T::class)

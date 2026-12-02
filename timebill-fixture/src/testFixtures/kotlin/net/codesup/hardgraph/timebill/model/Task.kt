@@ -8,7 +8,7 @@ package net.codesup.hardgraph.timebill.model
 import java.math.BigDecimal
 import java.util.UUID
 import net.codesup.hardgraph.core.store.VersionId
-import net.codesup.hardgraph.core.meta.Identifiable
+import net.codesup.hardgraph.core.meta.RevisionIdentifiable
 
 /** Immutable Timebill record for Task. */
 data class Task(
@@ -19,4 +19,4 @@ data class Task(
     val unit: String,
     val rate: BigDecimal,
     val workspaceId: VersionId,
-) : Identifiable
+) : RevisionIdentifiable

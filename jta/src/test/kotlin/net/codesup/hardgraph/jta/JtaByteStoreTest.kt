@@ -229,6 +229,26 @@ class JtaByteStoreTest {
     }
 
     @Test
+    fun managedRevisionsUseTheEnlistedTransaction() {
+        MVStoreByteStore(directory.resolve("managed-revisions.mv")).use { bytes ->
+            val service = bytes.objectStore { referenceClass<Receipt>() }
+            val session = JtaObjectStore(service, manager, registry).sessionResource()
+            val history = java.util.UUID.randomUUID()
+            manager.begin()
+            val first = session.put(history, Receipt(42))
+            val second = session.put(history, Receipt(43))
+            assertTrue(first < second)
+            assertEquals(Receipt(43), session.get(history, Receipt::class))
+            manager.commit()
+
+            manager.begin()
+            assertEquals(Receipt(42), session.get(first, Receipt::class))
+            assertEquals(Receipt(43), session.get(history, Receipt::class))
+            manager.rollback()
+        }
+    }
+
+    @Test
     fun reusableSessionResourceResolvesTheTransactionForEachCall() {
         MVStoreByteStore(directory.resolve("injected.mv")).use { store ->
             val service = store.objectStore { referenceClass(Receipt::class) }

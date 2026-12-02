@@ -13,7 +13,6 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import net.codesup.hardgraph.core.meta.Identifiable
-import net.codesup.hardgraph.core.store.VersionId
 import net.codesup.hardgraph.core.store.objectStore
 import org.junit.jupiter.api.io.TempDir
 
@@ -21,41 +20,45 @@ import org.junit.jupiter.api.io.TempDir
 class ReadmeReferenceExampleTest {
     @TempDir lateinit var directory: Path
 
-    data class Address(override val id: VersionId, val street: String, val town: String) : Identifiable
-    data class Person(override val id: VersionId, val name: String, val address: Address) : Identifiable
+    data class Address(override val id: UUID, val street: String, val town: String) : Identifiable
+    data class Person(override val id: UUID, val name: String, val address: Address) : Identifiable
     data class InlineAddress(val street: String, val town: String)
-    data class PersonWithInlineAddress(override val id: VersionId, val name: String, val address: InlineAddress) : Identifiable
+    data class PersonWithInlineAddress(override val id: UUID, val name: String, val address: InlineAddress) : Identifiable
 
     @Test
     fun arthurReadsTheLatestAddressOnlyThroughASoftReference() {
         for (soft in listOf(false, true)) {
             val file = directory.resolve(if (soft) "soft.mv" else "hard.mv")
-            val arthursId = VersionId(UUID.randomUUID())
-            val addressId = VersionId(UUID.randomUUID())
-            MVStoreByteStore(file).use { bytes ->
+            val arthursId = UUID.randomUUID()
+            val addressId = UUID.randomUUID()
+            val originalAddressRevision = MVStoreByteStore(file).use { bytes ->
                 val store = bytes.objectStore {
                     referenceClass<Person> {
                         property(Person::address) { if (soft) softReference() else hardReference() }
                     }
                 }
-                store.session().invoke {
+                val original = store.session {
                     val arthur = Person(arthursId, "Arthur", Address(addressId, "street 1", "town 1"))
-                    assertEquals(arthursId, put(arthur))
+                    assertEquals(arthursId, put(arthur).objectId)
+                    checkNotNull(latestId(addressId))
                 }
-                store.session().invoke {
+                store.session {
                     val arthur = get(arthursId, Person::class)
                     assertEquals(addressId, arthur.address.id)
-                    put(arthur.address.copy(id = arthur.address.id.next(), street = "different street"))
+                    val moved = put(arthur.address.copy(street = "different street"))
+                    assertEquals(addressId, moved.objectId)
+                    assertEquals(moved, latestId(addressId))
                 }
+                original
             }
             MVStoreByteStore(file).use { bytes ->
                 bytes.objectStore().session().invoke {
                     val arthur = get(arthursId, Person::class)
                     assertEquals(if (soft) "different street" else "street 1", arthur.address.street)
                     assertEquals("town 1", arthur.address.town)
-                    assertEquals("street 1", get(addressId, Address::class).street)
-                    assertEquals("different street", getLatest(addressId.objectId, Address::class).street)
-                    assertEquals(arthursId, latestId(arthursId.objectId))
+                    assertEquals("street 1", get(originalAddressRevision, Address::class).street)
+                    assertEquals("different street", get(addressId, Address::class).street)
+                    assertEquals(arthursId, latestId(arthursId)?.objectId)
                 }
             }
         }
@@ -71,9 +74,9 @@ class ReadmeReferenceExampleTest {
                     }
                     if (mode == "value type") valueClass<Address>()
                 }
-                val address = Address(VersionId(UUID.randomUUID()), "7, Baker Street", "London")
-                val arthursId = VersionId(UUID.randomUUID())
-                val triciasId = VersionId(UUID.randomUUID())
+                val address = Address(UUID.randomUUID(), "7, Baker Street", "London")
+                val arthursId = UUID.randomUUID()
+                val triciasId = UUID.randomUUID()
                 store.session().invoke {
                     put(Person(arthursId, "Arthur", address))
                     put(Person(triciasId, "Tricia", address))
@@ -104,8 +107,8 @@ class ReadmeReferenceExampleTest {
             }
             val address = InlineAddress("7, Baker Street", "London")
             val (arthur, tricia) = store.session().invoke {
-                put(PersonWithInlineAddress(VersionId(UUID.randomUUID()), "Arthur", address)) to
-                    put(PersonWithInlineAddress(VersionId(UUID.randomUUID()), "Tricia", address))
+                put(PersonWithInlineAddress(UUID.randomUUID(), "Arthur", address)) to
+                    put(PersonWithInlineAddress(UUID.randomUUID(), "Tricia", address))
             }
             store.session().invoke {
                 val first = get(arthur, PersonWithInlineAddress::class).address

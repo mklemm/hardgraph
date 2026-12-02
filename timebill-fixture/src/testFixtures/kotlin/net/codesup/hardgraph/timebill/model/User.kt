@@ -8,7 +8,7 @@ package net.codesup.hardgraph.timebill.model
 import net.codesup.hardgraph.core.codecs.BinaryValue
 import java.util.UUID
 import net.codesup.hardgraph.core.store.VersionId
-import net.codesup.hardgraph.core.meta.Identifiable
+import net.codesup.hardgraph.core.meta.RevisionIdentifiable
 
 /** Immutable Timebill record for User. */
 data class User(
@@ -21,4 +21,4 @@ data class User(
     val roles: Set<Role>,
     val password: BinaryValue,
     val passwordSalt: BinaryValue,
-) : Identifiable
+) : RevisionIdentifiable

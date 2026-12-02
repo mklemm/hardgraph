@@ -39,11 +39,16 @@ internal class JsonObjectInput(private val session: ServerSession, private val b
                 for (field in fields) {
                     if (field.transientDefault != null) target.acceptTransient(field)
                     else {
-                        val inputValue = if (rootId != null && Identifiable::class.java.isAssignableFrom(layout.kClass.java)
-                            && field.prop.name == "id") {
-                            Json.createObjectBuilder().add("objectId", rootId.objectId.toString())
-                                .add("revisionId", rootId.revisionId.toString()).build()
-                        } else values[field.storedName] ?: JsonValue.NULL
+                        val inputValue = when {
+                            rootId != null && field.prop.name == "id" &&
+                                Identifiable::class.java.isAssignableFrom(layout.kClass.java) ->
+                                Json.createValue(rootId.objectId.toString())
+                            rootId != null && field.prop.name == "id" &&
+                                RevisionIdentifiable::class.java.isAssignableFrom(layout.kClass.java) ->
+                                Json.createObjectBuilder().add("objectId", rootId.objectId.toString())
+                                    .add("revisionId", rootId.revisionId.toString()).build()
+                            else -> values[field.storedName] ?: JsonValue.NULL
+                        }
                         property(target, field, args, inputValue)
                     }
                 }

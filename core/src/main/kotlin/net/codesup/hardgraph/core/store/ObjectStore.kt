@@ -139,10 +139,9 @@ class ObjectStore internal constructor(
         return ServerSession(this, codecContext, storeSession)
     }
 
-    /** Selects the codec context used to read and write typed values in this partition. */
-    fun <T: Any> session(partition: StorePartition = StorePartition.Objects, block: SessionAccess.()->T): T {
-        return session(partition).block()
-    }
+    /** Runs a block in a new transaction and closes the session after commit or rollback. */
+    fun <T> session(partition: StorePartition = StorePartition.Objects, block: SessionAccess.() -> T): T =
+        session(partition).invoke(block)
 }
 
 

@@ -7,7 +7,7 @@ package net.codesup.hardgraph.timebill.model
 
 import java.util.UUID
 import net.codesup.hardgraph.core.store.VersionId
-import net.codesup.hardgraph.core.meta.Identifiable
+import net.codesup.hardgraph.core.meta.RevisionIdentifiable
 
 /** Immutable Timebill record for Workspace. */
 data class Workspace(
@@ -21,4 +21,4 @@ data class Workspace(
     val customers: List<Customer>,
     val tasks: List<Task>,
     val users: List<User>,
-) : Identifiable
+) : RevisionIdentifiable

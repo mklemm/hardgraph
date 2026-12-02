@@ -10,7 +10,7 @@ import com.kscs.timebill.persistence.entities.DayBaseline as JpaDayBaseline
 import net.codesup.hardgraph.timebill.model.DayBaseline
 import jakarta.persistence.EntityManager
 import net.codesup.hardgraph.core.codecs.BinaryValue
-import net.codesup.hardgraph.core.meta.Identifiable
+import net.codesup.hardgraph.core.meta.RevisionIdentifiable
 import net.codesup.hardgraph.core.store.VersionId
 import net.codesup.hardgraph.timebill.model.*
 import java.util.UUID
@@ -18,14 +18,14 @@ import java.util.UUID
 /** Converts one JPA persistence context, allocating one revision per source history. */
 internal class TimebillGraph {
     private val revisions = mutableMapOf<UUID, VersionId>()
-    private val records = mutableMapOf<VersionId, Identifiable>()
+    private val records = mutableMapOf<VersionId, RevisionIdentifiable>()
 
     private fun revision(table: String, key: Any): VersionId {
         val history = UUID.nameUUIDFromBytes("timebill:$table:$key".encodeToByteArray())
         return revisions.getOrPut(history) { VersionId(history) }
     }
 
-    fun read(em: EntityManager): Collection<Identifiable> {
+    fun read(em: EntityManager): Collection<RevisionIdentifiable> {
         em.createQuery("select e from CustomerEntity e", CustomerEntity::class.java).resultList.forEach { convert(it) }
         em.createQuery("select e from InvoiceBuyer e", InvoiceBuyerEntity::class.java).resultList.forEach { convert(it) }
         em.createQuery("select e from InvoiceMailJobEntity e", InvoiceMailJobEntity::class.java).resultList.forEach { convert(it) }

@@ -9,7 +9,7 @@ import net.codesup.hardgraph.core.IdentityManagerFactory
 import net.codesup.hardgraph.core.IdentityManager
 
 /**
- * Uses intrinsic IDs for [Identifiable] instances and weak reference-table identity for other instances.
+ * Uses intrinsic IDs for [RevisionIdentifiable] instances and weak reference-table identity for other instances.
  */
 class IdentifiableIdentityManagerFactory(): IdentityManagerFactory {
     override val providerId: ProviderId? get() = null

@@ -5,7 +5,7 @@
 
 package net.codesup.hardgraph.core.meta.persistent
 
-import net.codesup.hardgraph.core.meta.Identifiable
+import net.codesup.hardgraph.core.meta.RevisionIdentifiable
 import net.codesup.hardgraph.core.store.VersionId
 
 /**
@@ -21,7 +21,7 @@ data class StoredClassLayout(
     val previousVersion: StoredClassLayout?,
     /** The schema revision that introduced the currently shared wire layout. */
     val wireLayoutId: VersionId = id,
-) : Identifiable {
+) : RevisionIdentifiable {
     init {
         require(wireLayoutId == id || wireLayoutId == previousVersion?.wireLayoutId) { "Unknown wire layout $wireLayoutId for schema $id" }
         require(previousVersion == null || (previousVersion.id.objectId == id.objectId && previousVersion.id < id)) {

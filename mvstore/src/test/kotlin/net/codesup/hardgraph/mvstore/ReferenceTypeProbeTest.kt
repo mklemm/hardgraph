@@ -8,7 +8,7 @@ package net.codesup.hardgraph.mvstore
 import java.nio.file.Path
 import java.util.UUID
 import kotlin.test.*
-import net.codesup.hardgraph.core.meta.Identifiable
+import net.codesup.hardgraph.core.meta.RevisionIdentifiable
 import net.codesup.hardgraph.core.meta.IdentifiableIdentityManager
 import net.codesup.hardgraph.core.meta.TypeKind
 import net.codesup.hardgraph.core.meta.persistent.StoredTypeRef
@@ -19,7 +19,7 @@ import org.junit.jupiter.api.io.TempDir
 class ReferenceTypeProbeTest {
     @TempDir lateinit var directory: Path
 
-    data class Box<T>(override val id: VersionId, val value: T) : Identifiable
+    data class Box<T>(override val id: VersionId, val value: T) : RevisionIdentifiable
     data class TextPair(val first: Box<List<String>>, val second: Box<List<String>>)
     data class Numbers(val box: Box<List<Int>>)
 

@@ -93,6 +93,9 @@ class ServerSession internal constructor(
 
     override fun latestId(objectId: UUID): VersionId? = storeSession.latestId(objectId, codecContext.partition)
 
+    override fun <T : Any> put(id: UUID, value: T, topLevel: Boolean): VersionId =
+        storeSession.rollbackOnly.graphWrite { super<Session>.put(id, value, topLevel) }
+
     override fun <T : Any> put(id: VersionId, value: T, topLevel: Boolean): VersionId =
         codecContext.store(id, value).also { pinRoot(it, topLevel) }
 

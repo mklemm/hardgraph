@@ -7,7 +7,7 @@ package net.codesup.hardgraph.timebill.model
 
 import java.util.UUID
 import net.codesup.hardgraph.core.store.VersionId
-import net.codesup.hardgraph.core.meta.Identifiable
+import net.codesup.hardgraph.core.meta.RevisionIdentifiable
 
 /** Immutable Timebill record for Customer. */
 data class Customer(
@@ -24,4 +24,4 @@ data class Customer(
     val invoiceMailSubject: String,
     val address: Address,
     val projects: List<Project>,
-) : Identifiable
+) : RevisionIdentifiable

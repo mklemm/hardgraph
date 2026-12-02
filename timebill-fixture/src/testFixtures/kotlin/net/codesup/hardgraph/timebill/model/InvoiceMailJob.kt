@@ -10,7 +10,7 @@ import java.time.OffsetDateTime
 import com.kscs.timebill.model.InvoiceMailState
 import net.codesup.hardgraph.core.codecs.BinaryValue
 import net.codesup.hardgraph.core.store.VersionId
-import net.codesup.hardgraph.core.meta.Identifiable
+import net.codesup.hardgraph.core.meta.RevisionIdentifiable
 
 /** Immutable Timebill record for InvoiceMailJob. */
 data class InvoiceMailJob(
@@ -24,4 +24,4 @@ data class InvoiceMailJob(
     val state: InvoiceMailState,
     val payload: String?,
     val reviewedPdf: BinaryValue?,
-) : Identifiable
+) : RevisionIdentifiable

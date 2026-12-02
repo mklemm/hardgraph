@@ -40,7 +40,7 @@ Hardgraph by default translates the JVM's object identity into a UUID and keeps 
 and the JVM memory reference for as long as the object is in a managed transaction. Strategies for identity tracking
 are pluggable and can be specified on a per-class-basis when a Hardgraph store is opened. One other strategy that is
 already implemented, uses an explicitly defined "id" property in the managed classes. For this to work, classes must
-implement the "Identifiable" interface.
+implement the `Identifiable` interface with a stable UUID. The session assigns a revision when you call `put(value)` on an `Identifiable` or pass a UUID to `put(id, value)`.
 
 This all makes sure that objects that an object graph stays in its original form when it is restored from the database,
 and that objects are written to the store only once, no matter where and how often they appear in the object graph.
@@ -76,8 +76,8 @@ References come in two subtypes: Soft References and Hard References.
 Soft References always point to the latest version of the referenced object, and Hard References reference a distinct version of an object. Let's say you have a "Person" class, and this "Person"
 has an "Address":
 ```kotlin
-data class Address(override val id: VersionId, val street: String, val town: String) : Identifiable
-data class Person(override val id: VersionId, val name: String, val address: Address) : Identifiable
+data class Address(override val id: UUID, val street: String, val town: String) : Identifiable
+data class Person(override val id: UUID, val name: String, val address: Address) : Identifiable
 ```
 Register `Person` as a root and configure its `address` property when opening the store.
 ```kotlin
@@ -90,18 +90,19 @@ val store = ObjectStoreBootstrap.open(Path.of("people.mv")) {
 
 To try the hard-reference case, use `hardReference()` in the same registration and start with a separate file. Then create a person and store it:
 ```kotlin
-val arthursId = VersionId(UUID.randomUUID())
-val addressId = VersionId(UUID.randomUUID())
-store.session().invoke {
+val arthursId = UUID.randomUUID()
+val addressId = UUID.randomUUID()
+val originalAddressRevision = store.session {
     val arthur = Person(arthursId, "Arthur", Address(addressId, "street 1", "town 1"))
     put(arthur)
+    checkNotNull(latestId(addressId))
 }
 ```
 At some point later, you update Arthur's address because he has moved:
 ```kotlin
 store.session {
     val arthur = get(arthursId, Person::class)
-    put(arthur.address.copy(id = arthur.address.id.next(), street = "different street"))
+    put(arthur.address.copy(street = "different street"))
 }
 ```
 This appends a revision to the address history. Arthur's stored record stays the same. When you read Arthur later, the result depends on whether the model configures `Person.address` with `softReference()` or `hardReference()`:
@@ -121,9 +122,9 @@ from the store, they end up as duplicate objects even if their data is the same.
 In a separate example, Arthur and Tricia live in the same place, so they share the same address:
 
 ```kotlin
-val arthursId = VersionId(UUID.randomUUID())
-val triciasId = VersionId(UUID.randomUUID())
-val addressId = VersionId(UUID.randomUUID())
+val arthursId = UUID.randomUUID()
+val triciasId = UUID.randomUUID()
+val addressId = UUID.randomUUID()
 store.session {
     val address = Address(addressId, "7, Baker Street", "London")
     val arthur = Person(arthursId, "Arthur", address)
@@ -192,13 +193,13 @@ For a soft reference, Hardgraph selects the latest visible address revision when
 
 ### Accessing historical data
 
-When Arthur moved, we appended an address revision in the same history. The original `addressId` still identifies the address at `"street 1"`. Use `get` with that exact revision ID, or `getLatest` with its history UUID to read the latest visible address.
+When Arthur moved, we appended an address revision in the same history. Use the saved `originalAddressRevision` to read the address at `"street 1"`. Passing the stable UUID `addressId` to `get` reads the latest visible revision.
 
 ```kotlin
 ObjectStoreBootstrap.open(Path.of("people.mv")).use { store ->
     store.session().invoke {
-        val original = get(addressId, Address::class)
-        val latest = getLatest(addressId.objectId, Address::class)
+        val original = get(originalAddressRevision, Address::class)
+        val latest = get(addressId, Address::class)
         println(original.street) // street 1
         println(latest.street)   // different street
     }
@@ -209,7 +210,7 @@ If a later version of the same `Address` class renames `street` to `streetAddres
 
 ```kotlin
 data class Address(
-    override val id: VersionId,
+    override val id: UUID,
     val streetAddress: String,
     val town: String,
 ) : Identifiable
@@ -220,14 +221,14 @@ ObjectStoreBootstrap.open(Path.of("people.mv")) {
     }
 }.use { store ->
     store.session().invoke {
-        println(get(addressId, Address::class).streetAddress) // street 1
+        println(get(originalAddressRevision, Address::class).streetAddress) // street 1
     }
 }
 ```
 
 Hardgraph uses the layout recorded with the original revision to read the bytes and binds the old field to the current constructor.
 
-For a class-level migration, define a read-only model that matches the old layout and register it with `historicName()`. For example, `referenceClass<LegacyAddress> { historicName("example.Address", versions = 0u..0u) }` binds the first stored layout of `example.Address` to `LegacyAddress`. Read the original with `get(addressId, LegacyAddress::class)`, then convert it to the current writable model. See [Reading historical classes](#reading-historical-classes) for binding multiple layouts.
+For a class-level migration, define a read-only model that matches the old layout and register it with `historicName()`. For example, `referenceClass<LegacyAddress> { historicName("example.Address", versions = 0u..0u) }` binds the first stored layout of `example.Address` to `LegacyAddress`. Read the original with `get(originalAddressRevision, LegacyAddress::class)`, then convert it to the current writable model. See [Reading historical classes](#reading-historical-classes) for binding multiple layouts.
 
 
 
@@ -239,6 +240,7 @@ For a class-level migration, define a read-only model that matches the old layou
 
 ```kotlin
 import java.nio.file.Path
+import java.util.UUID
 import net.codesup.hardgraph.core.store.ObjectStoreBootstrap
 
 data class Note(val text: String)
@@ -249,14 +251,10 @@ ObjectStoreBootstrap.open(Path.of("notes.mv")) {
      */
     referenceClass<Note>()
 }.use { store ->
-    /**
-     * Open a session (transaction)
-     */
-    val session = store.session()
-    val id = session {
-        // Do something in the session
-        put(Note("Hello"))
-        check(get(id, Note::class).text == "Hello")
+    val historyId = UUID.randomUUID()
+    store.session {
+        put(historyId, Note("Hello"))
+        check(get(historyId, Note::class).text == "Hello")
     }
 }
 ```
@@ -337,6 +335,8 @@ Index entries commit and roll back with object writes, cascaded deletions and co
 Call `store.rebuildIndex("words")` to recompute the persisted definition, pass a replacement provider ID to change versions, or call `store.dropIndex("words")` to remove it. Call these operations outside an open session or ambient JTA transaction. MVStore serves the old index during rebuild backfill and catch-up. It drains sessions to start change capture and again to publish the replacement. Creation and drop use exclusive access. Reopening after an interruption keeps the last published index.
 
 ### Revisions and references
+
+For session-managed revisions, use `put(historyUuid, value)` or implement `Identifiable` with a UUID `id` and call `put(value)`. The session consults the destination history and appends after its latest visible revision. Read by UUID with `get(historyUuid, Note::class)` or keep the returned `VersionId` for exact reads. The exact-revision overload `put(versionId, value)` skips the latest-revision lookup. Existing models that expose a `VersionId` property can implement `RevisionIdentifiable` to retain explicit revision handling.
 
 Each revision has a UUIDv7. To append to an existing history, use `val updatedId = session.put(id.next(), updatedValue)`. Keep the returned ID for subsequent exact reads. Each call to `next()` allocates a fresh revision. Read a particular revision with `get` or the highest visible revision with `getLatest(id.objectId, Note::class)`.
 
@@ -463,7 +463,7 @@ Each `ClassLayout` and stored layout revision exposes its declared `typeParamete
 
 The builder automatically registers non-primitive classes named in bounds, including classes used only inside nested arguments. Explicit schema publication and ordinary object writes persist these dependencies. The registry also discovers the permitted children of Kotlin and Java sealed types, recursively through sealed branches. Calling `publishSchema()` includes these layouts even before any instances are written. Register additional runtime subtypes of open classes or interfaces when they are not otherwise reachable through the model.
 
-The standard bootstrap uses the exact `Identifiable.id` for instances that implement `Identifiable` and weak JVM reference identity for other instances. Use `identityManagerFactory(...)` in the model DSL to override this default. Register each independent graph root and let the builder follow its declared property types.
+The standard bootstrap uses the stable UUID supplied by `Identifiable`, the exact revision supplied by `RevisionIdentifiable`, and weak JVM reference identity to track instances without an explicit revision. Use `identityManagerFactory(...)` in the model DSL to override this default. Register each independent graph root and let the builder follow its declared property types.
 
 Each selected property records its declaration visibility (`visibility`, nullable when Kotlin reflection cannot represent it) and whether it is a `var` (`isVar`). A public `var` with a private setter retains public property visibility. Each stored property exposes its Kotlin type through `declaredType`, including nested invariant, `in`, `out`, and star projections and nullability. At each mapped Kotlin collection interface, `kotlinCollectionClassifier` records the qualified read-only or mutable name. The shared JVM layout and `type` field still describe the codec binding. An `in T` argument gives no concrete readable element type, so its codec slot is a star. Schema publication supports that declaration; writing a value that needs the unknown element codec requires a suitable custom codec.
 
@@ -600,7 +600,7 @@ Publication instructions are in the [release guide](RELEASING.md).
 | --- | --- | --- |
 | Storage and transactions (§§3, 16) | `ByteStore` and `ByteStoreSession` abstract version-keyed reads, writes, deletes, scans, commit, and rollback. MVStore commits object records and class metadata together. Tests cover reopen, rollback, overlapping sessions, and cleanup of unfinished transactions. | Sorted range and batch APIs, an explicit snapshot API, and a documented object-level isolation contract. MVStore is the sole production backend. |
 | Entities, values, and immutable objects (§4) | `referenceClass` and `valueClass` set reference or inline encoding. Property and generic-argument overrides are available. The default builder reconstructs immutable Kotlin objects through their primary constructors. | General support for immutable Java domain classes. The extension points allow custom codecs and builders, and built-in codecs cover selected Java types. |
-| UUID identity and graph updates (§§4–6) | The standard bootstrap uses intrinsic revision IDs for `Identifiable` objects. Other objects receive generated history UUIDs tracked by weak JVM reference identity per layout. Hard references encode the exact version, and soft references encode the history UUID and resolve the latest visible revision. Reads of the same version within a session reuse its decoded instance. Builders with early instances support cycles through references. | Automatic identity transfer to immutable copies, matching original and replacement graph nodes, a graph-update API, and compact internal reference IDs. |
+| UUID identity and graph updates (§§4–6) | The standard bootstrap uses stable UUIDs for `Identifiable` objects and exact revision IDs for `RevisionIdentifiable` objects. Other objects receive generated history UUIDs tracked by weak JVM reference identity per layout. Hard references encode the exact version, and soft references encode the history UUID and resolve the latest visible revision. Reads of the same version within a session reuse its decoded instance. Builders with early instances support cycles through references. | Automatic identity transfer to immutable copies, matching original and replacement graph nodes, a graph-update API, and compact internal reference IDs. |
 | Binary format (§7) | Layout-ordered payloads omit property names. The codecs support signed and unsigned fixed-width integers, floating point, length-prefixed UTF-8 strings, nullable markers, arrays, collections, maps, and custom types. Final inline types omit runtime tags, polymorphic inline values carry a layout version ID, and stored references resolve their type from the target record. Each MVStore record has a header containing a format marker, layout version ID, and any generic type metadata. | Schema-selected UTF-16 or UTF-32, the illustrated null bitmap and variable-width integer encoding, and canonical encoding rules for unordered collections, Unicode normalization, and floating-point edge cases. |
 | Schema registry and evolution (§8) | Class layout metadata persists separately from object payloads. Stored layouts describe payload encoding, inline tagging, enum symbols, and ordered fields with nullability, storage kind, and generic arguments. Versions increment under the same layout history UUID and link to predecessors. Tests read records written with different compatible layout versions after reopening the store. Custom runtime provider contracts can be restored by role and exact version. | Stable property IDs, and general schema migrations. Historical decoding still resolves stored property names against the registered JVM class and uses the current construction machinery. |
 | Functional secondary indexes (§9) | Named non-unique equality indexes, typed and binary provider bindings, exact revision lookup, transactional maintenance, online rebuild and exclusive drop. | Online creation, range queries, and automatic query planning. |
@@ -654,6 +654,6 @@ curl -i http://localhost:8080/api/objects \
 curl http://localhost:8080/api/indices/title/First%20note -H 'Accept: text/html'
 ```
 
-Use a registered, concrete, non-generic root type name. Supply persistent properties by stored name. Omitted nullable properties become null, and transient properties use the registered builder policy. For an `Identifiable` root the resource supplies the revision identity. Collections and content groups use JSON arrays. A polymorphic inline value can specify its registered runtime class as `{"@type":"example.Concrete","value":...}`. A scalar format needs a JSON representation as well as a binary reader. The service uses Jakarta JSON Binding for application scalar values and the registered SimpleCodec readers for stored formats.
+Use a registered, concrete, non-generic root type name. Supply persistent properties by stored name. Omitted nullable properties become null, and transient properties use the registered builder policy. For an `Identifiable` root the resource supplies its history UUID. For a `RevisionIdentifiable` root it supplies the exact revision ID. Collections and content groups use JSON arrays. A polymorphic inline value can specify its registered runtime class as `{"@type":"example.Concrete","value":...}`. A scalar format needs a JSON representation as well as a binary reader. The service uses Jakarta JSON Binding for application scalar values and the registered SimpleCodec readers for stored formats.
 
 A hard reference such as `Note.citation` takes `{"href":"objects/{history}/{revision}"}`. A soft reference such as `Note.follow` takes `{"href":"objects/{history}"}`. Clients can also reuse the absolute links returned by the service. Links resolve inside the application's store. Unknown resources return 404, malformed addresses or reference inputs return 400, and an unsupported response media type returns 406.

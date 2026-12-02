@@ -9,7 +9,7 @@ import net.codesup.hardgraph.core.codecs.BinaryValue
 import java.time.OffsetDateTime
 import java.util.UUID
 import net.codesup.hardgraph.core.store.VersionId
-import net.codesup.hardgraph.core.meta.Identifiable
+import net.codesup.hardgraph.core.meta.RevisionIdentifiable
 
 /** Immutable Timebill record for TimesheetApproval. */
 data class TimesheetApproval(
@@ -25,4 +25,4 @@ data class TimesheetApproval(
     val role: String,
     val userName: String,
     val userEmail: String,
-) : Identifiable
+) : RevisionIdentifiable

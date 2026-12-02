@@ -6,6 +6,7 @@
 package net.codesup.hardgraph.core.codecs
 
 import io.github.oshai.kotlinlogging.KotlinLogging
+import net.codesup.hardgraph.core.meta.Identifiable
 import net.codesup.hardgraph.core.meta.ClassRegistry
 import net.codesup.hardgraph.core.meta.storedObjectClass
 import net.codesup.hardgraph.core.meta.persistent.StoredClassLayout
@@ -102,6 +103,9 @@ internal class ObjectRecordWriter(
                 return@graphWrite existing
             }
             val objectId = id ?: layout.identityManager.obtainId(value)
+            require(value !is Identifiable || value.id == objectId.objectId) {
+                "Declared object identity does not match revision history " + objectId.objectId
+            }
             logger.trace { "Store record $objectId in $partition with layout ${type.typeId}" }
             val root = encoding.isEmpty()
             check(reservedIds.add(objectId)) { "Distinct in-progress objects claim revision $objectId" }

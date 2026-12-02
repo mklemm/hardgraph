@@ -14,8 +14,9 @@ import java.util.IdentityHashMap
 import kotlin.test.*
 import kotlin.reflect.full.memberProperties
 import net.codesup.hardgraph.core.Session
-import net.codesup.hardgraph.core.meta.Identifiable
+import net.codesup.hardgraph.core.meta.RevisionIdentifiable
 import net.codesup.hardgraph.core.store.VersionId
+import net.codesup.hardgraph.core.store.readSchema
 import net.codesup.hardgraph.mvstore.MVStoreByteStore
 import net.codesup.hardgraph.core.codecs.BinaryValue
 import net.codesup.hardgraph.timebill.model.Workspace
@@ -27,9 +28,10 @@ internal fun compareWorkspaceGraphs(source: Path, destination: Path) {
             assertTrue(rows.isNotEmpty(), "Expected a persisted workspace")
             MVStoreByteStore(destination).use { bytes ->
                 val store = bytes.timebillStore()
+                val head = bytes.readSchema().latest(Workspace::class.java.name)
+                val layouts = generateSequence(head) { it.previousVersion }.map { it.id }.toList()
                 store.session().use { session ->
-                    val layout = store.classRegistry.layoutFor(Workspace::class).id
-                    val workspaces = session.findAllByLayout<Workspace>(layout).map { it.second }
+                    val workspaces = layouts.flatMap { session.findAllByLayout<Workspace>(it).map { row -> row.second } }
                     assertEquals(rows.size, workspaces.size, "Workspace count")
                     val comparison = MappedProperties(em, session)
                     for (row in rows) {
@@ -50,7 +52,7 @@ private class MappedProperties(private val em: EntityManager, private val sessio
         val modelName = type.javaType.simpleName.removeSuffix("Entity").removeSuffix("Embeddable")
         assertEquals(modelName, actual.javaClass.simpleName, "$path type")
         if (type is EntityType<*>) {
-            val revision = assertIs<Identifiable>(actual, path).id
+            val revision = assertIs<RevisionIdentifiable>(actual, path).id
             val previous = compared.put(expected, revision)
             if (previous != null) {
                 assertEquals(previous, revision, "$path shared revision")
@@ -102,7 +104,7 @@ private class MappedProperties(private val em: EntityManager, private val sessio
         when {
             expected == null -> assertNull(stored, path)
             type is ManagedType<*> -> {
-                val target = if (stored is VersionId) session.get(stored, Identifiable::class) else stored
+                val target = if (stored is VersionId) session.get(stored, RevisionIdentifiable::class) else stored
                 compare(type, expected, assertNotNull(target, path), path)
             }
             expected is ByteArray -> assertTrue(expected.contentEquals(assertIs<BinaryValue>(stored, path).bytes()), path)

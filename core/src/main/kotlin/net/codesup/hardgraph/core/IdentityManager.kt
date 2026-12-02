@@ -6,7 +6,7 @@
 package net.codesup.hardgraph.core
 
 import net.codesup.hardgraph.core.meta.LayoutComponent
-import net.codesup.hardgraph.core.meta.Identifiable
+import net.codesup.hardgraph.core.meta.RevisionIdentifiable
 import net.codesup.hardgraph.core.store.VersionId
 
 /**
@@ -14,7 +14,7 @@ import net.codesup.hardgraph.core.store.VersionId
  * and readers assign the record ID to a restored instance.
  *
  * Sessions using the same runtime layout share its manager. The standard manager reads
- * [Identifiable.id] directly. For a plain object it tracks the instance with a weak key,
+ * [RevisionIdentifiable.id] directly. For a plain object it tracks the instance with a weak key,
  * so passing that same instance to a later session preserves its revision ID. Each session
  * has its own read cache and can decode a separate instance for the same revision.
  *

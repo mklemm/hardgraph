@@ -6,6 +6,7 @@
 package net.codesup.hardgraph.core.codecs.impl
 
 import net.codesup.hardgraph.core.meta.ProviderId
+import net.codesup.hardgraph.core.meta.Identifiable
 import net.codesup.hardgraph.core.store.VersionId
 import net.codesup.hardgraph.core.IdentityManager
 import java.lang.ref.Reference
@@ -31,7 +32,7 @@ class ReferenceTableIdentityManager<T : Any> : IdentityManager<T> {
     }
 
     override fun obtainId(any: T): VersionId = withKey(any) { key ->
-        references.getOrPut(key) { VersionId(UUID.randomUUID()) }
+        references.getOrPut(key) { VersionId((any as? Identifiable)?.id ?: UUID.randomUUID()) }
     }
 
     override fun assignId(any: T, id: VersionId) = withKey(any) { key ->
