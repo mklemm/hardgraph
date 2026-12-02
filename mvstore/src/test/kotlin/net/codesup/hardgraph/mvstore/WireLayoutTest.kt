@@ -292,6 +292,33 @@ class WireLayoutTest {
         }
     }
 
+    data class BeforeMergeRename(val street: String, val town: String)
+    data class AfterMergeRename(val streetAddress: String, val town: String)
+
+    @Test
+    fun mergeAlignsHistoricalPropertiesByIdentityAfterRename() {
+        val history = java.util.UUID.randomUUID()
+        val path = directory.resolve("merge-renamed.mv")
+        val base = MVStoreByteStore(directory.resolve("merge-renamed-source.mv")).use { bytes ->
+            val store = bytes.objectStore { referenceClass<BeforeMergeRename>() }
+            val initial = store.session { put(history, BeforeMergeRename("First Street", "London")) }
+            bytes.copyFirstGenerationTo(path, BeforeMergeRename::class to AfterMergeRename::class)
+            initial
+        }
+        MVStoreByteStore(path).use { bytes ->
+            val store = bytes.objectStore {
+                referenceClass<AfterMergeRename> {
+                    property(AfterMergeRename::streetAddress) { renamedFrom("street") }
+                }
+            }
+            store.session { put(history, AfterMergeRename("Second Street", "London")) }
+            val merged = store.session { putMerged(base, AfterMergeRename("First Street", "Oxford")) }
+            store.session {
+                assertEquals(AfterMergeRename("Second Street", "Oxford"), get(merged, AfterMergeRename::class))
+            }
+        }
+    }
+
     @Test
     fun validatesRenameHintsAndCanBootstrapWithTheHint() {
         val path = directory.resolve("rename-hints.mv")

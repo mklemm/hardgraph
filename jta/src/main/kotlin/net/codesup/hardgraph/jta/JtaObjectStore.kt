@@ -152,6 +152,10 @@ class JtaObjectStore @JvmOverloads constructor(
         override fun <T : Any> findAllByLayout(layoutId: VersionId) = access { it.findAllByLayout<T>(layoutId) }
         override fun <T : Any> put(value: T, topLevel: Boolean) = access { it.put(value, topLevel) }
         override fun <T : Any> put(value: T, type: TypeRef<T>, topLevel: Boolean) = access { it.put(value, type, topLevel) }
+        override fun <T : Any> putMerged(base: VersionId, value: T, topLevel: Boolean) =
+            access { it.putMerged(base, value, topLevel) }
+        override fun <T : Any> putIfCurrent(expected: VersionId, value: T, topLevel: Boolean) =
+            access { it.putIfCurrent(expected, value, topLevel) }
         override fun <T : Any> put(id: UUID, value: T, topLevel: Boolean) = access { it.put(id, value, topLevel) }
         override fun <T : Any> get(id: UUID, kClass: KClass<T>): T = access { it.get(id, kClass) }
         override fun <T : Any> find(id: UUID, kClass: KClass<T>): T? = access { it.find(id, kClass) }

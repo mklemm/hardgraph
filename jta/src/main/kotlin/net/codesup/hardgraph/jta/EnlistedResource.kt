@@ -7,6 +7,7 @@ package net.codesup.hardgraph.jta
 
 import net.codesup.hardgraph.core.store.ByteStore
 import net.codesup.hardgraph.core.store.RecoverableByteStore
+import net.codesup.hardgraph.core.store.RevisionConflictException
 import net.codesup.hardgraph.core.store.ServerSession
 import javax.transaction.xa.XAException
 import javax.transaction.xa.XAResource
@@ -125,7 +126,7 @@ internal class EnlistedResource(
         } catch (failure: Exception) {
             runCatching { close() }.exceptionOrNull()?.let(failure::addSuppressed)
             throw XAException("Hardgraph transaction completion failed").apply {
-                errorCode = XAException.XAER_RMERR
+                errorCode = if (failure is RevisionConflictException) XAException.XA_RBROLLBACK else XAException.XAER_RMERR
                 initCause(failure)
             }
         }

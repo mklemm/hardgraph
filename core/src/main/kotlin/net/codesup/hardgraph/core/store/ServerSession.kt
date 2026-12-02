@@ -13,6 +13,8 @@ import net.codesup.hardgraph.core.codecs.CodecContext
 import net.codesup.hardgraph.core.meta.ClassLayout
 import net.codesup.hardgraph.core.meta.TypeRef
 import net.codesup.hardgraph.core.meta.storedObjectClass
+import net.codesup.hardgraph.core.meta.RevisionIdentifiable
+import net.codesup.hardgraph.core.codecs.StoredRevisionMerge
 import kotlin.reflect.KClass
 import kotlin.reflect.full.cast
 
@@ -98,6 +100,34 @@ class ServerSession internal constructor(
 
     override fun <T : Any> put(id: VersionId, value: T, topLevel: Boolean): VersionId =
         codecContext.store(id, value).also { pinRoot(it, topLevel) }
+
+    override fun <T : Any> putIfCurrent(expected: VersionId, value: T, topLevel: Boolean): VersionId =
+        storeSession.rollbackOnly.graphWrite {
+            require(value !is RevisionIdentifiable) { "Use an exact VersionId when writing a RevisionIdentifiable value" }
+            storeSession.expectObjectHead(expected, codecContext.partition)
+            put(expected.next(), value, topLevel)
+        }
+
+    override fun <T : Any> putMerged(base: VersionId, value: T, topLevel: Boolean): VersionId =
+        storeSession.rollbackOnly.graphWrite {
+            require(value !is RevisionIdentifiable) { "Use an exact VersionId when writing a RevisionIdentifiable value" }
+            val head = latestId(base.objectId)
+                ?: throw RevisionMergeUnavailableException("No visible head for " + base.objectId)
+            if (head == base) return@graphWrite putIfCurrent(base, value, topLevel)
+            storeSession.expectObjectHead(head, codecContext.partition)
+            fun load(id: VersionId): StoredObject = try {
+                storeSession.load(id, codecContext.partition)
+            } catch (_: NoSuchElementException) {
+                throw RevisionMergeUnavailableException("Required revision is unavailable: $id")
+            }
+            val original = load(base)
+            val current = load(head)
+            require(base < head) { "Merge base must precede the current head" }
+            val merge = StoredRevisionMerge(service.classRegistry, base, head)
+            val revision = head.next()
+            codecContext.storeMerged(revision, value) { proposed -> merge.merge(original, current, proposed) }
+                .also { pinRoot(it, topLevel) }
+        }
 
     private fun pinRoot(id: VersionId, topLevel: Boolean) {
         if (topLevel) storeSession.rollbackOnly.graphWrite { pin(id) }

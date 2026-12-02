@@ -77,6 +77,11 @@ interface ByteStoreSession: AutoCloseable {
     fun isPinned(id: VersionId, partition: StorePartition = StorePartition.Objects): Boolean =
         load(id, partition).pinned
 
+    /** Registers an object history head to validate atomically with commit. */
+    fun expectObjectHead(expected: VersionId, partition: StorePartition) {
+        throw UnsupportedOperationException("Checked revision writes are unavailable in this store")
+    }
+
     /** Finds the highest visible revision in the specified history. */
     fun latestId(objectId: UUID, partition: StorePartition = StorePartition.Objects): VersionId?
 

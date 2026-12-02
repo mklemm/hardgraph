@@ -72,6 +72,14 @@ interface SessionAccess {
     /** Appends a revision for an instance whose ID identifies its object history. */
     fun put(value: Identifiable, topLevel: Boolean = true): VersionId = put(value.id, value, topLevel)
 
+    /** Appends only if [expected] is still the head when the transaction commits. */
+    fun <T : Any> putIfCurrent(expected: VersionId, value: T, topLevel: Boolean = true): VersionId =
+        throw UnsupportedOperationException("Checked revision writes are unavailable in this session")
+
+    /** Merges edits based on [base] with the visible head, then appends using a checked write. */
+    fun <T : Any> putMerged(base: VersionId, value: T, topLevel: Boolean = true): VersionId =
+        throw UnsupportedOperationException("Revision merging is unavailable in this session")
+
     /** Pins an existing revision. Returns whether its root status changed. */
     fun pin(id: VersionId): Boolean
 

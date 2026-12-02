@@ -235,7 +235,7 @@ class MVStoreByteStore @JvmOverloads constructor(
     private fun newSession(transaction: Transaction, onEnd: (MVSession) -> Unit): MVSession {
         return try {
             MVSession(database, transaction, transaction.openObjectMap(), transaction.openTypeMap(),
-                MVSchemaHeads(transaction), prepared, forceOnCommit, onEnd)
+                MVSchemaHeads(transaction), prepared, forceOnCommit, ::committedObjectHead, onEnd)
         } catch (failure: Throwable) {
             try {
                 transaction.rollback()
@@ -268,6 +268,16 @@ class MVStoreByteStore @JvmOverloads constructor(
             transactions.closeImmediately()
             database.closeImmediately()
             throw failure
+        }
+    }
+
+    private fun committedObjectHead(history: UUID): VersionId? {
+        val reader = transactions.begin()
+        try {
+            val key = reader.openObjectMap().floorKey(VersionKeyType.upperBound(history))
+            return key?.let(VersionKeyType::decode)?.takeIf { it.objectId == history }
+        } finally {
+            reader.rollback()
         }
     }
 

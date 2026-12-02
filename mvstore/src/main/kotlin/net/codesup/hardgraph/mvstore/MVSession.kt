@@ -7,6 +7,7 @@ package net.codesup.hardgraph.mvstore
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import net.codesup.hardgraph.core.store.VersionId
+import net.codesup.hardgraph.core.store.RevisionConflictException
 import net.codesup.hardgraph.core.store.PreparableByteStoreSession
 import net.codesup.hardgraph.core.store.PreparedBranchId
 import net.codesup.hardgraph.core.store.StorePartition
@@ -38,6 +39,7 @@ class MVSession internal constructor(
     private val schema: MVSchemaHeads,
     private val prepared: MVPreparedTransactions,
     private val forceOnCommit: Boolean,
+    private val committedObjectHead: (UUID) -> VersionId?,
     private val onEnd: (MVSession) -> Unit,
 ) : PreparableByteStoreSession, AutoCloseable {
 
@@ -193,6 +195,15 @@ class MVSession internal constructor(
         }
     }
 
+    private val expectedObjectHeads = mutableMapOf<UUID, VersionId>()
+
+    override fun expectObjectHead(expected: VersionId, partition: StorePartition) {
+        require(partition == StorePartition.Objects) { "Checked writes apply to the objects partition" }
+        val visible = latestId(expected.objectId, partition)
+        if (visible != expected) throw RevisionConflictException(expected, visible)
+        expectedObjectHeads.putIfAbsent(expected.objectId, expected)
+    }
+
     override fun latestId(objectId: UUID, partition: StorePartition): VersionId? {
         checkOpen()
         val key = partition(partition).floorKey(VersionKeyType.upperBound(objectId))
@@ -277,6 +288,7 @@ class MVSession internal constructor(
         checkOpen()
         rollbackOnly.checkCommit(::rollback)
         try {
+            check(expectedObjectHeads.isEmpty()) { "Checked revision writes do not support XA prepare" }
             if (transaction.hasChanges()) {
                 check(!database.hasMap(MVSecondaryIndexes.PENDING) || !indexes.isRebuilding()) {
                     "Cannot prepare during an online index rebuild"
@@ -302,6 +314,14 @@ class MVSession internal constructor(
         rollbackOnly.checkCommit(::rollback)
         finish {
             validateExpectedHeads()
+            for ((history, expected) in expectedObjectHeads) {
+                val actual = committedObjectHead(history)
+                if (actual != expected) {
+                    val failure = RevisionConflictException(expected, actual)
+                    transaction.rollback()
+                    throw failure
+                }
+            }
             transaction.commit()
             database.commit()
             if (forceOnCommit) database.sync()

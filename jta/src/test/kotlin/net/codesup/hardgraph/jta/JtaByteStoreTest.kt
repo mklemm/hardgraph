@@ -249,6 +249,29 @@ class JtaByteStoreTest {
     }
 
     @Test
+    fun checkedRevisionConflictRollsBackAtSinglePhaseCommit() {
+        MVStoreByteStore(directory.resolve("checked-revisions.mv")).use { bytes ->
+            val service = bytes.objectStore { referenceClass<Receipt>() }
+            val session = JtaObjectStore(service, manager, registry).sessionResource()
+            val history = java.util.UUID.randomUUID()
+            val base = service.session { put(history, Receipt(42)) }
+
+            manager.begin()
+            val rejected = session.putIfCurrent(base, Receipt(43))
+            val pending = manager.suspend()
+            val winner = service.session { putIfCurrent(base, Receipt(44)) }
+
+            manager.resume(pending)
+            assertFailsWith<jakarta.transaction.RollbackException> { manager.commit() }
+            service.session {
+                assertEquals(winner, latestId(history))
+                assertEquals(Receipt(44), get(history, Receipt::class))
+                assertEquals(null, find(rejected, Receipt::class))
+            }
+        }
+    }
+
+    @Test
     fun reusableSessionResourceResolvesTheTransactionForEachCall() {
         MVStoreByteStore(directory.resolve("injected.mv")).use { store ->
             val service = store.objectStore { referenceClass(Receipt::class) }

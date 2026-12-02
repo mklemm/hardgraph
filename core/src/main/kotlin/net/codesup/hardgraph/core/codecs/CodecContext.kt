@@ -104,6 +104,12 @@ class CodecContext internal constructor(
     fun store(id: VersionId, value: Any): VersionId =
         writer.store(this, value, id)
 
+    internal fun storeMerged(id: VersionId, value: Any, merge: (StoredObject) -> StoredObject): VersionId =
+        writer.store(this, value, id, merge)
+
+    internal fun <T : Any> validateMerged(id: VersionId, binding: CodecArgument<T>, record: StoredObject): T =
+        reader.decodeStored(this, binding, id, record.bytes)
+
     /** Stores [value] using the declared layout and generic arguments in [type]. */
     fun <T : Any> store(value: T, type: TypeRef<T>): VersionId = writer.storeBound(this, value, resolver.bind(type))
 

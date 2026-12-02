@@ -7,6 +7,7 @@ package net.codesup.hardgraph.core.codecs
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import net.codesup.hardgraph.core.meta.Identifiable
+import net.codesup.hardgraph.core.store.RevisionMergeUnavailableException
 import net.codesup.hardgraph.core.meta.ClassRegistry
 import net.codesup.hardgraph.core.meta.storedObjectClass
 import net.codesup.hardgraph.core.meta.persistent.StoredClassLayout
@@ -80,16 +81,23 @@ internal class ObjectRecordWriter(
         storeBound(context, version, binding, publishing = true)
     }
 
-    fun store(context: CodecContext, value: Any, id: VersionId? = null): VersionId {
+    fun store(
+        context: CodecContext, value: Any, id: VersionId? = null, merge: ((StoredObject) -> StoredObject)? = null,
+    ): VersionId {
         val codec = resolver.codecFor(value.storedObjectClass())
-        return storeChecked(context, value, resolver.bindClassCodec(codec, emptyList()), id)
+        val binding = resolver.bindClassCodec(codec, emptyList())
+        return storeChecked(context, value, binding, id, merge)
     }
 
-    private fun <T : Any> storeChecked(context: CodecContext, value: Any, binding: CodecArgument<T>, id: VersionId? = null): VersionId =
-        storeBound(context, binding.codec.valueClass.cast(value), binding, id)
+    private fun <T : Any> storeChecked(
+        context: CodecContext, value: Any, binding: CodecArgument<T>, id: VersionId? = null,
+        merge: ((StoredObject) -> StoredObject)? = null,
+    ): VersionId = storeBound(context, binding.codec.valueClass.cast(value), binding, id, merge = merge)
 
-    fun <T : Any> storeBound(context: CodecContext, value: T, binding: CodecArgument<T>, id: VersionId? = null,
-                             publishing: Boolean = false): VersionId {
+    fun <T : Any> storeBound(
+        context: CodecContext, value: T, binding: CodecArgument<T>, id: VersionId? = null,
+        publishing: Boolean = false, merge: ((StoredObject) -> StoredObject)? = null,
+    ): VersionId {
         val layout = binding.classLayout()
         classRegistry.requireWritableLayout(layout.id)
         val type = binding.storedType()
@@ -116,11 +124,19 @@ internal class ObjectRecordWriter(
                     require(schema.id == objectId) { "Layout record ID must match ${schema.id}" }
                     if (publishing) storeSession.advanceSchemaHead(schema.layout.className, schema.previousVersion?.id, schema.id)
                 }
-                val record = encodeRecord(context, value, binding, type)
+                val proposal = encodeRecord(context, value, binding, type)
+                val record = if (merge == null) proposal else {
+                    if (cyclicRecords != null) {
+                        throw RevisionMergeUnavailableException("Cannot merge a proposal with new cyclic references")
+                    }
+                    merge(proposal)
+                }
+                val merged = !proposal.bytes.contentEquals(record.bytes) || proposal.hardReferences != record.hardReferences
+                val indexedValue = if (merged) context.validateMerged(objectId, binding, record) else value
                 // An explicit metadata import may include previously unstored ancestors; encode them first.
                 if (schema != null && !publishing)
                     storeSession.advanceSchemaHead(schema.layout.className, schema.previousVersion?.id, schema.id)
-                val keys = indexKeys(objectId, record, value)
+                val keys = indexKeys(objectId, record, indexedValue)
                 val batch = cyclicRecords
                 if (batch != null) {
                     batch.putIfAbsent(objectId, record)?.requireSameRevision(objectId, record)
@@ -129,8 +145,10 @@ internal class ObjectRecordWriter(
                 } else if (!storeSession.insert(objectId, type, record.bytes, partition, record.hardReferences, keys)) {
                     storeSession.load(objectId, partition).requireSameRevision(objectId, record)
                 }
-                if (id != null) layout.identityManager.assignId(value, objectId)
-                writtenObjectIds[value] = objectId
+                if (!merged) {
+                    if (id != null) layout.identityManager.assignId(value, objectId)
+                    writtenObjectIds[value] = objectId
+                }
                 objectId
             } finally {
                 encoding.remove(value)

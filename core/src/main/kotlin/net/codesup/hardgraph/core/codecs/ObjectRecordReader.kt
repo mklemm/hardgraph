@@ -123,7 +123,7 @@ internal class ObjectRecordReader(
         )
     }
 
-    private fun <T : Any> decodeStored(
+    internal fun <T : Any> decodeStored(
         context: CodecContext, codec: CodecArgument<T>, id: VersionId, bytes: ByteArray,
     ): T {
         val source = ByteBufferDataSource(bytes)
