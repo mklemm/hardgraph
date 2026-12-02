@@ -17,6 +17,8 @@ val artifactIds = mapOf(
     "core" to "hardgraph-core",
     "mvstore-api" to "hardgraph-mvstore-api",
     "jta" to "hardgraph-jta",
+    "maintenance" to "hardgraph-maintenance",
+    "hardgraph-web" to "hardgraph-web",
     "mvstore" to "hardgraph-mvstore",
     "hardgraph-mvstore-se-bom" to "hardgraph-mvstore-se-bom",
 ).mapValues { (module, defaultId) ->
@@ -52,6 +54,8 @@ configure(artifactIds.keys.map { project(":$it") }) {
                     "core" -> "Hardgraph object store API, codecs and persistent schema model"
                     "mvstore-api" -> "Typed settings for the Hardgraph MVStore backend"
                     "mvstore" -> "Hardgraph storage provider for H2 MVStore"
+                    "maintenance" -> "Hardgraph schema and record layout diagrams"
+                    "hardgraph-web" -> "Jakarta REST resources for Hardgraph object stores"
                     "jta" -> "Hardgraph integration with Jakarta Transactions"
                     else -> "Bill of materials for local Java SE applications using Hardgraph MVStore"
                 })

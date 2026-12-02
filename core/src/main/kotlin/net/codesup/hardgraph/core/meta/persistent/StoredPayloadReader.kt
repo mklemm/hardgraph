@@ -26,11 +26,22 @@ fun StoredSchema.readStructuralPayload(
     codecs: Map<PayloadEncoding.Codec, DataSource.(List<StoredTypeRef>) -> Any> = emptyMap(),
 ): Any? = inspectPayload(record, codecs, expandScalars = true)
 
+/** Reads fields without following edges, mapping hard and soft reference slots independently of scalar UUID values. */
+fun StoredSchema.readLinkedPayload(
+    record: StoredObject,
+    hardReference: (VersionId) -> Any,
+    softReference: (java.util.UUID) -> Any,
+    runtimeValue: (String, Any?) -> Any? = { _, value -> value },
+    codecs: Map<PayloadEncoding.Codec, DataSource.(List<StoredTypeRef>) -> Any> = emptyMap(),
+): Any? = inspectPayload(record, codecs, false, hardReference, softReference, runtimeValue)
+
 private fun StoredSchema.inspectPayload(
     record: StoredObject, codecs: Map<PayloadEncoding.Codec, DataSource.(List<StoredTypeRef>) -> Any>, expandScalars: Boolean,
+    hardReference: (VersionId) -> Any = { it }, softReference: (java.util.UUID) -> Any = { it },
+    runtimeValue: (String, Any?) -> Any? = { _, value -> value },
 ): Any? {
     val source = ByteBufferDataSource(record.bytes)
-    val reader = StoredPayloadReader(this, source, codecs, expandScalars)
+    val reader = StoredPayloadReader(this, source, codecs, expandScalars, hardReference, softReference, runtimeValue)
     return reader.body(record.type.typeId, record.type.arguments).also {
         if (source.remaining != 0) throw InvalidRecordLengthException("Trailing bytes in record of layout ${record.type.typeId}")
     }
@@ -56,6 +67,9 @@ private class StoredPayloadReader(
     val source: DataSource,
     val codecs: Map<PayloadEncoding.Codec, DataSource.(List<StoredTypeRef>) -> Any>,
     val expandScalars: Boolean,
+    val hardReference: (VersionId) -> Any,
+    val softReference: (java.util.UUID) -> Any,
+    val runtimeValue: (String, Any?) -> Any?,
 ) {
     private fun descriptor(id: VersionId) = requireNotNull(schema.layout(id)) { "Missing layout $id" }.layout
 
@@ -82,14 +96,15 @@ private class StoredPayloadReader(
         if (type.isNullable && !source.getBoolean()) return null
         return when (requireNotNull(type.kind)) {
             TypeKind.Primitive -> PrimitiveCodecs.codecFor(type.toTypeRef<Any>()).reader(source)
-            TypeKind.ReferenceType -> source.getVersionId()
-            TypeKind.SoftReferenceType -> source.getUuid()
+            TypeKind.ReferenceType -> hardReference(source.getVersionId())
+            TypeKind.SoftReferenceType -> softReference(source.getUuid())
             TypeKind.ValueType -> {
                 val runtime = when (schema.wireLayout(type.typeId).inlineTypeTag) {
                     InlineTypeTag.None -> type.typeId
                     InlineTypeTag.RuntimeLayoutVersionId -> source.getVersionId()
                 }
-                body(runtime, if (runtime == type.typeId) type.arguments else source.getStoredTypeRefs())
+                if (runtime == type.typeId) body(runtime, type.arguments)
+                else runtimeValue(descriptor(runtime).className, body(runtime, source.getStoredTypeRefs()))
             }
         }
     }

@@ -97,7 +97,8 @@ private fun Element.drawHeader(frame: Frame, width: Int, kind: String) {
 private fun Element.draw(box: Box, x: Int, top: Int, level: Int, tracks: Tracks) {
     val band = box.band
     val y = if (band is Cell) tracks.cellTop else level * headerHeight
-    val group = add("g", "transform" to "translate($x,${top + y})")
+    val parent = (band as? Frame)?.href?.let { add("a", "href" to it.toASCIIString(), "aria-label" to band.label) } ?: this
+    val group = parent.add("g", "transform" to "translate($x,${top + y})")
     when (band) {
         is Cell -> {
             group.add("rect", "width" to box.width, "height" to tracks.cellHeight, "class" to band.paint.cssClass, "data-bytes" to requireNotNull(band.bytes))

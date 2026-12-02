@@ -1,6 +1,6 @@
 # Releasing Hardgraph to Maven Central and GitHub
 
-Gradle stages five publications under `net.codesup.hardgraph`. The four libraries are `hardgraph-core`, `hardgraph-mvstore-api`, `hardgraph-mvstore`, and `hardgraph-jta`. Each includes a POM, binary JAR, sources JAR, and Dokka HTML documentation in a Javadoc-classified JAR. The fifth publication, `hardgraph-mvstore-se-bom`, is a Maven platform for local Java SE applications.
+Gradle stages seven publications under `net.codesup.hardgraph`. The six libraries are `hardgraph-core`, `hardgraph-mvstore-api`, `hardgraph-mvstore`, `hardgraph-jta`, `hardgraph-maintenance`, and `hardgraph-web`. Each includes a POM, binary JAR, sources JAR, and Dokka HTML documentation in a Javadoc-classified JAR. The seventh publication, `hardgraph-mvstore-se-bom`, is a Maven platform for local Java SE applications.
 
 ## Published artifact names
 

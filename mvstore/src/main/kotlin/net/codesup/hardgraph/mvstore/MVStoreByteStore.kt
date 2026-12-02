@@ -35,7 +35,9 @@ private val logger = KotlinLogging.logger("net.codesup.hardgraph.mvstore")
  */
 class MVStoreByteStore @JvmOverloads constructor(
     path: Path, pageSplitSizeBytes: Int = DEFAULT_PAGE_SPLIT_SIZE, private val forceOnCommit: Boolean,
-) : RecoverableByteStore, AutoCloseable {
+) : RecoverableByteStore, AutoCloseable, MVStoreRecordHeaders {
+    override fun recordHeader(record: StoredObject): ByteArray = record.mvRecordHeader()
+
     /** Opens a store with a synchronous file force on every commit. */
     @JvmOverloads constructor(path: Path, pageSplitSizeBytes: Int = DEFAULT_PAGE_SPLIT_SIZE) :
         this(path, pageSplitSizeBytes, forceOnCommit = true)

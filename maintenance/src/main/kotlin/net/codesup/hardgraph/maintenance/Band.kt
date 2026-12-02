@@ -20,7 +20,8 @@ import kotlin.reflect.KClass
 internal sealed interface Band {
     val label: String
     data class Cell(override val label: String, val type: String, val size: String, val bytes: Int?, val paint: CellPaint, val note: String? = null) : Band
-    data class Frame(override val label: String, val members: List<Band>, val edge: Boolean = false, val propertyName: String? = null) : Band
+    data class Frame(override val label: String, val members: List<Band>, val edge: Boolean = false, val propertyName: String? = null,
+                     val href: java.net.URI? = null) : Band
 }
 
 internal fun TypeRef<*>.bind(args: List<TypeRef<*>>): TypeRef<*> {
@@ -77,8 +78,8 @@ internal fun stringFields(size: Int) = listOf(scalar("Length $size", Int::class)
 
 internal fun bytes(label: String, type: String, size: Int) = Cell(label, type, "$size bytes", size, CellPaint.Byte)
 
-internal fun PayloadEncoding.Codec.payloadCell(factory: CodecFactory<*>, size: Int? = null): Cell {
-    val codec = if (factory.usesSimpleCodec()) "SimpleCodec" else "Custom codec"
+internal fun PayloadEncoding.Codec.payloadCell(factory: CodecFactory<*>?, size: Int? = null): Cell {
+    val codec = if (factory?.usesSimpleCodec() == true) "SimpleCodec" else "Custom codec"
     return Cell(formatId, "$codec v$formatVersion", size?.let { "$it bytes" } ?: "size unknown", size,
         CellPaint.Opaque, "$codec defines the encoding. Its internal byte layout is opaque to the schema.")
 }

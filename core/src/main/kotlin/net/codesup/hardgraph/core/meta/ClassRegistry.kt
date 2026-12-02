@@ -5,6 +5,8 @@
 
 package net.codesup.hardgraph.core.meta
 
+import net.codesup.hardgraph.core.meta.persistent.StoredTypeRef
+import net.codesup.hardgraph.core.DataSource
 import io.github.oshai.kotlinlogging.KotlinLogging
 import net.codesup.hardgraph.core.meta.persistent.scalarFormat
 import java.util.UUID
@@ -44,10 +46,14 @@ class ClassRegistry internal constructor(
     history: StoredClassRegistry?,
     bindings: Map<VersionId, Lazy<ClassLayout<*>>>,
     bindingClasses: Map<VersionId, KClass<*>>,
+    formats: Map<PayloadEncoding.Codec, DataSource.(List<StoredTypeRef>) -> Any>,
     providers: Map<ProviderId, IndexProvider>,
     transientDefaults: (ProviderId) -> (() -> Any?),
     bindStored: (StoredClassLayout, Map<UUID, String>) -> ClassLayout<*>,
 ) {
+    /** Schema inspection readers for registered current and historical SimpleCodec formats. */
+    val scalarReaders = formats
+
     companion object {
         /** Constructs a registry from the classes and providers configured in [block]. */
         fun build(block: ClassRegistryBuilder.() -> Unit): ClassRegistry {

@@ -234,6 +234,16 @@ class MVSession internal constructor(
         return rollbackOnly.readRecord { MVRecordFormat.probeType(id, bytes) }
     }
 
+    override fun revisionIdsByLayout(layoutId: VersionId, partition: StorePartition): List<VersionId> {
+        checkOpen()
+        return rollbackOnly.readRecord {
+            partition(partition).entries.mapNotNull { (key, bytes) ->
+                val id = VersionKeyType.decode(key)
+                id.takeIf { MVRecordFormat.probeType(id, bytes).typeId == layoutId }
+            }
+        }
+    }
+
     override fun queryBytes(
         partition: StorePartition,
         predicate: (StoredType, VersionId, ByteArray) -> Boolean,

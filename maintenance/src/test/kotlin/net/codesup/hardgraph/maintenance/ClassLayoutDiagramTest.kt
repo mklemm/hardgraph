@@ -5,6 +5,13 @@
 
 package net.codesup.hardgraph.maintenance
 
+import net.codesup.hardgraph.core.codecs.impl.PrimitiveCodecs
+import net.codesup.hardgraph.core.meta.TypeKind
+import net.codesup.hardgraph.core.meta.persistent.*
+import net.codesup.hardgraph.core.store.StoredObject
+import net.codesup.hardgraph.core.store.StoredType
+import net.codesup.hardgraph.core.store.VersionId
+import java.util.UUID
 import net.codesup.hardgraph.core.meta.TypeRef
 import net.codesup.hardgraph.mvstore.mvRecordHeader
 import net.codesup.hardgraph.mvstore.MVStoreByteStore
@@ -34,6 +41,27 @@ class ClassLayoutDiagramTest {
                     addAll(element.textContent.split(" · "))
             }
         }
+    }
+
+    @Test
+    fun rendersEachPersistedRevisionWithoutItsDomainClass() {
+        val id = VersionId(UUID.randomUUID())
+        val field = StoredPropertyLayout("formerName",
+            StoredTypeRef(requireNotNull(PrimitiveCodecs.idFor(Int::class)), false, TypeKind.Primitive))
+        val old = StoredClassLayout(id, StoredClassLayoutStructure("retired.model.Invoice", listOf(field)), null)
+        val head = StoredClassLayout(id.next(), old.layout.copy(propertyLayouts = listOf(field.copy(name = "currentName"))), old)
+        val diagram = StoredLayoutDiagram(StoredSchema(listOf(head)))
+        val historicalPage = diagram.renderHtml(old)
+        assertContains(historicalPage, "retired.model.Invoice")
+        assertContains(historicalPage, "formerName")
+        assertFalse("currentName" in historicalPage)
+        assertContains(diagram.renderHtml(head), "currentName")
+
+        val record = StoredObject(StoredType(old.id), byteArrayOf(0, 0, 0, 15))
+        val historicalRecord = diagram.renderRecord(VersionId(UUID.randomUUID()), record)
+        assertContains(historicalRecord, "formerName")
+        assertContains(historicalRecord, "4 payload bytes")
+        assertFalse("currentName" in historicalRecord)
     }
 
     data class Price(val amount: java.math.BigDecimal, val time: java.time.LocalTime)

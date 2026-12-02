@@ -616,3 +616,43 @@ Publication instructions are in the [release guide](RELEASING.md).
 - **Phase 3 supports named equality indexes.** Phases 4–6 cover enhancement, replication and caching, and advanced distribution.
 
 This assessment is based on the production code and existing tests. Run `./gradlew --offline check` from the repository root to check all modules. The test suite validates current behavior, including reopening stores with historical layouts and committing or rolling back through JTA. No performance measurements were run.
+
+## Jakarta REST service
+
+The `hardgraph-web` JAR exposes a Hardgraph store through Jakarta REST 4.0 on Jakarta EE 11. The application supplies a Jakarta REST `@Provider` implementing `ContextResolver<ObjectStore>`. It opens one store with `ObjectStoreBootstrap.open(path) { ... }`, registers its domain model and index providers, and closes the store on undeploy. Register the provider and `HardgraphResource` in your Jakarta REST `Application`. Package the storage backend as a runtime dependency in the WAR. The application controls authentication and authorization for the exposed store. See the [provider](examples/rest/src/main/kotlin/net/codesup/hardgraph/example/rest/NotesProvider.kt) and [REST application](examples/rest/src/main/kotlin/net/codesup/hardgraph/example/rest/NotesApplication.kt).
+
+Build the JAR and deployable example with `./gradlew :hardgraph-web:jar :examples:rest:war`, or launch the notes example locally:
+
+```sh
+./gradlew :examples:rest:runPayara -PstoreFile=/tmp/notes.mv -PhttpPort=8080
+```
+
+Open `/api/` in a browser to browse the store. Select a ClassLayout name for its schema diagram, or **Stored objects** alongside it to browse every object revision written with that exact layout. This works without an index and includes all generic instantiations. You can also select an index and a key to open a matching revision. Printable UTF-8 keys appear as text and binary keys as base64url.
+
+All paths below are relative to the application base, `/api/` in the example. Successful responses support `application/json` (default), `application/xml`, and `text/html` through the HTTP `Accept` header. Writes consume JSON.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| GET | `objects/{history}` or `objects/{history}/{revision}` | Latest or exact record with links to itself and its exact schema |
+| GET | `meta/{history}` or `meta/{history}/{revision}` | Current or exact schema. HTML shows the selected revision as an SVG band diagram with a legend and links to the wire layout and predecessor. |
+| GET | `meta/{history}/{revision}/objects` | HTML list of matching revisions with links to their stored object diagrams. |
+| GET | `indices/{name}/{key}` | Matching exact object revision links. The default key encoding is UTF-8. Use `?encoding=base64url` for binary keys. |
+| POST | `objects` | Create a pinned object with a new history and revision |
+| POST | `objects/{history}` | Append a revision to an existing history |
+| PUT | `objects/{history}/{revision}` | Create at a supplied UUID and UUIDv7 address. An occupied address returns 409. |
+
+The HTML object view shows the actual revision bytes in a scrollable SVG band above its properties. In both the diagram and the property list, hard references link to exact revisions and soft references link to histories. On MVStore, select **Show binary record header** or append `?includeHeader=true` to either object URL. The toggle stays on the displayed revision, even when opened from a history URL.
+
+For example, create a note, then retrieve the exact URL from the response's `Location` header:
+
+```sh
+curl -i http://localhost:8080/api/objects \
+  -H 'Content-Type: application/json' \
+  -d '{"type":"net.codesup.hardgraph.example.rest.Note","value":{"title":"First note"}}'
+
+curl http://localhost:8080/api/indices/title/First%20note -H 'Accept: text/html'
+```
+
+Use a registered, concrete, non-generic root type name. Supply persistent properties by stored name. Omitted nullable properties become null, and transient properties use the registered builder policy. For an `Identifiable` root the resource supplies the revision identity. Collections and content groups use JSON arrays. A polymorphic inline value can specify its registered runtime class as `{"@type":"example.Concrete","value":...}`. A scalar format needs a JSON representation as well as a binary reader. The service uses Jakarta JSON Binding for application scalar values and the registered SimpleCodec readers for stored formats.
+
+A hard reference such as `Note.citation` takes `{"href":"objects/{history}/{revision}"}`. A soft reference such as `Note.follow` takes `{"href":"objects/{history}"}`. Clients can also reuse the absolute links returned by the service. Links resolve inside the application's store. Unknown resources return 404, malformed addresses or reference inputs return 400, and an unsupported response media type returns 406.

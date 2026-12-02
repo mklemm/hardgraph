@@ -6,6 +6,7 @@
 package net.codesup.hardgraph.core.store
 
 import io.github.oshai.kotlinlogging.KotlinLogging
+import net.codesup.hardgraph.core.SessionAccess
 import net.codesup.hardgraph.core.meta.persistent.RegistryMetadata
 import net.codesup.hardgraph.core.codecs.CodecContext
 import net.codesup.hardgraph.core.codecs.CodecRegistry
@@ -136,6 +137,11 @@ class ObjectStore internal constructor(
         )
         logger.debug { "Started session ${System.identityHashCode(storeSession)} for $partition" }
         return ServerSession(this, codecContext, storeSession)
+    }
+
+    /** Selects the codec context used to read and write typed values in this partition. */
+    fun <T: Any> session(partition: StorePartition = StorePartition.Objects, block: SessionAccess.()->T): T {
+        return session(partition).block()
     }
 }
 

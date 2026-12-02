@@ -114,7 +114,8 @@ class DefaultClassValueCodec<T : Any>(
     }
 }
 
-internal fun <T : Any> ClassLayout<T>.resolvePropertyFields(registry: ClassRegistry): List<PropertyLayout<T, *>> {
+/** Resolves the runtime properties, including inherited and transient fields, in builder input order. */
+fun <T : Any> ClassLayout<T>.resolvePropertyFields(registry: ClassRegistry): List<PropertyLayout<T, *>> {
     val descriptor = registry.descriptor(id)
     if (descriptor.propertyOrder.isEmpty()) return propertyLayouts
     val aliasAccessors by lazy { kClass.memberProperties.associateBy { it.name } }

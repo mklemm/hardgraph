@@ -99,6 +99,10 @@ interface ByteStoreSession: AutoCloseable {
     fun loadAllByLayout(layoutId: VersionId, partition: StorePartition = StorePartition.Objects): List<Pair<VersionId, StoredObject>> =
         queryBytes(partition) { type, _, _ -> type.typeId == layoutId }
 
+    /** Lists revision IDs for the exact layout across all generic instantiations in [partition]. */
+    fun revisionIdsByLayout(layoutId: VersionId, partition: StorePartition = StorePartition.Objects): List<VersionId> =
+        loadAllByLayout(layoutId, partition).map { it.first }
+
     /** Persists all pending writes as a single transaction. */
     fun commit()
 

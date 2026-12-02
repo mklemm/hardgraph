@@ -40,3 +40,5 @@ include(":examples:timebill-cdi")
 include(":examples:timebill-ktor")
 
 include(":integration-tests:wildfly-xa")
+include(":hardgraph-web")
+include(":examples:rest")

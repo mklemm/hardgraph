@@ -5,6 +5,7 @@
 
 package net.codesup.hardgraph.core.meta
 
+import net.codesup.hardgraph.core.DataSource
 import net.codesup.hardgraph.core.meta.persistent.contentRoot
 import net.codesup.hardgraph.core.meta.persistent.scalarFormat
 import net.codesup.hardgraph.core.meta.persistent.slots
@@ -271,8 +272,14 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
     inline fun <reified T : Any> simpleCodecFormatAlias(formatId: String, formatVersion: UInt = 1u) =
         simpleCodecFormatAlias(T::class, formatId, formatVersion)
 
-    private fun <T : Any> registerSimpleProvider(codec: SimpleCodecRegistry.SimpleCodec<T>) =
-        codecProvider(requireNotNull(codec.encoding.scalarFormat).providerKey, codec.type) { SimpleCodecAdapterFactory(codec) }
+    private val scalarReaders = mutableMapOf<PayloadEncoding.Codec, DataSource.(List<StoredTypeRef>) -> Any>()
+
+    private fun <T : Any> registerSimpleProvider(codec: SimpleCodecRegistry.SimpleCodec<T>) {
+        val format = requireNotNull(codec.encoding.scalarFormat)
+        codecProvider(format.providerKey, codec.type) { SimpleCodecAdapterFactory(codec) }
+        // Schema inspection represents a class literal by its name without loading that class.
+        scalarReaders[format] = if (codec.type == KClass::class) { _ -> getString() } else { _ -> codec.get(this) }
+    }
 
     /**
      * Registers the scalar formats in [block] and stores instances of their classes as separately
@@ -379,7 +386,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
                     if (revision == null || wireId == null || wireId == revision.id) layout
                     else layout.copyWith(revision = revision.copy(wireLayoutId = wireId))
                 }
-                return ClassRegistry(resolved, history, bindings, bindingClasses, indexProviders.toMap(), ::resolveTransientDefault, ::bindStoredLayout)
+                return ClassRegistry(resolved, history, bindings, bindingClasses, scalarReaders.toMap(), indexProviders.toMap(), ::resolveTransientDefault, ::bindStoredLayout)
             }
         }
     }
