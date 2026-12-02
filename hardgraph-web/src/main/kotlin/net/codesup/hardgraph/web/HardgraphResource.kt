@@ -33,6 +33,10 @@ class HardgraphResource {
     private fun meta(id: VersionId) = link("meta", id.objectId, id.revisionId)
     private fun obj(id: VersionId) = link("objects", id.objectId, id.revisionId)
 
+    /** Serves the browser stylesheet from the same API base as the HTML pages. */
+    @GET @Path(BrowserPage.STYLESHEET_PATH) @Produces("text/css")
+    fun stylesheet(): String = BrowserPage.css
+
     /** Browses published layouts, indexes, keys and matching revisions from the application root. */
     @GET @Produces(MediaType.TEXT_HTML)
     fun overview(@QueryParam("index") index: String?, @QueryParam("key") key: String?): String =
@@ -58,7 +62,7 @@ class HardgraphResource {
             runtimeValue = { name, item -> mapOf("@type" to name, "value" to item) }, codecs = store.classRegistry.scalarReaders)
         val tree = mapOf("self" to obj(id), "layout" to meta(record.type.typeId),
             "type" to schema.layout(record.type.typeId)!!.layout.className, "value" to value)
-        val representation = Representation(request)
+        val representation = Representation(request, BrowserPage(uri.baseUri))
         if (!representation.isHtml) return@use representation.response(tree)
 
         val headers = store.byteStore as? MVStoreRecordHeaders
@@ -95,15 +99,16 @@ class HardgraphResource {
         val id = version?.let { VersionId(history, it) } ?: tx.schemaHead(history) ?: throw NotFoundException()
         val schema = tx.readSchema()
         val layout = schema.layout(id) ?: throw NotFoundException()
-        val representation = Representation(request)
+        val representation = Representation(request, BrowserPage(uri.baseUri))
         if (representation.isHtml) {
             val links = buildMap {
+                put("Store overview", uri.baseUri)
                 put("Stored objects", UriBuilder.fromUri(meta(id)).segment("objects").build())
                 put("Exact schema revision", meta(id))
                 layout.previousVersion?.let { put("Previous revision", meta(it.id)) }
                 put("Wire layout", meta(layout.wireLayoutId))
             }
-            return@use representation.htmlResponse(StoredLayoutDiagram(schema).renderHtml(layout, links = links))
+            return@use representation.htmlResponse(StoredLayoutDiagram(schema).renderHtml(layout, links = links, stylesheet = BrowserPage(uri.baseUri).stylesheet))
         }
         representation.response(mapOf("self" to meta(id), "previous" to layout.previousVersion?.id?.let(::meta),
             "wireLayout" to meta(layout.wireLayoutId), "schema" to schemaTree(layout.layout, ::meta) { link("meta", it) }))
@@ -120,7 +125,7 @@ class HardgraphResource {
                     catch (_: IllegalArgumentException) { throw BadRequestException("Invalid base64url key") }
                 else -> throw BadRequestException("Unknown key encoding")
             }
-            Representation(request).response(mapOf("index" to name, "matches" to tx.lookupIndex(name, indexKey).map(::obj)))
+            Representation(request, BrowserPage(uri.baseUri)).response(mapOf("index" to name, "matches" to tx.lookupIndex(name, indexKey).map(::obj)))
         }
 
     /** Creates a pinned object in a new history and returns its exact location. */
@@ -137,7 +142,7 @@ class HardgraphResource {
         write(uuid(id), revision(version), body)
 
     private fun write(history: UUID?, version: UUID?, body: JsonObject): Response {
-        val representation = Representation(request)
+        val representation = Representation(request, BrowserPage(uri.baseUri))
         return store.session().use { session ->
             val latest = history?.let(session::latestId)
             val id = when {

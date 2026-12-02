@@ -27,8 +27,12 @@ class StoredLayoutDiagram(private val schema: StoredSchema) {
     }
 
     /** Shows [revision] and referenced layouts through [maxDepth] hops, with optional page navigation [links]. */
-    fun renderHtml(revision: StoredClassLayout, maxDepth: Int = 0, links: Map<String, URI> = emptyMap()): String {
-        return DeclaredDiagram(::resolve).renderHtml(describe(revision), maxDepth, links = links)
+    fun renderHtml(revision: StoredClassLayout, maxDepth: Int = 0, links: Map<String, URI> = emptyMap()): String =
+        renderHtml(revision, maxDepth, links, stylesheet = null)
+
+    /** Embeds the host application's [stylesheet] after the standalone diagram styles. */
+    fun renderHtml(revision: StoredClassLayout, maxDepth: Int = 0, links: Map<String, URI> = emptyMap(), stylesheet: URI?): String {
+        return DeclaredDiagram(::resolve).renderHtml(describe(revision), maxDepth, links = links, stylesheet = stylesheet)
     }
 
     /** Measures the stored payload with its optional MVStore header. [referenceLink] receives a history UUID

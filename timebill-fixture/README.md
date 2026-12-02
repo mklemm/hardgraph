@@ -59,7 +59,7 @@ After a 5,000-graph warm-up per mode, the benchmark runs four pairs of 100,000-g
 
 ### Explicit versus automatic publication mode
 
-Run `./gradlew :timebill-fixture:benchmark --tests '*.TimebillBenchmark.explicitPublicationModeTiming'`. Both modes use the standard bootstrap for `ArrayList`, publish the complete model, and create the month index before inserting. The four alternating pairs use the same fresh-store, warm-up, batch, timing and verification rules as the prepublication comparison. [Measured publication-mode results](INSERT-PROFILE.md#explicit-versus-automatic-publication-mode)
+Run `./gradlew :timebill-fixture:benchmark --tests '*.TimebillBenchmark.explicitPublicationModeTiming'`. Both modes include the bootstrap-provided `ArrayList` as a model root, publish the complete model, and create the month index before inserting. The four alternating pairs use the same fresh-store, warm-up, batch, timing and verification rules as the prepublication comparison. [Measured publication-mode results](INSERT-PROFILE.md#explicit-versus-automatic-publication-mode)
 
 ### Matched commit force policies
 

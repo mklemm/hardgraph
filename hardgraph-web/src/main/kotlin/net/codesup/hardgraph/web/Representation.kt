@@ -5,7 +5,6 @@
 package net.codesup.hardgraph.web
 
 import kotlinx.html.*
-import kotlinx.html.stream.createHTML
 import jakarta.json.*
 import jakarta.json.bind.JsonbBuilder
 import jakarta.ws.rs.NotAcceptableException
@@ -16,7 +15,7 @@ import javax.xml.stream.XMLOutputFactory
 import javax.xml.stream.XMLStreamWriter
 
 /** Encodes a resource tree once, preserving the distinction between links and ordinary text. */
-internal class Representation(request: Request) {
+internal class Representation(request: Request, private val browser: BrowserPage) {
     private val variant = request.selectVariant(variants) ?: throw NotAcceptableException()
 
     val isHtml get() = variant.mediaType == MediaType.TEXT_HTML_TYPE
@@ -27,41 +26,31 @@ internal class Representation(request: Request) {
     }
 
     fun objectPage(tree: Any, svg: String, toggle: URI?, includesHeader: Boolean): Response {
-        val fields = StringWriter()
-        XMLOutputFactory.newFactory().createXMLStreamWriter(fields).apply {
-            node(tree, html = true)
-            close()
-        }
-        val page = createHTML(xhtmlCompatible = true).html {
-            lang = "en"
-            head {
-                title { +"Stored object revision" }
-                meta { charset = "utf-8" }
-                meta(name = "viewport", content = "width=device-width, initial-scale=1")
+        val page = browser.render("Stored object revision") {
+            h1 { +"Stored object revision" }
+            toggle?.let { p { a(href = it.toASCIIString(), classes = "diagram-toggle") {
+                +(if (includesHeader) "Hide binary record header" else "Show binary record header")
+            } } }
+            div("diagram") {
+                attributes["role"] = "region"
+                attributes["aria-label"] = "Stored revision diagram"
+                attributes["tabindex"] = "0"
+                unsafe { +svg } // Serialized and escaped by the SVG renderer.
             }
-            body {
-                h1 { +"Stored object revision" }
-                toggle?.let { p { a(href = it.toASCIIString()) {
-                    +(if (includesHeader) "Hide binary record header" else "Show binary record header")
-                } } }
-                div {
-                    style = "overflow-x:auto"
-                    attributes["role"] = "region"
-                    attributes["aria-label"] = "Stored revision diagram"
-                    attributes["tabindex"] = "0"
-                    unsafe { +svg } // Serialized and escaped by the SVG renderer.
-                }
-                h2 { +"Properties and links" }
-                unsafe { +fields.toString() } // XMLStreamWriter escaped the property values and links.
-            }
+            h2 { +"Properties and links" }
+            unsafe { +fragment(tree, html = true) }
         }
-        return htmlResponse("<!DOCTYPE html>\n$page")
+        return htmlResponse(page)
     }
 
     fun response(tree: Any?, created: URI? = null): Response {
         val body = when (variant.mediaType) {
             MediaType.APPLICATION_JSON_TYPE -> json(tree).toString()
-            else -> markup(tree, variant.mediaType == MediaType.TEXT_HTML_TYPE)
+            MediaType.TEXT_HTML_TYPE -> browser.render("Resource details") {
+                h1 { +"Resource details" }
+                unsafe { +fragment(tree, html = true) }
+            }
+            else -> "<resource>${fragment(tree, html = false)}</resource>"
         }
         return respond(body, created)
     }
@@ -79,20 +68,11 @@ internal class Representation(request: Request) {
         else -> scalar(value)
     }
 
-    private fun markup(tree: Any?, html: Boolean): String {
+    // XMLStreamWriter escapes property names, values and links before embedding this fragment.
+    private fun fragment(tree: Any?, html: Boolean): String {
         val out = StringWriter()
-        val writer = XMLOutputFactory.newFactory().createXMLStreamWriter(out)
-        with(writer) {
-            if (html) {
-                writeStartElement("html")
-                writeStartElement("head")
-                element("title", "Hardgraph")
-                writeEndElement()
-                writeStartElement("body")
-            } else writeStartElement("resource")
+        XMLOutputFactory.newFactory().createXMLStreamWriter(out).apply {
             node(tree, html)
-            writeEndElement()
-            if (html) writeEndElement()
             close()
         }
         return out.toString()

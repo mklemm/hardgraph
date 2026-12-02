@@ -64,10 +64,6 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
 
     internal fun registerModel(configure: ClassRegistryBuilder.() -> Unit): Set<KClass<*>> {
         classes.values.forEach { it.restoreProviderSelections() }
-        return recordRegistrations(configure).also { explicitModel = it }
-    }
-
-    internal fun recordRegistrations(configure: ClassRegistryBuilder.() -> Unit): Set<KClass<*>> {
         val registered = linkedSetOf<KClass<*>>()
         recordingModel = registered
         try {
@@ -75,6 +71,7 @@ class ClassRegistryBuilder(val history: StoredClassRegistry? = null) {
         } finally {
             recordingModel = null
         }
+        explicitModel = registered
         return registered
     }
 

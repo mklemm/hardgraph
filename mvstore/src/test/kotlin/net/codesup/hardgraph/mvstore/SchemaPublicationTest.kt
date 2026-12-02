@@ -59,6 +59,7 @@ class SchemaPublicationTest {
             for (type in listOf(VersionedEnvelope::class, VersionedReceipt::class, Status::class, java.time.LocalDate::class,
                 Enum::class, Comparable::class, Any::class)) assertContains(names, type.java.name)
             assertFalse(Message::class.java.name in names)
+            assertFalse(names.any { it.startsWith("java.awt.") || it.startsWith("kotlin.reflect.") })
             objects.publishSchema()
             schema.classLayouts.toSet()
         }
@@ -69,6 +70,29 @@ class SchemaPublicationTest {
             assertTrue(bytes.session().use { it.queryBytes(StorePartition.Objects) { _, _, _ -> true } }.isEmpty())
         }
     }
+
+    @Test
+    fun bootstrapTypesAreAvailableButOnlyReachableLayoutsArePublished() {
+        MVStoreByteStore(directory.resolve("bootstrap-roots.mv")).use { bytes ->
+            val empty = bytes.objectStore()
+            empty.publishSchema()
+            assertTrue(bytes.readSchema().classLayouts.isEmpty())
+
+            val store = bytes.objectStore { referenceClass<ClassLiteral>() }
+            store.publishSchema()
+            val schema = bytes.readSchema()
+            assertEquals(null, schema.latest(java.awt.RenderingHints::class.java.name))
+            assertContains(schema.classLayouts.map { it.layout.className }, kotlin.reflect.KClass::class.java.name)
+
+            // Automatic writes still use a preconfigured scalar without a DSL registration.
+            val id = store.session().use { session -> session.put(java.time.Year.of(2026)).also { session.commit() } }
+            assertEquals(store.classRegistry.layoutFor(java.time.Year::class).id,
+                bytes.readSchema().latest(java.time.Year::class.java.name)?.id)
+            store.session().use { assertEquals(java.time.Year.of(2026), it.get(id, java.time.Year::class)) }
+        }
+    }
+
+    data class ClassLiteral(val type: kotlin.reflect.KClass<*>)
 
     @Test
     fun explicitWritesRequireCommittedLayoutsAndReuseThemAfterReopen() {
@@ -105,11 +129,21 @@ class SchemaPublicationTest {
     }
 
     @Test
-    fun bootstrapPublishesRuntimeArrayListForADeclaredListWithoutApplicationRegistration() {
+    fun explicitPublicationRequiresAnApplicationRootForARuntimeOnlyArrayList() {
         val path = directory.resolve("explicit-inline.mv")
         val graph = ReceiptList(arrayListOf(Receipt(3)))
         val id = MVStoreByteStore(path).use { bytes ->
-            val store = bytes.objectStore(Explicit) { referenceClass<ReceiptList>() }
+            val declared = bytes.objectStore(Explicit) { referenceClass<ReceiptList>() }
+            declared.publishSchema()
+            assertEquals(null, bytes.readSchema().latest(ArrayList::class.java.name))
+            declared.session().use { session ->
+                assertFailsWith<IllegalStateException> { session.put(graph) }
+                assertFailsWith<IllegalStateException> { session.commit() }
+            }
+            val store = bytes.objectStore(Explicit) {
+                referenceClass<ReceiptList>()
+                type(ArrayList::class) {}
+            }
             store.publishSchema()
             assertEquals(store.classRegistry.layoutFor(ArrayList::class).id,
                 bytes.readSchema().latest(ArrayList::class.java.name)?.id)
@@ -212,7 +246,7 @@ class SchemaPublicationTest {
     @Test
     fun emptyTypedRootStillRequiresItsTypeArgumentToBePublished() {
         MVStoreByteStore(directory.resolve("explicit-argument.mv")).use { bytes ->
-            bytes.objectStore(Explicit).publishSchema()
+            bytes.objectStore(Explicit) { type(ArrayList::class) {} }.publishSchema()
             val store = bytes.objectStore(Explicit) {
                 referenceClass<Receipt>()
             }

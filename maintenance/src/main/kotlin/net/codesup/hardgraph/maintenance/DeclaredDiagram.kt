@@ -28,7 +28,7 @@ internal class DeclaredDiagram(private val resolve: (TypeRef<*>) -> DiagramLayou
      * The root is depth zero. Hard and soft references each count as one hop, including
      * references inside inline values. Each exact revision and argument binding appears once.
      */
-    fun renderHtml(layout: DiagramLayout, maxDepth: Int, arguments: List<TypeRef<*>> = emptyList(), links: Map<String, URI> = emptyMap()): String {
+    fun renderHtml(layout: DiagramLayout, maxDepth: Int, arguments: List<TypeRef<*>> = emptyList(), links: Map<String, URI> = emptyMap(), stylesheet: URI? = null): String {
         require(maxDepth >= 0) { "maxDepth must be nonnegative" }
         data class Entry(val layout: DiagramLayout, val args: List<TypeRef<*>>, val depth: Int)
         val queue = ArrayDeque<Entry>()
@@ -45,6 +45,7 @@ internal class DeclaredDiagram(private val resolve: (TypeRef<*>) -> DiagramLayou
                 meta(name = "viewport", content = "width=device-width, initial-scale=1")
                 title { +"${layout.className} · Class layouts" }
                 style { unsafe { +diagramStyles } }
+                stylesheet?.let { link(rel = "stylesheet", href = it.toASCIIString()) }
             }
             body {
                 if (links.isNotEmpty()) nav {

@@ -423,6 +423,7 @@ class TimebillBenchmark {
         lazyReferences: Boolean = true,
     ): ObjectStore = bytes.objectStore(mode) {
         registerTimebillModel(lazyReferences = lazyReferences)
+        type(ArrayList::class) {} // Concrete lists produced by the graph conversion.
         indexProvider(monthProvider, Timesheet::class, ProviderId("yyyy-MM")) {
             listOf(IndexKey.text(YearMonth.of(it.year, it.monthInYear).toString()))
         }

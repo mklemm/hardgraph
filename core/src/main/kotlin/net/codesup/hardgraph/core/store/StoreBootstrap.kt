@@ -32,19 +32,15 @@ private val logger = KotlinLogging.logger("net.codesup.hardgraph.store")
 
 /** Selects intrinsic IDs with weak reference identity as fallback and registers standard types before applying application overrides. */
 fun ClassRegistryBuilder.defaultConfig(configure: ClassRegistryBuilder.() -> Unit): ClassRegistryBuilder {
-    registerBootstrap { register -> register() }
+    registerBootstrap()
     configure()
     return this
 }
 
-// Only standard value types contribute publication roots. Metamodel registrations follow outside that scope.
-private inline fun <T> ClassRegistryBuilder.registerBootstrap(
-    registerValueTypes: (ClassRegistryBuilder.() -> Unit) -> T,
-): T {
+private fun ClassRegistryBuilder.registerBootstrap() {
     identityManagerFactory(IdentifiableIdentityManagerFactory())
-    val defaults = registerValueTypes(ClassRegistryBuilder::registerDefaultValueTypes)
+    registerDefaultValueTypes()
     metaConfig()
-    return defaults
 }
 
 private fun ClassRegistryBuilder.registerDefaultValueTypes() {
@@ -243,8 +239,8 @@ private fun ByteStore.bindSchema(
     configure: ClassRegistryBuilder.() -> Unit,
 ): ObjectStore {
     val builder = ClassRegistryBuilder(schema)
-    val defaults = builder.registerBootstrap(builder::recordRegistrations)
-    val model = defaults + builder.registerModel(configure)
+    builder.registerBootstrap()
+    val model = builder.registerModel(configure)
     val registry = builder.build(discoverWriteClasses)
     return ObjectStore(this, registry, registry.createCodecs(), registry.classes.filter { it.kClass in model }, publicationMode)
 }

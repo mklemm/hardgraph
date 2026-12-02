@@ -27,7 +27,7 @@ class HardgraphHttpTest {
     @Test
     fun servesRevisionsLinksSchemaAndIndexes(@TempDir directory: Path) {
         val port = ServerSocket(0).use { it.localPort }
-        val api = URI("http://127.0.0.1:$port/api/")
+        val api = URI("http://127.0.0.1:$port/notes/api/")
         val log = directory.resolve("payara.log")
         // Two revisions of the same unindexed decimal history use different revisions of one class layout.
         val path = directory.resolve("timebill.mv")
@@ -47,7 +47,7 @@ class HardgraphHttpTest {
             Path.of(System.getProperty("java.home"), "bin", "java").toString(),
             "-Dhardgraph.file=$path", "-jar", System.getProperty("payara.jar"),
             "--nocluster", "--rootdir", directory.resolve("server").toString(), "--port", port.toString(),
-            "--contextroot", "/", "--deploy", System.getProperty("example.war")
+            "--contextroot", "/notes", "--deploy", System.getProperty("example.war")
         ).redirectErrorStream(true).redirectOutput(log.toFile()).start()
         try {
             HttpClient.newHttpClient().use { client ->
@@ -98,6 +98,23 @@ class HardgraphHttpTest {
                     assertTrue("Stored revision diagram" in call(revisionLinks.single(), accept = "text/html").body())
                 }
                 assertEquals(404, call("meta/${decimalHistory.objectId}/${decimalHistory.revisionId}/objects", accept = "text/html").statusCode())
+                fun stylesheet(path: String): String {
+                    val response = call(path, accept = "text/html")
+                    assertEquals(200, response.statusCode())
+                    val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                        .parse(response.body().byteInputStream())
+                    val links = doc.getElementsByTagName("link")
+                    val css = (0 until links.length).map { links.item(it) as org.w3c.dom.Element }
+                        .single { it.getAttribute("rel") == "stylesheet" }
+                    return api.resolve(path).resolve(css.getAttribute("href")).toString()
+                }
+                val css = stylesheet("")
+                assertEquals(api.resolve("assets/browser.css").toString(), css)
+                assertEquals(css, stylesheet(schemaLink))
+                val asset = call(css, accept = "text/css")
+                assertEquals(200, asset.statusCode())
+                assertTrue(asset.headers().firstValue("Content-Type").get().startsWith("text/css"))
+                assertTrue(".catalog" in asset.body())
                 val titleIndex = overview.single { it.first == "title" }.second
                 assertTrue("No keys in this index." in call(titleIndex, accept = "text/html").body())
 
@@ -107,6 +124,7 @@ class HardgraphHttpTest {
                 val parent = created("objects", "POST", note("quotes<&", link, """{"href":"$history"}"""))
                 val next = created(history, "POST", note("second"))
                 assertTrue(call(history).body().contains(next))
+                assertEquals(css, stylesheet(original))
                 val old = call(original)
                 assertTrue(old.body().contains("first"), old.body())
                 val parentRead = call(parent)

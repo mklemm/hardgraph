@@ -1,0 +1,98 @@
+/*
+ * Copyright (c) 2026 Mirko Klemm
+ * SPDX-License-Identifier: MIT
+ */
+:root {
+    color-scheme: light;
+    --ink: #172f32;
+    --muted: #52696a;
+    --accent: #00675d;
+    --line: #cddbd6;
+    --paper: #fff;
+    --gutter: clamp(1rem, 4vw, 3.5rem);
+    font: 100%/1.55 "Inter", system-ui, sans-serif;
+    color: var(--ink);
+    background: #f3f6f3;
+}
+body { margin: 0; }
+header {
+    background: #143937;
+    padding: .8rem max(var(--gutter), calc((100% - 88rem) / 2));
+    border-bottom: 3px solid #65d6af;
+}
+.brand {
+    display: inline-flex;
+    align-items: center;
+    gap: .75rem;
+    color: white;
+    font-weight: 720;
+    font-size: 1.15rem;
+    letter-spacing: -.025em;
+    text-decoration: none;
+}
+.brand::before {
+    content: "";
+    width: 1.2rem;
+    height: .88rem;
+    border-block: 3px solid #8cebc0;
+    background: linear-gradient(#8cebc0, #8cebc0) left center / 72% 3px no-repeat;
+    transform: skewY(-12deg);
+}
+.brand:hover { color: #b7ffda; }
+main { max-width: 88rem; margin: auto; padding: 2rem var(--gutter) 4rem; }
+h1, h2 { line-height: 1.15; overflow-wrap: anywhere; }
+h1 { margin: .55rem 0 1.7rem; font-size: clamp(1.9rem, 4vw, 3.25rem); letter-spacing: -.05em; }
+h2 { font-size: 1.25rem; letter-spacing: -.025em; margin: 1.8rem 0 .85rem; }
+a { color: var(--accent); text-underline-offset: .18em; overflow-wrap: anywhere; }
+a:hover { color: #003e39; }
+:focus-visible { outline: 3px solid #b65b12; outline-offset: 3px; }
+nav { display: flex; flex-wrap: wrap; align-items: baseline; gap: .65rem; margin-bottom: 1.4rem; color: var(--muted); }
+.catalog { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr); gap: var(--gutter); }
+.catalog h2 { margin-top: 0; }
+main ul, main dl, .diagram, body > .layout {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: .65rem;
+}
+main ul { list-style: none; margin: 0; padding: 0; }
+main li { padding: .75rem 1rem; overflow-wrap: anywhere; }
+main li + li { border-top: 1px solid var(--line); }
+main ul > li:hover { background: #eef8f3; }
+.layouts li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: .85rem;
+}
+.layouts li > a:first-child { font-weight: 620; }
+.layouts code { grid-column: 1; color: var(--muted); font: .82rem/1.6 "IBM Plex Mono", ui-monospace, monospace; }
+.action { grid-column: 2; grid-row: 1 / span 2; }
+.action, .diagram-toggle {
+    display: inline-block;
+    border-radius: .4rem;
+    padding: .4rem .7rem;
+    font-size: .88rem;
+    font-weight: 620;
+    color: #155346;
+    background: #e3f2ea;
+    text-decoration: none;
+}
+.action:hover, .diagram-toggle:hover { text-decoration: underline; background: #cfe7da; }
+.diagram, body > .layout { box-sizing: border-box; max-width: 100%; overflow-x: auto; }
+main dl { padding: .35rem 1rem; overflow-wrap: anywhere; }
+main dt { margin-top: .75rem; color: var(--muted); font-weight: 650; }
+main dd { margin: .15rem 0 .9rem; }
+main dd dl { margin: .4rem 0; }
+body > nav { margin: 0; background: #143937; padding: 1rem var(--gutter); }
+body > nav a { color: #d3ffe6; }
+body > nav a:hover { color: white; }
+body > .diagram-legend { padding: .8rem var(--gutter); font-family: inherit; }
+body > .diagram-legend p { margin: .4rem 0; }
+@media (max-width: 48rem) {
+    .catalog { grid-template-columns: minmax(0, 1fr); gap: 1.75rem; }
+    main { padding-top: 1.25rem; }
+}
+@media (max-width: 30rem) {
+    .layouts li { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+    .layouts .action { grid-column: 1; grid-row: auto; justify-self: start; }
+}

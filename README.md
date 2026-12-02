@@ -389,7 +389,7 @@ Publish the revised schema or commit a record that uses it. Subsequent openings 
 
 ### Publishing a model before writing objects
 
-Call `publishSchema()` on the configured object store to commit all explicitly registered write layouts and their dependencies, including classes with no stored instances.
+Call `publishSchema()` on the configured object store to commit all explicitly registered write layouts and their dependencies, including classes with no stored instances. Standard codecs and collection factories are available in the runtime registry. Their layouts enter the persisted schema when the application registers them, a published layout depends on them, or an automatic write uses them. Previously published schema revisions remain available after reopening.
 
 ```kotlin
 val schema = ObjectStoreBootstrap.open(Path.of("receipts.mv")) {
@@ -403,11 +403,12 @@ val schema = ObjectStoreBootstrap.open(Path.of("receipts.mv")) {
 
 Publication runs in its own transaction. A transactional index compares each class history’s head with the expected predecessor. A competing successor rolls back the publication and its pending writes. An `ObjectStore` remembers exact layout revisions after their publishing transaction commits. In automatic mode, later sessions still traverse layout dependencies and check the indexed head before reusing a remembered revision. A rolled-back publication can be retried. Historical replacement classes serve as read bindings, and the standard value-type bootstrap supplies its collection, array and scalar layouts. By default, opening the store only configures the registry, and writing objects persists the layouts they use.
 
-To require separate schema publication, pass `SchemaPublicationMode.Explicit` to `ObjectStoreBootstrap.open`. Register application-defined concrete runtime types that can occur in the graph. The standard bootstrap already supplies collection implementations such as `ArrayList`.
+To require separate schema publication, pass `SchemaPublicationMode.Explicit` to `ObjectStoreBootstrap.open`. Register application-defined concrete runtime types that can occur in the graph. If a declared collection is written using a concrete implementation such as `ArrayList`, include that implementation among the publication roots.
 
 ```kotlin
 ObjectStoreBootstrap.open(Path.of("receipts.mv"), SchemaPublicationMode.Explicit) {
     referenceClass<ReceiptBatch>()
+    type(ArrayList::class) {}
 }.use { store ->
     store.publishSchema()
     store.session().use { session ->
